@@ -86,10 +86,13 @@ export interface VideoConfig {
 export interface MqttCameraConfig {
   motionTopic?: string
   motionMessage?: string
+  motionMessageRegExp?: string
   motionResetTopic?: string
   motionResetMessage?: string
+  motionResetMessageRegExp?: string
   doorbellTopic?: string
   doorbellMessage?: string
+  doorbellMessageRegExp?: string
 }
 export interface FfmpegProgress {
   frame: number
