@@ -53,9 +53,10 @@ describe('StreamingDelegate Timeout Logic', () => {
     } as any
 
     mockHAP = {
-      CameraController: vi.fn().mockImplementation(() => ({
-        generateSynchronisationSource: () => 12345
-      })),
+      // A function, not an arrow: the code calls it with `new`.
+      CameraController: vi.fn().mockImplementation(function () {
+        return { generateSynchronisationSource: () => 12345 }
+      }),
       SRTPCryptoSuites: {
         AES_CM_128_HMAC_SHA1_80: 0
       },
