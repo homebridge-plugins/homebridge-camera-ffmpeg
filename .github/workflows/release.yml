@@ -7,23 +7,49 @@ on:
       #- "beta-*"
       - latest
   workflow_dispatch:
+    inputs:
+      version_bump:
+        description: Bump level when no explicit version is given. auto uses the merged PR's major/minor/patch label, else patch.
+        required: false
+        type: choice
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+        default: auto
+      version_override:
+        description: Exact version to release (for example 4.2.0). Leave empty to auto bump.
+        required: false
+        type: string
+        default: ""
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
   # 1️⃣ Determine release type, ESM status, and branch name
   determine-release-type:
-    uses: homebridge/.github/.github/workflows/determine-release-type.yml@latest
+    uses: homebridge/.github/.github/workflows/determine-release-type.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
     with:
       ref_name: ${{ github.ref_name }}
 
   # 2️⃣ Update version and changelog using the scripts
   update-version:
     needs: determine-release-type
-    uses: homebridge/.github/.github/workflows/update-version.yml@latest
+    permissions:
+      contents: write
+      pull-requests: read
+    uses: homebridge/.github/.github/workflows/update-version.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
     with:
       release_type: ${{ needs.determine-release-type.outputs.release_type }}
       is_esm: ${{ needs.determine-release-type.outputs.is_esm == 'true' }}
-    secrets:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      version_bump: ${{ inputs.version_bump != 'auto' && inputs.version_bump || '' }}
+      version_override: ${{ inputs.version_override || '' }}
 
   # 3️⃣ Publish to NPM and create GitHub release
   publish-release:
@@ -31,31 +57,37 @@ jobs:
     permissions:
       id-token: write
       contents: write
-    uses: homebridge/.github/.github/workflows/publish-release.yml@latest
+    uses: homebridge/.github/.github/workflows/publish-release.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
     with:
       release_type: ${{ needs.determine-release-type.outputs.release_type }}
       version: ${{ needs.update-version.outputs.version }}
       is_esm: ${{ needs.determine-release-type.outputs.is_esm == 'true' }}
+      version_bump: ${{ inputs.version_bump != 'auto' && inputs.version_bump || '' }}
+      version_override: ${{ inputs.version_override || '' }}
     secrets:
+      # Optional: npm trusted publishing (OIDC) is tried first.
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   # 4️⃣ Promote branch if this is a prerelease (alpha/beta)
   promote-branch:
     needs: [determine-release-type, publish-release]
     if: ${{ needs.determine-release-type.outputs.release_type != 'latest' && needs.determine-release-type.outputs.release_type != 'skip' }}
-    uses: homebridge/.github/.github/workflows/promote-branch.yml@latest
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: homebridge/.github/.github/workflows/promote-branch.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
     with:
       branch_name: ${{ needs.determine-release-type.outputs.branch_name }}
       release_type: ${{ needs.determine-release-type.outputs.release_type }}
       is_esm: ${{ needs.determine-release-type.outputs.is_esm == 'true' }}
-    secrets:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   # 5️⃣ Notify if any previous job fails
   workflow-failure:
     if: ${{ failure() }}
     needs: [determine-release-type, update-version, publish-release, promote-branch]
-    uses: homebridge/.github/.github/workflows/report-failure.yml@latest
+    permissions:
+      issues: write
+    uses: homebridge/.github/.github/workflows/report-failure.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
     with:
       workflow_name: ${{ github.workflow }}
       job_name: ${{ github.job }}
@@ -65,7 +97,7 @@ jobs:
   github-releases-to-discord:
     name: Discord Webhooks
     needs: [determine-release-type, update-version, publish-release]
-    uses: homebridge/.github/.github/workflows/discord-webhooks.yml@latest
+    uses: homebridge/.github/.github/workflows/discord-webhooks.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
     with:
       title: "Camera FFmpeg Release"
       description: |
