@@ -387,6 +387,9 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
         }HTTP server on port ${this.config.porthttp}...`)
       const server = http.createServer()
       const hostname = this.config.localhttp ? 'localhost' : undefined
+      server.on('error', (error: Error) => {
+        this.log.error(`HTTP server error: ${error.message}`)
+      })
       server.listen(this.config.porthttp, hostname)
       server.on('request', (request: http.IncomingMessage, response: http.ServerResponse) => {
         let results: AutomationReturn = {
@@ -396,11 +399,21 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
         if (request.url) {
           const spliturl = request.url.split('?')
           if (spliturl.length === 2) {
-            const name = decodeURIComponent(spliturl[1]).split('=')[0]
-            results = this.httpHandler(spliturl[0], name)
+            let name: string | undefined
+            try {
+              name = decodeURIComponent(spliturl[1]).split('=')[0]
+            } catch {
+              // Bad percent-encoding throws a URIError; answer "Malformed URL." instead of crashing.
+            }
+            if (name !== undefined) {
+              results = this.httpHandler(spliturl[0], name)
+            }
           }
         }
-        response.writeHead(results.error ? 500 : 200)
+        response.writeHead(results.error ? 500 : 200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'X-Content-Type-Options': 'nosniff',
+        })
         response.write(JSON.stringify(results))
         response.end()
       })

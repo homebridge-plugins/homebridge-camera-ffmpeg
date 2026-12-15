@@ -24,7 +24,9 @@ export async function listenServer(server: Server, log: Logger): Promise<number>
   let isListening = false
   while (!isListening) {
     const port = 10000 + Math.round(Math.random() * 30000)
-    server.listen(port)
+    // FFmpeg only ever connects through tcp://127.0.0.1, so keep these
+    // servers off the network: anyone who connects first gets the video.
+    server.listen(port, '127.0.0.1')
     try {
       await once(server, 'listening')
       isListening = true

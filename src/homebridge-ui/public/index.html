@@ -151,10 +151,10 @@
           homebridge.showSpinner();
           const thisAcc = cachedAccessories.find((x) => x.UUID === UUID);
           const context = thisAcc.context;
-          document.getElementById('displayName').innerHTML = thisAcc.displayName;
-          document.getElementById('serialNumber').innerHTML = context.serialNumber;
-          document.getElementById('model').innerHTML = context.model;
-          document.getElementById('firmwareRevision').innerHTML = context.firmwareRevision || 'N/A';
+          document.getElementById('displayName').textContent = thisAcc.displayName;
+          document.getElementById('serialNumber').textContent = context.serialNumber;
+          document.getElementById('model').textContent = context.model;
+          document.getElementById('firmwareRevision').textContent = context.firmwareRevision || 'N/A';
           document.getElementById('deviceTable').style.display = 'inline-table';
           homebridge.hideSpinner();
         };
