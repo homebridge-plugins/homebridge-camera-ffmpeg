@@ -402,22 +402,20 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     } catch (e) {
       this.log.debug(`Recording completed: ${e}`, this.cameraName)
     } finally {
-      // Fast cleanup
-      if (cp) {
-        cp.stdout?.destroy();
-        cp.stderr?.destroy();
-        if (!cp.killed) {
-          cp.kill('SIGTERM')
-          setTimeout(() => cp.killed || cp.kill('SIGKILL'), 2000)
+      // Fast cleanup. Keep the process in a const so the SIGKILL timer below
+      // never sees a reassigned variable.
+      const proc = cp
+      if (proc) {
+        proc.stdout?.destroy()
+        proc.stderr?.destroy()
+        if (!proc.killed) {
+          proc.kill('SIGTERM')
+          setTimeout(() => proc.killed || proc.kill('SIGKILL'), 2000)
         }
       }
 
-      // Explicit cleaning to help the GC
-      (session as any) = null;
-      (generator as any) = null;
-      (cp as any) = null;
-      pending = [];
-      moofBuffer = null;
+      pending = []
+      moofBuffer = null
 
       this.activeFFmpegProcesses.delete(streamId)
     }
@@ -465,7 +463,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
           try {
             const header = await readLength(cp.stdout, 8)
             const length = header.readInt32BE(0) - 8
-            const type = header.slice(4).toString()
+            const type = header.subarray(4).toString()
 
             if (length < 0 || length > 50 * 1024 * 1024) { // Max 50MB
               throw new Error(`Invalid MP4 box: ${length}B for ${type}`)
@@ -523,7 +521,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
         }
       }
 
-        ; (cp as any).cleanup = cleanup
+      ;(cp as any).cleanup = cleanup
     })
   }
 }
