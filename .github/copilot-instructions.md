@@ -60,7 +60,7 @@ The plugin should load successfully and display "Loaded plugin: @homebridge-plug
 
 ### CRITICAL Build and Test Requirements
 - **NEVER CANCEL** any build, test, or lint commands. They complete quickly but require appropriate timeouts.
-- **ALWAYS** run `npm run lint:fix` before committing changes or the CI (.github/workflows/build.yml) will fail.
+- **ALWAYS** run `npm run lint:fix` before committing changes. `npm run lint` checks all of `src/`, and the beta/alpha workflows and `prepublishOnly` fail on any lint error.
 - **ALWAYS** run the complete workflow after making changes:
   1. `npm run build` (5 seconds)
   2. `npm run test` (1.3 seconds) 
@@ -148,7 +148,7 @@ npm run clean && npm run build && npm run test && npm run lint
 - `src/homebridge-ui/server.ts` - Custom UI server
 
 ### Dependencies and Requirements
-- **Node.js**: v20+ or v22+ (current: v20.19.4)
+- **Node.js**: v22.12+, v24 or v26 (`engines.node` is `^22.12.0 || ^24 || ^26`, the same as Homebridge 2.5)
 - **FFmpeg**: Required for camera functionality - install via `sudo apt install -y ffmpeg`
 - **Homebridge**: v1.9.0+ or v2.0.0+ for testing
 - **TypeScript**: For compilation
@@ -190,9 +190,10 @@ All scripts from package.json with validated timing:
 - **Unbridged by Default**: v4.0+ forces all cameras to be unbridged accessories
 
 ### CI/CD Pipeline
-The build pipeline (`.github/workflows/build.yml`) runs:
-1. Node.js build and test using shared Homebridge workflows
-2. ESLint validation
+The workflows call the shared `homebridge/.github` workflows, pinned to a commit:
+- `release.yml` runs on every push to `latest` and publishes to npm. The version bump comes from the merged PR's `major`/`minor`/`patch` label (default patch); do not edit `version` or `CHANGELOG.md` by hand.
+- `beta-release.yml` and `alpha-release.yml` run on `beta-*`/`alpha-*` branches: build and test on Node.js 22, 24 and 26, ESLint, then publish a prerelease.
+- The beta and alpha workflows publish only through npm trusted publishing (OIDC). `release.yml` tries OIDC first and falls back to the `NPM_TOKEN` secret.
 
 Ensure all local validation passes before pushing changes.
 
@@ -246,7 +247,7 @@ The project uses a documentation website (homebridge-plugins.github.io/homebridg
 - `/automation/switch.html` - Switch automation documentation
 
 ### Version Information
-Current version: 4.0.1 (major version with breaking changes from v3.x)
-- Dropped Node.js v18 support
+Version 4.x (major version with breaking changes from v3.x)
+- Supports Node.js 22.12+, 24 and 26 (Node.js 18 and 20 are no longer supported)
 - All cameras are now unbridged by default
 - Moved to scoped npm package naming
