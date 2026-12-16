@@ -10,7 +10,6 @@ This is to get IP2M-841 cameras streaming to homekit in 1080p, via transcode on 
 ```json
 {
 	"name": "Driveway",
-	"unbridge": true,
 	"videoConfig": {
 		"source": "-i rtsp://user:password@IPADDRESS:554/cam/realmonitor?channel=1&subtype=0",
 		"stillImageSource": "-i http://user:password@IPADDRESS/cgi-bin/snapshot.cgi?1",

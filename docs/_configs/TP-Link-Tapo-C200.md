@@ -12,7 +12,6 @@ date: 2021-10-10
 	"manufacturer": "Tp-Link",
 	"model": "C200",
 	"serialNumber": "2001",
-	"unbridge": true,
 	"motion": true,
 	"motionTimeout": 0,
 	"videoConfig": {

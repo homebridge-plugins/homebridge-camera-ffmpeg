@@ -206,11 +206,6 @@
                 "type": "boolean",
                 "description": "If set, the settings requested by HomeKit will be overridden with any 'maximum' values defined in this config."
               },
-              "preserveRatio": {
-                "title": "Preserve Aspect Ratio",
-                "type": "boolean",
-                "description": "Preserves the aspect ratio of the source video."
-              },
               "vcodec": {
                 "title": "Video Codec",
                 "type": "string",

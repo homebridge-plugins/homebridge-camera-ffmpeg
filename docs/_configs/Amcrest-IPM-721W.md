@@ -13,7 +13,6 @@ date: 2020-09-19
 	"serialNumber": "XXXXXXXXXX",
 	"firmwareRevision": "V2.420.AC00.18.R, Build Date: 2020-02-17",
 	"motion": true,
-	"unbridge": true,
 	"videoConfig": {
 		"source": "-i rtsp://admin:####@192.168.2.99/cam/realmonitor?channel=1&subtype=0",
 		"maxStreams": 2,

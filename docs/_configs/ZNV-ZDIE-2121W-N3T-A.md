@@ -16,7 +16,6 @@ date: 2018-04-20
 	"platform": "Camera-ffmpeg",
 	"cameras": [{
 		"name": "ZNVCam",
-		"uploader": false,
 		"videoConfig": {
 			"source": "-rtsp_transport tcp -re -I rtsp://<admin>:<password>@192.168.0.254:554/ch0_0.h264",
 			"maxStreams": 2,

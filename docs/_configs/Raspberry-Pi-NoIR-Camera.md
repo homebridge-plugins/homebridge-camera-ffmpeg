@@ -9,7 +9,6 @@ date: 2020-12-09
 ```json
 {
 	"name": "MYCAM 1",
-	"unbridge": true,
 	"videoConfig": {
 		"source": "-re -f video4linux2 -i /dev/video0",
 		"stillImageSource": "-f video4linux2 -ss 0.9 -i /dev/video0 -vframes 1",

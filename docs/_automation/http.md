@@ -40,7 +40,6 @@ By default, every device on your network can trigger the motion sensor or the do
   "platform": "Camera-ffmpeg",
   "porthttp": "8080",
   "tokenhttp": "change-me-to-a-long-random-value",
-  "topic": "homebridge",
   "cameras": [
     {
       "name": "Camera Name",

@@ -11,7 +11,6 @@ date: 2021-12-11
 	"serialNumber": "original serialNumber",
 	"firmwareRevision": "IPCAM_V4.04.40.210303",
 	"motion": true,
-	"unbridge": true,
 	"videoConfig": {
 		"source": "-i rtsp://user:password@ipadress:554/live/main",
 		"maxWidth": 800,

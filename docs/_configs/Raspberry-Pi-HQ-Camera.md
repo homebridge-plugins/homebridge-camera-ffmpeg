@@ -9,7 +9,6 @@ date: 2021-08-14
 ```json
 {
 	"name": "HQ cam",
-	"unbridge": true,
 	"videoConfig": {
 		"source": "-re -f video4linux2 -input_format mjpeg -i /dev/video2 -f alsa -ac 1 -i hw:CARD=C525,DEV=0",
 		"stillImageSource": "-f video4linux2 -ss 0.9 -i /dev/video2 -vframes 1",

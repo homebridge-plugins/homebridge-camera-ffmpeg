@@ -12,7 +12,6 @@ date: 2021-02-17
 	"model": "FOSBABY",
 	"firmwareRevision": "2.22.2.21_p2",
 	"motion": true,
-	"unbridge": false,
 	"videoConfig": {
 		"source": "-i rtsp://username:password@10.0.1.9:88/videoMain",
 		"maxBitrate": 1000,

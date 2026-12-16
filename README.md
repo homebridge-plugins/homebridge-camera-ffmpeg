@@ -131,11 +131,11 @@ Each camera is published as its own accessory instead of through the Homebridge 
         "maxHeight": 720,
         "maxFPS": 30,
         "maxBitrate": 200,
-        "vcodec": "h264_omx",
+        "vcodec": "libx264",
         "audio": false,
         "packetSize": 188,
-        "hflip": true,
-        "additionalCommandline": "-x264-params intra-refresh=1:bframes=0",
+        "videoFilter": "hflip",
+        "encoderOptions": "-preset ultrafast -tune zerolatency -x264-params intra-refresh=1:bframes=0",
         "debug": true
       }
     }

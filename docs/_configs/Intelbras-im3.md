@@ -13,7 +13,6 @@ date: 2020-11-17
 	"serialNumber": "a1b2c3",
 	"firmwareRevision": "fw123",
 	"doorbell": false,
-	"unbridge": true,
 	"videoConfig": {
 		"source": "-i rtsp://admin:<CAMERA KEY@<CAMERA IP>:554/cam/realmonitor?channel=1&subtype=0",
 		"stillImageSource": "-i rtsp://admin:<CAMERA KEY@<CAMERA IP>:554/cam/realmonitor?channel=1&subtype=0",
@@ -22,7 +21,6 @@ date: 2020-11-17
 		"maxHeight": 720,
 		"maxFPS": 30,
 		"maxBitrate": 9001,
-		"minBitrate": 9000,
 		"audio": true
 	}
 }

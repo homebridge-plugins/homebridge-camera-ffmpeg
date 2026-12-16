@@ -12,7 +12,6 @@ macOS (High Sierra), ffmpeg compiled through macports. Demonstrates use of avfou
 	"platform": "Camera-ffmpeg",
 	"cameras": [{
 		"name": "macCam",
-		"uploader": true,
 		"videoConfig": {
 			"source": "-re -f avfoundation -video_size 640x480 -framerate 30 -i 0",
 			"stillImageSource": "-re -f avfoundation -video_size 640x480 -framerate 30 -ss 0.9 -i 0 -vframes 1",

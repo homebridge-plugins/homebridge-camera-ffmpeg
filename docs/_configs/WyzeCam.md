@@ -11,7 +11,6 @@ date: 2021-09-29
 	"name": "CAM_NAME",
 	"manufacturer": "WyzeCam",
 	"model": "WYZE_CAKP2JFUS",
-	"unbridge": true,
 	"videoConfig": {
 		"source": "-i rtsp://<docker-wyze-bridge-ip>:8554/cam-name",
 		"vcodec": "copy"

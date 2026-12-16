@@ -12,7 +12,6 @@ date: 2022-01-23
 	"model": "IP8M-2496EB",
 	"serialNumber": "AMC04677C19C80AB21",
 	"firmwareRevision": "2.622_00AC000.0.R.210319",
-	"unbridge": false,
 	"videoConfig": {
 		"source": "-i rtsp://admin:mypassword@xxx.xxx.xxx.xxx@cam/realmonitor?channel=1&subtype=0",
 		"stillImageSource": "-i http://admin:mypassword@xxx.xxx.xxx.xxx/cgi-bin/snapshot.cgi",

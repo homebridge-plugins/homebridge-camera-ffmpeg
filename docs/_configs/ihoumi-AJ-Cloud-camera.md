@@ -9,7 +9,6 @@ date: 2021-03-24
 ```json
 {
 	"name": "Cancello Ingresso",
-	"unbridge": true,
 	"videoConfig": {
 		"source": "-rtsp_transport tcp -i rtsp://USERNAME:PASSWORD@IPADDRESS:554/live/ch1"
 	}

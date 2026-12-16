@@ -22,7 +22,6 @@ This uses MJPEG with no audio. Results in little to no delay when starting up, h
         "maxFPS": 0,
         "maxBitrate": 6000,
         "forceMax": true,
-        "preserveRatio": true,
         "encoderOptions": "-tune zerolatency"
     }
 }

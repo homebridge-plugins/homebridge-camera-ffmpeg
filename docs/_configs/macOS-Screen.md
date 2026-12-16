@@ -8,7 +8,6 @@ date: 2021-07-16
 ```json
 {
 	"name": "test",
-	"unbridge": false,
 	"videoConfig": {
 		"source": "-f avfoundation -i 0",
 		"maxStreams": 2,

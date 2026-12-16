@@ -11,7 +11,6 @@ date: 2021-07-19
 	"model": "DS-2CD2423G0-IW",
 	"serialNumber": "XXX:YYY",
 	"firmwareRevision": "V5.5.83 build 190221",
-	"unbridge": true,
 	"videoConfig": {
 		"source": "-i rtsp://username:password@ipaddress:554",
 		"maxStreams": 2,

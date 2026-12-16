@@ -11,7 +11,6 @@ date: 2022-03-12
 	"manufacturer": "EZVIZ",
 	"model": "C8C",
 	"serialNumber": "XXXXXXXXX",
-	"unbridge": true,
 	"videoConfig": {
 		"source": "-i rtsp://user@pwd@192.x.x.x/Streaming/Channels/1/",
 		"stillImageSource": "-i rtsp://user@pwd@192.x.x.x/Streaming/Channels/1/picture",

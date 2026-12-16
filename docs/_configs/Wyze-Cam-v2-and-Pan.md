@@ -12,11 +12,9 @@ date: 2021-04-22
 	"model": "Wyze Cam v2 OR Pan",
 	"serialNumber": "SERIAL#",
 	"firmwareRevision": "VERSION#",
-	"unbridge": false,
 	"videoConfig": {
 		"source": "-rtsp_transport tcp -i rtsp://USER:PASS@IP/live",
 		"stillImageSource": "-rtsp_transport tcp -i rtsp://USER:PASS@IP/live -vframes 1 -r 1",
-		"additionalCommandline": "-protocol_whitelist https,crypto,srtp,rtp,udp",
 		"maxWidth": 1280,
 		"maxHeight": 720,
 		"maxFPS": 15,

@@ -22,7 +22,7 @@ date: 2020-09-04
       "maxStreams": 2,
       "maxWidth": 704,
       "maxHeight": 576,
-      "packetsize": 1316,
+      "packetSize": 1316,
       "maxBitrate": 1000,
       "audio": true,
       "mapaudio": "0:1?",

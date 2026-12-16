@@ -18,7 +18,6 @@ date: 2020-05-27
 		"maxHeight": 960,
 		"maxFPS": 30,
 		"audio": true,
-		"preserveRatio": "W",
 		"vcodec": "copy",
 		"acodec": "copy"
 	}

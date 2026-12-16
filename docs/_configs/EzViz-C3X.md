@@ -12,7 +12,6 @@ date: 2021-06-18
 	"model": "C3X",
 	"serialNumber": "XXXXXXX",
 	"firmwareRevision": "5.2.5 build 210511",
-	"unbridge": true,
 	"videoConfig": {
 		"source": "-i rtsp://user:pwd@192.x.x.x/Streaming/Channels/2",
 		"stillImageSource": "-i rtsp://user:pwd@192.x.x.x/Streaming/Channels/2/picture",

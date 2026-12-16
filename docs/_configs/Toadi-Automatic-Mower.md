@@ -10,7 +10,6 @@ date: 2021-10-17
 	"name": "Toadi2",
 	"motion": false,
 	"switches": false,
-	"unbridge": true,
 	"videoConfig": {
 		"source": "-re -loop 1 -i http://IPfromControlPanel:8080/image/front/img.jpg?timestamp=21439115",
 		"stillImageSource": "-i http://IPfromControlPanel::8080/image/front/img.jpg?timestamp=21439115",

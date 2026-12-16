@@ -8,7 +8,6 @@ date: 2021-11-30
 ```json
 {
 	"name": "Test Cam",
-	"unbridge": true,
 	"manufacturer": "WYZE",
 	"model": "WYZE_CAKP2JFUS",
 	"videoConfig": {
@@ -21,8 +20,7 @@ date: 2021-11-30
 		"maxFPS": 10,
 		"maxBitrate": 299,
 		"packetSize": 752,
-		"debug": false,
-		"additionalCommandline": "-protocol_whitelist https,crypto,srtp,rtp,udp"
+		"debug": false
 	}
 }
 ```

@@ -10,7 +10,6 @@ date: 2021-10-20
 	"name": "Camera",
 	"manufacturer": "ThomView",
 	"model": "DSC-725S",
-	"unbridge": false,
 	"videoConfig": {
 		"source": "-i rtsp://username:password@XX.XXX.XXX.XXX:port/videoMain",
 		"vcodec": "copy",
