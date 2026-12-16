@@ -24,7 +24,9 @@ Other users have been sharing configurations that work for them on our GitHub si
 - `platform`: _(Required)_ Must always be set to `Camera-ffmpeg`.
 - `name`: _(Required)_ Set the camera name for display in the Home app.
 - `source`: _(Required)_ FFmpeg options on where to find and how to decode your camera's video stream. The most basic form is `-i` followed by your camera's URL.
-- `stillImageSource`: If your camera also provides a URL for a still image, that can be defined here with the same syntax as `source`. If not set, the plugin will grab one frame from `source`.
+- `stillImageSource`: If your camera also provides a URL for a still image, define it here, in one of two forms. If not set, the plugin will grab one frame from `source`.
+  - A plain URL, such as `http://camera.local/snapshot.jpg`: the plugin downloads the image itself, which is faster and lighter than FFmpeg. If the URL contains a user name and password, or `videoFilter` is set, FFmpeg fetches it instead. A plain `https://` URL needs a certificate the system trusts.
+  - The same syntax as `source`, such as `-i http://camera.local/snapshot.jpg`: FFmpeg fetches the image.
 
 #### Config Example
 

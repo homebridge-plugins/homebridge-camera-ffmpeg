@@ -1,3 +1,5 @@
+import type { IncomingMessage, Server, ServerResponse } from 'node:http'
+
 import type { API, HAP, PlatformAccessory } from 'homebridge'
 
 import type { Logger } from './logger.js'
@@ -5,9 +7,10 @@ import type { CameraConfig } from './settings.js'
 
 import { Buffer } from 'node:buffer'
 import { EventEmitter } from 'node:events'
+import { createServer } from 'node:http'
 import { PassThrough } from 'node:stream'
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { isControllerAddress, SNAPSHOT_TIMEOUT, StreamingDelegate } from './streamingDelegate.js'
 
@@ -291,5 +294,114 @@ describe('streamingDelegate requests', () => {
     const resized = await delegate.resizeSnapshot(Buffer.from('original'), 'scale=640:360')
 
     expect(resized.toString()).toBe('original')
+  })
+})
+
+describe('snapshots from a plain URL', () => {
+  let server: Server
+  let base: string
+  let handler: (request: IncomingMessage, response: ServerResponse) => void
+  const jpeg = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4])
+  const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as any
+  const api = { on: vi.fn() } as any
+  const hap = {
+    // eslint-disable-next-line prefer-arrow-callback
+    CameraController: Object.assign(vi.fn().mockImplementation(function () {
+      return {}
+    }), { generateSynchronisationSource: () => 1 }),
+    SRTPCryptoSuites: { AES_CM_128_HMAC_SHA1_80: 0 },
+    H264Profile: { BASELINE: 0, MAIN: 1, HIGH: 2 },
+    H264Level: { LEVEL3_1: 0, LEVEL3_2: 1, LEVEL4_0: 2 },
+  } as any
+
+  beforeAll(async () => {
+    server = createServer((request, response) => handler(request, response))
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+  })
+
+  beforeEach(() => {
+    spawned.splice(0)
+    onSpawn = () => {}
+    handler = (_request, response) => {
+      response.writeHead(200, { 'Content-Type': 'image/jpeg' })
+      response.end(jpeg)
+    }
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  afterAll(() => {
+    server.closeAllConnections()
+    server.close()
+  })
+
+  function delegate(stillImageSource: string, videoConfig: Record<string, unknown> = {}): StreamingDelegate {
+    return new StreamingDelegate(log, { name: 'Cam', videoConfig: { source: '-i rtsp://camera', stillImageSource, ...videoConfig } }, api, hap, {} as any)
+  }
+
+  it('downloads the image directly, without FFmpeg', async () => {
+    const snapshot = await delegate(`${base}/snap.jpg`).fetchSnapshot()
+
+    expect(snapshot).toEqual(jpeg)
+    expect(spawned).toHaveLength(0)
+  })
+
+  it('uses FFmpeg for a URL with a password, and when a filter is set', () => {
+    const withPassword = delegate('http://admin:secret@camera/snap.jpg')
+    expect(withPassword.snapshotSource()).toEqual({ ffmpegInput: '-i http://admin:secret@camera/snap.jpg' })
+    expect(delegate(`${base}/snap.jpg`).snapshotSource('hflip')).toEqual({ ffmpegInput: `-i ${base}/snap.jpg` })
+    expect(delegate(`-i ${base}/snap.jpg`).snapshotSource()).toEqual({ ffmpegInput: `-i ${base}/snap.jpg` })
+    expect(delegate(`${base}/snap.cgi?user=admin&pwd=secret`).snapshotSource()).toEqual({ url: `${base}/snap.cgi?user=admin&pwd=secret` })
+  })
+
+  it('refuses a page that is not an image, and does not cache the failure', async () => {
+    handler = (_request, response) => {
+      response.writeHead(200, { 'Content-Type': 'text/html' })
+      response.end('<html>Login</html>')
+    }
+    const camera = delegate(`${base}/snap.jpg`)
+
+    await expect(camera.fetchSnapshot()).rejects.toThrow('did not return an image (Content-Type: text/html)')
+    handler = (_request, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/octet-stream' })
+      response.end(jpeg)
+    }
+    expect(await camera.fetchSnapshot()).toEqual(jpeg)
+  })
+
+  it('reports HTTP errors', async () => {
+    handler = (_request, response) => {
+      response.writeHead(401)
+      response.end()
+    }
+
+    await expect(delegate(`${base}/snap.jpg`).fetchSnapshot()).rejects.toThrow('HTTP status: 401')
+  })
+
+  it('stops reading a response that never ends', async () => {
+    handler = (_request, response) => {
+      response.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=frame' })
+      const timer = setInterval(() => response.write(Buffer.alloc(1024 * 1024)), 5)
+      response.on('close', () => clearInterval(timer))
+    }
+
+    await expect(delegate(`${base}/video.mjpg`).fetchSnapshot()).rejects.toThrow('larger than 20 MB')
+  })
+
+  it('gives up on a camera that answers too slowly', async () => {
+    handler = (_request, response) => {
+      response.writeHead(200, { 'Content-Type': 'image/jpeg' })
+      response.write(jpeg.subarray(0, 2))
+    }
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    const snapshot = delegate(`${base}/snap.jpg`).fetchSnapshot()
+    const failed = expect(snapshot).rejects.toThrow(`within ${SNAPSHOT_TIMEOUT / 1000} seconds`)
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0), { timeout: 2000, interval: 10 })
+    await vi.advanceTimersByTimeAsync(SNAPSHOT_TIMEOUT)
+    await failed
   })
 })

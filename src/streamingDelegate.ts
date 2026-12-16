@@ -217,73 +217,133 @@ export class StreamingDelegate implements CameraStreamingDelegate {
     return resInfo
   }
 
+  /**
+   * Decides how to fetch the snapshot. A plain http(s) URL is downloaded directly, which is faster
+   * and lighter than FFmpeg. FFmpeg still fetches it when it carries a user name and password,
+   * since Node would send them in clear Basic authentication where FFmpeg answers Digest, and
+   * when a filter must be applied to the snapshot.
+   */
+  snapshotSource(snapFilter?: string): { url: string } | { ffmpegInput: string } {
+    const source = (this.videoConfig.stillImageSource || this.videoConfig.source!).trim()
+    if (!/^https?:\/\/\S+$/.test(source)) {
+      return { ffmpegInput: source }
+    }
+    let url: URL
+    try {
+      url = new URL(source)
+    } catch {
+      return { ffmpegInput: `-i ${source}` }
+    }
+    if (url.username || url.password || snapFilter) {
+      return { ffmpegInput: `-i ${source}` }
+    }
+    return { url: source }
+  }
+
   fetchSnapshot(snapFilter?: string): Promise<Buffer> {
-    const snapshotPromise: Promise<Buffer> = new Promise((resolve, reject) => {
-      const startTime = Date.now()
-      const source = this.videoConfig.stillImageSource || this.videoConfig.source!
-
-      // Check if source is a direct HTTP/HTTPS URL (not FFmpeg args)
-      // A direct URL doesn't contain spaces and starts with http:// or https://
-      const isDirectUrl = /^https?:\/\/\S+$/.test(source.trim())
-
-      if (isDirectUrl) {
-        // Direct HTTP/HTTPS fetch - much faster and more efficient
-        this.log.debug(`Fetching snapshot via HTTP: ${source}`, this.cameraName, this.videoConfig.debug)
-        const client = source.startsWith('https') ? https : http
-
-        const req = client.get(source, { timeout: 10000 }, (res) => {
-          if (res.statusCode !== 200) {
-            reject(new Error(`Failed to fetch snapshot, HTTP status: ${res.statusCode}`))
-            res.resume()
-            return
-          }
-
-          const chunks: Buffer[] = []
-          res.on('data', (chunk) => {
-            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
-          })
-
-          res.on('end', () => {
-            const snapshotBuffer = Buffer.concat(chunks)
-            if (snapshotBuffer.length > 0) {
-              resolve(snapshotBuffer)
-              setTimeout(() => {
-                if (this.snapshotPromise === snapshotPromise) {
-                  this.snapshotPromise = undefined
-                }
-              }, 3 * 1000) // Expire cached snapshot after 3 seconds
-            } else {
-              reject(new Error('Failed to fetch snapshot: empty response'))
-            }
-
-            const runtime = (Date.now() - startTime) / 1000
-            let message = `Fetching snapshot took ${runtime} seconds.`
-            if (runtime < 5) {
-              this.log.debug(message, this.cameraName, this.videoConfig.debug)
-            } else {
-              if (runtime < 22) {
-                this.log.warn(message, this.cameraName)
-              } else {
-                message += ' The request has timed out and the snapshot has not been refreshed in HomeKit.'
-                this.log.error(message, this.cameraName)
-              }
-            }
-          })
-        })
-
-        req.on('error', (err) => {
-          reject(new Error(`HTTP snapshot error: ${err.message}`))
-        })
-
-        req.on('timeout', () => {
-          req.destroy()
-          reject(new Error('HTTP snapshot request timed out'))
-        })
-        return
+    const startTime = Date.now()
+    const source = this.snapshotSource(snapFilter)
+    const snapshotPromise = ('url' in source
+      ? this.fetchHttpSnapshot(source.url)
+      : this.fetchFfmpegSnapshot(source.ffmpegInput, snapFilter)
+    ).finally(() => {
+      const runtime = (Date.now() - startTime) / 1000
+      let message = `Fetching snapshot took ${runtime} seconds.`
+      if (runtime < 5) {
+        this.log.debug(message, this.cameraName, this.videoConfig.debug)
+      } else if (runtime < 22) {
+        this.log.warn(message, this.cameraName)
+      } else {
+        message += ' The request has timed out and the snapshot has not been refreshed in HomeKit.'
+        this.log.error(message, this.cameraName)
       }
+    })
 
-      // Use FFmpeg for RTSP streams, FFmpeg args, or when filters are needed
-      const ffmpegArgs = `${source} -frames:v 1${snapFilter ? ` -filter:v ${snapFilter}` : ''
+    // Keep a successful snapshot for a few seconds, but never keep a failure:
+    // the next request should try the camera again.
+    this.snapshotPromise = snapshotPromise
+    const forget = (): void => {
+      if (this.snapshotPromise === snapshotPromise) {
+        this.snapshotPromise = undefined
+      }
+    }
+    snapshotPromise.then(() => {
+      setTimeout(forget, 3 * 1000) // Expire cached snapshot after 3 seconds
+    }, forget)
+    return snapshotPromise
+  }
+
+  private fetchHttpSnapshot(url: string): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+      this.log.debug(`Fetching snapshot via HTTP: ${url}`, this.cameraName, this.videoConfig.debug)
+      const client = url.startsWith('https:') ? https : http
+
+      let settled = false
+      let deadline: NodeJS.Timeout | undefined
+      let request: http.ClientRequest | undefined
+      const finish = (error?: Error, snapshot?: Buffer): void => {
+        if (settled) {
+          return
+        }
+        settled = true
+        clearTimeout(deadline)
+        if (error) {
+          request?.destroy()
+          reject(error)
+        } else {
+          resolve(snapshot!)
+        }
+      }
+      // A total time limit: a camera that sends slowly, or a video stream instead of an image,
+      // would never trip a timeout that only watches for a silent connection.
+      deadline = setTimeout(() => {
+        finish(new Error(`Fetching the snapshot did not finish within ${SNAPSHOT_TIMEOUT / 1000} seconds.`))
+      }, SNAPSHOT_TIMEOUT)
+
+      request = client.get(url, { headers: { Accept: 'image/*' } }, (response) => {
+        if (response.statusCode !== 200) {
+          response.resume()
+          finish(new Error(`Failed to fetch snapshot, HTTP status: ${response.statusCode}`))
+          return
+        }
+
+        const chunks: Array<Buffer> = []
+        let length = 0
+        response.on('data', (chunk: Buffer) => {
+          chunks.push(chunk)
+          length += chunk.length
+          if (length > MAX_SNAPSHOT_BYTES) {
+            finish(new Error(`The snapshot is larger than ${MAX_SNAPSHOT_BYTES / 1024 / 1024} MB. Check stillImageSource.`))
+          }
+        })
+        response.on('error', (error: Error) => finish(new Error(`HTTP snapshot error: ${error.message}`)))
+        response.on('end', () => {
+          const snapshot = Buffer.concat(chunks)
+          const type = response.headers['content-type'] ?? ''
+          // Some cameras label their JPEG wrongly, so a JPEG signature also counts.
+          const isJpeg = snapshot.length > 2 && snapshot[0] === 0xFF && snapshot[1] === 0xD8
+          if (snapshot.length === 0) {
+            finish(new Error('Failed to fetch snapshot: empty response'))
+          } else if (!type.startsWith('image/') && !isJpeg) {
+            finish(new Error(`The snapshot URL did not return an image (Content-Type: ${type || 'none'}).`))
+          } else {
+            finish(undefined, snapshot)
+          }
+        })
+      })
+
+      request.on('error', (error: NodeJS.ErrnoException) => {
+        const certificate = /CERT|SELF_SIGNED|UNABLE_TO_VERIFY/.test(error.code ?? '')
+        finish(new Error(`HTTP snapshot error: ${error.message}${certificate
+          ? '. The camera\'s certificate could not be verified. FFmpeg does not check it: write stillImageSource as "-i <URL>" to fetch it with FFmpeg.'
+          : ''}`))
+      })
+    })
+  }
+
+  private fetchFfmpegSnapshot(input: string, snapFilter?: string): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+      const ffmpegArgs = `${input} -frames:v 1${snapFilter ? ` -filter:v ${snapFilter}` : ''
       } -f image2 -`
       + ` -hide_banner`
       + ` -loglevel error`
@@ -331,38 +391,11 @@ export class StreamingDelegate implements CameraStreamingDelegate {
         settled = true
         if (!failure && snapshotLength > 0) {
           resolve(Buffer.concat(snapshotChunks))
-          setTimeout(() => {
-            if (this.snapshotPromise === snapshotPromise) {
-              this.snapshotPromise = undefined
-            }
-          }, 3 * 1000) // Expire cached snapshot after 3 seconds
         } else {
           reject(new Error(failure ?? 'Failed to fetch snapshot.'))
         }
-
-        const runtime = (Date.now() - startTime) / 1000
-        let message = `Fetching snapshot took ${runtime} seconds.`
-        if (runtime < 5) {
-          this.log.debug(message, this.cameraName, this.videoConfig.debug)
-        } else {
-          if (runtime < 22) {
-            this.log.warn(message, this.cameraName)
-          } else {
-            message += ' The request has timed out and the snapshot has not been refreshed in HomeKit.'
-            this.log.error(message, this.cameraName)
-          }
-        }
       })
     })
-    // Keep a successful snapshot for a few seconds, but never keep a failure:
-    // the next request should try the camera again.
-    this.snapshotPromise = snapshotPromise
-    snapshotPromise.catch(() => {
-      if (this.snapshotPromise === snapshotPromise) {
-        this.snapshotPromise = undefined
-      }
-    })
-    return snapshotPromise
   }
 
   resizeSnapshot(snapshot: Buffer, resizeFilter?: string): Promise<Buffer> {

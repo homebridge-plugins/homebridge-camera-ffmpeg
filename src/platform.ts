@@ -110,7 +110,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
         if (cameraConfig.videoConfig.stillImageSource) {
           const stillSource = cameraConfig.videoConfig.stillImageSource.trim()
           // Check if it's a direct HTTP/HTTPS URL (doesn't need -i)
-          const isDirectUrl = /^https?:\/\/[^\s]+$/.test(stillSource)
+          const isDirectUrl = /^https?:\/\/\S+$/.test(stillSource)
 
           if (!isDirectUrl) {
             // Only validate FFmpeg-style sources
