@@ -316,6 +316,10 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       ? '4.0'
       : configuration.videoCodec.parameters.level === H264Level.LEVEL3_2 ? '3.2' : '3.1'
 
+    const [width, height, fps] = configuration.videoCodec.resolution
+    // A keyframe, and so a fragment, at the interval HomeKit selected.
+    const keyFrameSeconds = Math.max(1, Math.round((configuration.videoCodec.parameters.iFrameInterval || 4000) / 1000))
+
     // HKSV-compatible H.264 parameters for recording
     const videoArgs: Array<string> = [
       '-sn', '-dn',
@@ -323,16 +327,18 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       '-pix_fmt', 'yuv420p',
       '-profile:v', profile, // Use configuration profile
       '-level:v', level, // Use configuration level
-      '-preset', 'veryfast', // Faster than ultrafast for stability
+      // As for live view: the other presets cost far more CPU, which a Raspberry Pi does not have.
+      '-preset', 'ultrafast',
       '-tune', 'zerolatency',
+      // The size HomeKit asked for, never larger than the camera's picture.
+      '-filter:v', `scale='min(${width},iw)':'min(${height},ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2`,
       '-b:v', `${configuration.videoCodec.parameters.bitRate}k`, // Use configured bitrate
       '-maxrate', `${Math.floor(configuration.videoCodec.parameters.bitRate * 1.2)}k`, // 20% overhead
       '-bufsize', `${configuration.videoCodec.parameters.bitRate * 2}k`, // 2x bitrate for buffer
-      '-g', '30', // GOP size
-      '-keyint_min', '15', // Minimum keyframe interval
+      '-g', `${fps * keyFrameSeconds}`,
       '-sc_threshold', '0', // Disable scene change detection
-      '-force_key_frames', 'expr:gte(t,n_forced*1)', // Force keyframes every second
-      '-r', configuration.videoCodec.resolution[2].toString(), // Use configured framerate
+      '-force_key_frames', `expr:gte(t,n_forced*${keyFrameSeconds})`,
+      '-r', `${fps}`, // Use configured framerate
     ]
 
     // Get input configuration
