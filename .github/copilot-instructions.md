@@ -60,7 +60,7 @@ The plugin should load successfully and display "Loaded plugin: @homebridge-plug
 
 ### CRITICAL Build and Test Requirements
 - **NEVER CANCEL** any build, test, or lint commands. They complete quickly but require appropriate timeouts.
-- **ALWAYS** run `npm run lint:fix` before committing changes. `npm run lint` checks all of `src/`, and the beta/alpha workflows and `prepublishOnly` fail on any lint error.
+- **ALWAYS** run `npm run lint:fix` before committing changes. `npm run lint` checks all of `src/`, and `release.yml` and `prepublishOnly` fail on any lint error.
 - **ALWAYS** run the complete workflow after making changes:
   1. `npm run build` (5 seconds)
   2. `npm run test` (1.3 seconds) 
@@ -195,6 +195,8 @@ All scripts from package.json with validated timing:
 - A push to a `beta-X.Y.Z` or `alpha-X.Y.Z` branch publishes a prerelease under the `beta` or `alpha` tag.
 - Every run builds and tests on Node.js 22, 24 and 26 and runs ESLint before it publishes. It publishes only through npm trusted publishing (OIDC); there is no `NPM_TOKEN`.
 - A beta or alpha publish then creates a GitHub pre-release. Every publish posts to Discord.
+
+Open pull requests against the current `beta-X.Y.Z` branch, not `latest`. `pr-target-latest.yml` fails any pull request into `latest` unless it comes from a `beta-*` branch in this repository or from Dependabot. `latest` also needs a pull request with one approval and resolved conversations, and cannot be force-pushed or deleted.
 
 Ensure all local validation passes before pushing changes.
 
