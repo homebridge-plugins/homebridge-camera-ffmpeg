@@ -190,6 +190,8 @@ All scripts from package.json with validated timing:
 - **Unbridged by Default**: v4.0+ forces all cameras to be unbridged accessories
 
 ### CI/CD Pipeline
+`build.yml` runs on every pull request and on pushes to `latest`: build and test on Node.js 22, 24 and 26, then ESLint and the TypeDoc lint (`npm run lint-docs`). Its checks must pass before a pull request can merge into `latest`.
+
 `release.yml` is the only workflow that publishes to npm, so npm's trusted publisher names that one file:
 - A published GitHub release (tag `vX.Y.Z`) publishes the `version` in `package.json` under the `latest` tag. Set `version` before you create the release. A manual run on `latest` does the same.
 - A push to a `beta-X.Y.Z` or `alpha-X.Y.Z` branch publishes a prerelease under the `beta` or `alpha` tag.
