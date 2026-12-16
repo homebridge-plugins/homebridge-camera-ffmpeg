@@ -29,6 +29,11 @@ export const PENDING_SESSION_TIMEOUT = 60 * 1000
 
 export type HardwareFrames = 'vaapi' | 'qsv'
 
+/** Splits a command line the user wrote, such as `source`, into FFmpeg arguments. */
+export function splitArgs(commandLine?: string): Array<string> {
+  return (commandLine ?? '').split(/\s+/).filter(arg => arg.length > 0)
+}
+
 /**
  * The kind of GPU frames a hardware encoder takes, such as vaapi for h264_vaapi, or undefined for an
  * encoder that takes frames in system memory.
@@ -380,15 +385,25 @@ export class StreamingDelegate implements CameraStreamingDelegate {
   private fetchFfmpegSnapshot(input: string, snapFilter?: string): Promise<Buffer> {
     return new Promise((resolve, reject) => {
       // One decoder thread: FFmpeg would otherwise decode several frames to deliver one.
-      const ffmpegArgs = `-threads 1 ${input} -frames:v 1${snapFilter ? ` -filter:v ${snapFilter}` : ''
-      } -f image2 -`
-      + ` -hide_banner`
-      + ` -loglevel error`
+      const ffmpegArgs = [
+        '-threads',
+        '1',
+        ...splitArgs(input),
+        '-frames:v',
+        '1',
+        ...(snapFilter ? ['-filter:v', snapFilter] : []),
+        '-f',
+        'image2',
+        '-',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+      ]
 
-      this.log.debug(`Snapshot command: ${this.videoProcessor} ${ffmpegArgs}`, this.cameraName, this.videoConfig.debug)
+      this.log.debug(`Snapshot command: ${this.videoProcessor} ${ffmpegArgs.join(' ')}`, this.cameraName, this.videoConfig.debug)
       const run = new FfmpegRun({
         path: this.videoProcessor,
-        args: ffmpegArgs.split(/\s+/),
+        args: ffmpegArgs,
         onStderrLine: (line: string) => {
           if (this.videoConfig.debug && line.length > 0) { // For now only write anything out when debug is set
             this.log.error(line, `${this.cameraName}] [Snapshot`)
@@ -447,12 +462,10 @@ export class StreamingDelegate implements CameraStreamingDelegate {
 
   resizeSnapshot(snapshot: Buffer, resizeFilter?: string): Promise<Buffer> {
     return new Promise<Buffer>((resolve) => {
-      const ffmpegArgs = `-i pipe:` // Resize
-        + ` -frames:v 1${resizeFilter ? ` -filter:v ${resizeFilter}` : ''
-        } -f image2 -`
+      const ffmpegArgs = ['-i', 'pipe:', '-frames:v', '1', ...(resizeFilter ? ['-filter:v', resizeFilter] : []), '-f', 'image2', '-']
 
-      this.log.debug(`Resize command: ${this.videoProcessor} ${ffmpegArgs}`, this.cameraName, this.videoConfig.debug)
-      const run = new FfmpegRun({ path: this.videoProcessor, args: ffmpegArgs.split(/\s+/) })
+      this.log.debug(`Resize command: ${this.videoProcessor} ${ffmpegArgs.join(' ')}`, this.cameraName, this.videoConfig.debug)
+      const run = new FfmpegRun({ path: this.videoProcessor, args: ffmpegArgs })
       const ffmpeg = run.process
 
       let done = false
@@ -603,58 +616,79 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       this.log.info(`Starting video stream: ${resolution.width > 0 ? resolution.width : 'native'} x ${resolution.height > 0 ? resolution.height : 'native'}, ${fps > 0 ? fps : 'native'
       } fps, ${videoBitrate > 0 ? videoBitrate : '???'} kbps${this.videoConfig.audio ? (` (${request.audio.codec})`) : ''}`, this.cameraName)
 
-      let ffmpegArgs = this.videoConfig.source!
+      // Each argument is one array element. Only the strings users write as command lines are split.
+      const ffmpegArgs: Array<string> = [...splitArgs(this.videoConfig.source)]
 
-      ffmpegArgs // Video
-        += `${this.videoConfig.mapvideo ? ` -map ${this.videoConfig.mapvideo}` : ' -an -sn -dn'
-        } -codec:v ${vcodec
-        }${hardware
-          // The filters hand the encoder frames in GPU memory; a software pixel format would undo that.
-          ? `${fps > 0 ? ` -r ${fps}` : ''}`
-          : ` -pix_fmt yuv420p -color_range mpeg${fps > 0 ? ` -r ${fps}` : ''} -f rawvideo`
-        }${encoderOptions ? ` ${encoderOptions}` : ''
-        }${resolution.videoFilter ? ` -filter:v ${resolution.videoFilter}` : ''
-        }${videoBitrate > 0 ? ` -b:v ${videoBitrate}k` : ''
-        } -payload_type ${request.video.pt}`
+      // Video
+      ffmpegArgs.push(...(this.videoConfig.mapvideo ? ['-map', this.videoConfig.mapvideo] : ['-an', '-sn', '-dn']), '-codec:v', vcodec)
+      if (hardware) {
+        // The filters hand the encoder frames in GPU memory; a software pixel format would undo that.
+        ffmpegArgs.push(...(fps > 0 ? ['-r', `${fps}`] : []))
+      } else {
+        ffmpegArgs.push('-pix_fmt', 'yuv420p', '-color_range', 'mpeg', ...(fps > 0 ? ['-r', `${fps}`] : []), '-f', 'rawvideo')
+      }
+      ffmpegArgs.push(...splitArgs(encoderOptions))
+      if (resolution.videoFilter) {
+        ffmpegArgs.push('-filter:v', resolution.videoFilter)
+      }
+      if (videoBitrate > 0) {
+        ffmpegArgs.push('-b:v', `${videoBitrate}k`)
+      }
+      ffmpegArgs.push('-payload_type', `${request.video.pt}`)
 
-      ffmpegArgs // Video Stream
-        += ` -ssrc ${sessionInfo.videoSSRC
-        } -f rtp`
-        + ` -srtp_out_suite AES_CM_128_HMAC_SHA1_80`
-        + ` -srtp_out_params ${sessionInfo.videoSRTP.toString('base64')
-        } srtp://${sessionInfo.address}:${sessionInfo.videoPort
-        }?rtcpport=${sessionInfo.videoPort}&pkt_size=${mtu}`
+      // Video Stream
+      ffmpegArgs.push(
+        '-ssrc',
+        `${sessionInfo.videoSSRC}`,
+        '-f',
+        'rtp',
+        '-srtp_out_suite',
+        'AES_CM_128_HMAC_SHA1_80',
+        '-srtp_out_params',
+        sessionInfo.videoSRTP.toString('base64'),
+        `srtp://${sessionInfo.address}:${sessionInfo.videoPort}?rtcpport=${sessionInfo.videoPort}&pkt_size=${mtu}`,
+      )
 
       if (this.videoConfig.audio) {
         if (request.audio.codec === AudioStreamingCodecType.OPUS || request.audio.codec === AudioStreamingCodecType.AAC_ELD) {
-          ffmpegArgs // Audio
-            += `${(this.videoConfig.mapaudio ? ` -map ${this.videoConfig.mapaudio}` : ' -vn -sn -dn')
-            + (request.audio.codec === AudioStreamingCodecType.OPUS
-              ? ' -codec:a libopus'
-              + ' -application lowdelay'
-              : ' -codec:a libfdk_aac'
-                + ' -profile:a aac_eld')
-            } -flags +global_header`
-            + ` -f null`
-            + ` -ar ${request.audio.sample_rate}k`
-            + ` -b:a ${request.audio.max_bit_rate}k`
-            + ` -ac ${request.audio.channel
-            } -payload_type ${request.audio.pt}`
+          // Audio
+          ffmpegArgs.push(
+            ...(this.videoConfig.mapaudio ? ['-map', this.videoConfig.mapaudio] : ['-vn', '-sn', '-dn']),
+            ...(request.audio.codec === AudioStreamingCodecType.OPUS
+              ? ['-codec:a', 'libopus', '-application', 'lowdelay']
+              : ['-codec:a', 'libfdk_aac', '-profile:a', 'aac_eld']),
+            '-flags',
+            '+global_header',
+            '-f',
+            'null',
+            '-ar',
+            `${request.audio.sample_rate}k`,
+            '-b:a',
+            `${request.audio.max_bit_rate}k`,
+            '-ac',
+            `${request.audio.channel}`,
+            '-payload_type',
+            `${request.audio.pt}`,
+          )
 
-          ffmpegArgs // Audio Stream
-            += ` -ssrc ${sessionInfo.audioSSRC
-            } -f rtp`
-            + ` -srtp_out_suite AES_CM_128_HMAC_SHA1_80`
-            + ` -srtp_out_params ${sessionInfo.audioSRTP.toString('base64')
-            } srtp://${sessionInfo.address}:${sessionInfo.audioPort
-            }?rtcpport=${sessionInfo.audioPort}&pkt_size=188`
+          // Audio Stream
+          ffmpegArgs.push(
+            '-ssrc',
+            `${sessionInfo.audioSSRC}`,
+            '-f',
+            'rtp',
+            '-srtp_out_suite',
+            'AES_CM_128_HMAC_SHA1_80',
+            '-srtp_out_params',
+            sessionInfo.audioSRTP.toString('base64'),
+            `srtp://${sessionInfo.address}:${sessionInfo.audioPort}?rtcpport=${sessionInfo.audioPort}&pkt_size=188`,
+          )
         } else {
           this.log.error(`Unsupported audio codec requested: ${request.audio.codec}`, this.cameraName)
         }
       }
 
-      ffmpegArgs += ` -loglevel level${this.videoConfig.debug ? '+verbose' : ''
-      } -progress pipe:1`
+      ffmpegArgs.push('-loglevel', `level${this.videoConfig.debug ? '+verbose' : ''}`, '-progress', 'pipe:1')
 
       const activeSession: ActiveSession = {}
 
@@ -692,14 +726,20 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       activeSession.mainProcess = new FfmpegProcess(this.cameraName, request.sessionID, this.videoProcessor, ffmpegArgs, this.log, this.videoConfig.debug, this, callback)
 
       if (this.videoConfig.returnAudioTarget) {
-        const ffmpegReturnArgs
-          = `-hide_banner`
-            + ` -protocol_whitelist pipe,udp,rtp,file,crypto`
-            + ` -f sdp`
-            + ` -c:a libfdk_aac`
-            + ` -i pipe:`
-            + ` ${this.videoConfig.returnAudioTarget
-            } -loglevel level${this.videoConfig.debugReturn ? '+verbose' : ''}`
+        const ffmpegReturnArgs = [
+          '-hide_banner',
+          '-protocol_whitelist',
+          'pipe,udp,rtp,file,crypto',
+          '-f',
+          'sdp',
+          '-c:a',
+          'libfdk_aac',
+          '-i',
+          'pipe:',
+          ...splitArgs(this.videoConfig.returnAudioTarget),
+          '-loglevel',
+          `level${this.videoConfig.debugReturn ? '+verbose' : ''}`,
+        ]
 
         const ipVer = sessionInfo.ipv6 ? 'IP6' : 'IP4'
 

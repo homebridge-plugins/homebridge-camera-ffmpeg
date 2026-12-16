@@ -12,14 +12,14 @@ export class FfmpegProcess {
   private readonly run: FfmpegRun
   readonly stdin: Writable
 
-  constructor(cameraName: string, sessionId: string, videoProcessor: string, ffmpegArgs: string, log: Logger, debug = false, delegate: StreamingDelegate, callback?: StreamRequestCallback) {
-    log.debug(`Stream command: ${videoProcessor} ${ffmpegArgs}`, cameraName, debug)
+  constructor(cameraName: string, sessionId: string, videoProcessor: string, ffmpegArgs: Array<string>, log: Logger, debug = false, delegate: StreamingDelegate, callback?: StreamRequestCallback) {
+    log.debug(`Stream command: ${videoProcessor} ${ffmpegArgs.join(' ')}`, cameraName, debug)
 
     let started = false
     const startTime = Date.now()
     this.run = new FfmpegRun({
       path: videoProcessor,
-      args: ffmpegArgs.split(/\s+/),
+      args: ffmpegArgs,
       onStderrLine: (line: string) => {
         if (callback) {
           callback()

@@ -304,6 +304,11 @@ describe('streamingDelegate requests', () => {
     return index >= 0 ? args[index + 1] : undefined
   }
 
+  it('passes a filter with spaces to FFmpeg as one argument', async () => {
+    const args = await streamArgs({ videoFilter: 'drawtext=text=\'Front door\':x=10:y=10' })
+    expect(option(args, '-filter:v')).toMatch(/^drawtext=text='Front door':x=10:y=10,scale=/)
+  })
+
   it('streams with libx264 in system memory, as before', async () => {
     const args = await streamArgs({})
 

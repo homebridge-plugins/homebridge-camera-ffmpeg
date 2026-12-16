@@ -57,7 +57,7 @@ describe('ffmpegProcess', () => {
 
   it('ends the HomeKit stream when FFmpeg is killed by someone else', () => {
     const callback = vi.fn()
-    new FfmpegProcess('Camera', 'session-1', 'ffmpeg', '-i rtsp://camera', log, false, delegate, callback)
+    new FfmpegProcess('Camera', 'session-1', 'ffmpeg', ['-i', 'rtsp://camera'], log, false, delegate, callback)
     fake.stderr.write('first line\n')
 
     exit(null, 'SIGKILL')
@@ -68,7 +68,7 @@ describe('ffmpegProcess', () => {
 
   it('reports the failure to HomeKit when FFmpeg exits before the stream starts', () => {
     const callback = vi.fn()
-    new FfmpegProcess('Camera', 'session-1', 'ffmpeg', '-i rtsp://camera', log, false, delegate, callback)
+    new FfmpegProcess('Camera', 'session-1', 'ffmpeg', ['-i', 'rtsp://camera'], log, false, delegate, callback)
 
     exit(255, null)
 
@@ -78,7 +78,7 @@ describe('ffmpegProcess', () => {
   })
 
   it('treats any exit after stop() as expected', () => {
-    const process = new FfmpegProcess('Camera', 'session-1', 'ffmpeg', '-i rtsp://camera', log, false, delegate)
+    const process = new FfmpegProcess('Camera', 'session-1', 'ffmpeg', ['-i', 'rtsp://camera'], log, false, delegate)
 
     process.stop()
     exit(255, null)
@@ -88,7 +88,7 @@ describe('ffmpegProcess', () => {
   })
 
   it('survives writing to an FFmpeg that is already gone', () => {
-    const process = new FfmpegProcess('Camera', 'session-1', 'ffmpeg', '-i rtsp://camera', log, false, delegate)
+    const process = new FfmpegProcess('Camera', 'session-1', 'ffmpeg', ['-i', 'rtsp://camera'], log, false, delegate)
 
     fake.stdin.end()
     expect(() => process.stop()).not.toThrow()
