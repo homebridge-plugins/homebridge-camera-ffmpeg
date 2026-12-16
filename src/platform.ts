@@ -1,17 +1,22 @@
 import type { Buffer } from 'node:buffer'
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 
 import type { API, CharacteristicSetCallback, CharacteristicValue, DynamicPlatformPlugin, Logging, PlatformAccessory, PlatformConfig } from 'homebridge'
 
 import type { AutomationReturn, CameraConfig, FfmpegPlatformConfig, MqttAction } from './settings.js'
 
+import { spawn } from 'node:child_process'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import http from 'node:http'
+import { env } from 'node:process'
+import readline from 'node:readline'
 
 import { APIEvent, CharacteristicEventTypes, PlatformAccessoryEvent } from 'homebridge'
 import mqtt from 'mqtt'
+import { RE2JS } from 're2js'
 
 import { Logger } from './logger.js'
-import { getVersion, PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
+import { ffmpegPathString, getVersion, PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
 import { StreamingDelegate } from './streamingDelegate.js'
 
 const version = getVersion()
@@ -48,6 +53,19 @@ export function parseAutomationUrl(url: string): { path: string, name: string, t
 }
 
 /**
+ * Compiles a regular expression for MQTT messages. RE2 syntax runs in time linear in the message,
+ * so no message, whoever publishes it, can make a pattern take long. Returns the parse error for
+ * an invalid pattern.
+ */
+export function compileMessagePattern(pattern: string): RE2JS | Error {
+  try {
+    return RE2JS.compile(pattern)
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error))
+  }
+}
+
+/**
  * Compares tokens in constant time, so the time an answer takes says nothing about the token.
  */
 export function tokenMatches(expected: string, given: string | undefined): boolean {
@@ -70,6 +88,22 @@ export function isLoopbackHost(host: string | undefined): boolean {
   return name === 'localhost' || name === '::1' || /^127(?:\.\d{1,3}){3}$/.test(name)
 }
 
+// FFmpeg motion detection: the sensitivity range offered in the settings, and how a failing
+// FFmpeg is restarted: after 10 seconds, doubling up to 5 minutes while it keeps failing.
+const MOTION_SENSITIVITY_MIN = 0.01
+const MOTION_SENSITIVITY_MAX = 0.1
+const MOTION_SENSITIVITY_DEFAULT = 0.03
+const MOTION_RESTART_DELAY = 10 * 1000
+const MOTION_MAX_RESTART_DELAY = 5 * 60 * 1000
+const MOTION_HEALTHY_RUN = 60 * 1000
+
+interface MotionDetectionInfo {
+  process?: ChildProcessWithoutNullStreams
+  restartTimeout?: NodeJS.Timeout
+  lastMotionTime?: number
+  restartDelay: number
+}
+
 export class FfmpegPlatform implements DynamicPlatformPlugin {
   private readonly log: Logger
   private readonly api: API
@@ -79,7 +113,13 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
   private readonly accessories: Array<PlatformAccessory> = []
   private readonly motionTimers: Map<string, NodeJS.Timeout> = new Map()
   private readonly doorbellTimers: Map<string, NodeJS.Timeout> = new Map()
-  private readonly mqttActions: Map<string, Map<string, Array<MqttAction>>> = new Map()
+  private readonly mqttActions: Map<string, {
+    messageMap: Map<string, Array<MqttAction>> | undefined
+    reMap: Map<RE2JS, Array<MqttAction>> | undefined
+  }> = new Map()
+
+  private readonly motionDetectionProcesses: Map<string, MotionDetectionInfo> = new Map()
+  private shuttingDown = false
 
   constructor(log: Logging, config: PlatformConfig, api: API) {
     this.log = new Logger(log)
@@ -108,9 +148,16 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
           }
         }
         if (cameraConfig.videoConfig.stillImageSource) {
-          const stillArgs = cameraConfig.videoConfig.stillImageSource.split(/\s+/)
-          if (!stillArgs.includes('-i')) {
-            this.log.warn('The stillImageSource for this camera is missing "-i", it is likely misconfigured.', cameraConfig.name)
+          const stillSource = cameraConfig.videoConfig.stillImageSource.trim()
+          // Check if it's a direct HTTP/HTTPS URL (doesn't need -i)
+          const isDirectUrl = /^https?:\/\/\S+$/.test(stillSource)
+
+          if (!isDirectUrl) {
+            // Only validate FFmpeg-style sources
+            const stillArgs = stillSource.split(/\s+/)
+            if (!stillArgs.includes('-i')) {
+              this.log.warn('The stillImageSource for this camera is missing "-i", it is likely misconfigured.', cameraConfig.name)
+            }
           }
         }
         if (cameraConfig.videoConfig.vcodec === 'copy' && cameraConfig.videoConfig.videoFilter) {
@@ -130,14 +177,68 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     })
 
     api.on(APIEvent.DID_FINISH_LAUNCHING, this.didFinishLaunching.bind(this))
+    api.on(APIEvent.SHUTDOWN, () => {
+      this.shuttingDown = true
+      for (const uuid of this.motionDetectionProcesses.keys()) {
+        this.stopMotionDetection(uuid)
+      }
+    })
   }
 
-  addMqttAction(topic: string, message: string, details: MqttAction): void {
-    const messageMap = this.mqttActions.get(topic) || new Map()
-    const actionArray = messageMap.get(message) || []
-    actionArray.push(details)
-    messageMap.set(message, actionArray)
-    this.mqttActions.set(topic, messageMap)
+  addMqttAction(topic: string, message: string | RE2JS, details: MqttAction): void {
+    let { messageMap, reMap } = this.mqttActions.get(topic) || { messageMap: undefined, reMap: undefined }
+    let actionArray
+
+    if (typeof message === 'string') {
+      actionArray = messageMap?.get(message) || []
+      messageMap = messageMap || new Map()
+      actionArray.push(details)
+      messageMap.set(message, actionArray)
+    } else { // Regular expression
+      actionArray = reMap?.get(message) || []
+      reMap = reMap || new Map()
+      actionArray.push(details)
+      reMap.set(message, actionArray)
+    }
+    this.mqttActions.set(topic, { messageMap, reMap })
+  }
+
+  handleMqttMessage(topic: string, message: string): void {
+    const { messageMap, reMap } = this.mqttActions.get(topic) || { messageMap: undefined, reMap: undefined }
+    const actions = [...(messageMap?.get(message) ?? [])]
+    for (const [pattern, actionArray] of reMap ?? []) {
+      if (pattern.matcher(message).find()) {
+        actions.push(...actionArray)
+      }
+    }
+    for (const action of actions) {
+      if (action.doorbell) {
+        this.doorbellHandler(action.accessory, action.active)
+      } else {
+        this.motionHandler(action.accessory, action.active)
+      }
+    }
+  }
+
+  addMqttActions(accessory: PlatformAccessory, cameraConfig: CameraConfig): void {
+    const mqttConfig = cameraConfig.mqtt ?? {}
+    const add = (topic: string | undefined, message: string | undefined, pattern: string | undefined, setting: string, details: MqttAction): void => {
+      if (!topic) {
+        return
+      }
+      if (pattern) {
+        const compiled = compileMessagePattern(pattern)
+        if (!(compiled instanceof Error)) {
+          this.addMqttAction(topic, compiled, details)
+          return
+        }
+        this.log.warn(`${setting} is not a valid regular expression (${compiled.message}). Matching the ${message ? 'exact message' : 'camera name'} instead.`, cameraConfig.name)
+      }
+      this.addMqttAction(topic, message || cameraConfig.name!, details)
+    }
+    add(mqttConfig.motionTopic, mqttConfig.motionMessage, mqttConfig.motionMessageRegExp, 'motionMessageRegExp', { accessory, active: true, doorbell: false })
+    add(mqttConfig.motionResetTopic, mqttConfig.motionResetMessage, mqttConfig.motionResetMessageRegExp, 'motionResetMessageRegExp', { accessory, active: false, doorbell: false })
+    add(mqttConfig.doorbellTopic, mqttConfig.doorbellMessage, mqttConfig.doorbellMessageRegExp, 'doorbellMessageRegExp', { accessory, active: true, doorbell: true })
   }
 
   setupAccessory(accessory: PlatformAccessory, cameraConfig: CameraConfig): void {
@@ -206,6 +307,17 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
           })
         accessory.addService(motionTrigger)
       }
+
+      // Setup FFmpeg-based motion detection if enabled
+      if (cameraConfig.ffmpegMotionDetection) {
+        if (cameraConfig.videoConfig?.subSource) {
+          this.startMotionDetection(accessory, cameraConfig)
+        } else {
+          this.log.warn('FFmpeg motion detection needs subSource, the camera\'s low-resolution stream. It is not started.', cameraConfig.name)
+        }
+      }
+    } else if (cameraConfig.ffmpegMotionDetection) {
+      this.log.warn('FFmpeg motion detection needs the motion sensor; turn on "motion" for this camera. It is not started.', cameraConfig.name)
     }
 
     // add doorbell  after accessory.configureController. Secure Video creates it own linked doorbell service
@@ -233,18 +345,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     }
     this.log.debug("recMngt:"+ accessory.getService(this.api.hap.Service.CameraRecordingManagement).getCharacteristic(this.api.hap.Characteristic.Active).value.toString());
 */
-    if (this.config.mqtt) {
-      if (cameraConfig.mqtt) {
-        if (cameraConfig.mqtt.motionTopic) {
-          this.addMqttAction(cameraConfig.mqtt.motionTopic, cameraConfig.mqtt.motionMessage || cameraConfig.name!, { accessory, active: true, doorbell: false })
-        }
-        if (cameraConfig.mqtt.motionResetTopic) {
-          this.addMqttAction(cameraConfig.mqtt.motionResetTopic, cameraConfig.mqtt.motionResetMessage || cameraConfig.name!, { accessory, active: false, doorbell: false })
-        }
-        if (cameraConfig.mqtt.doorbellTopic) {
-          this.addMqttAction(cameraConfig.mqtt.doorbellTopic, cameraConfig.mqtt.doorbellMessage || cameraConfig.name!, { accessory, active: true, doorbell: true })
-        }
-      }
+    if (this.config.mqtt && cameraConfig.mqtt) {
+      this.addMqttActions(accessory, cameraConfig)
     }
   }
 
@@ -391,6 +493,127 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     }
   }
 
+  private startMotionDetection(accessory: PlatformAccessory, cameraConfig: CameraConfig): void {
+    if (!cameraConfig.videoConfig?.subSource || this.shuttingDown) {
+      return
+    }
+    // setupAccessory() can run more than once; keep a single FFmpeg per camera.
+    const existing = this.motionDetectionProcesses.get(accessory.UUID)
+    if (existing?.process) {
+      return
+    }
+    const info: MotionDetectionInfo = existing ?? { restartDelay: MOTION_RESTART_DELAY }
+    info.restartTimeout = undefined
+
+    const subSourceArgs = cameraConfig.videoConfig.subSource.split(/\s+/).filter(arg => arg.length > 0)
+    const cooldownSeconds = cameraConfig.motionTimeout ?? 15
+    let sensitivityThreshold = Number(cameraConfig.ffmpegMotionSensitivity ?? MOTION_SENSITIVITY_DEFAULT)
+    if (!Number.isFinite(sensitivityThreshold)) {
+      sensitivityThreshold = MOTION_SENSITIVITY_DEFAULT
+    }
+    const clamped = Math.min(Math.max(sensitivityThreshold, MOTION_SENSITIVITY_MIN), MOTION_SENSITIVITY_MAX)
+    if (clamped !== sensitivityThreshold) {
+      this.log.warn(`ffmpegMotionSensitivity must be between ${MOTION_SENSITIVITY_MIN} and ${MOTION_SENSITIVITY_MAX}. Using ${clamped}.`, cameraConfig.name)
+      sensitivityThreshold = clamped
+    }
+    const videoProcessor = this.config.videoProcessor || ffmpegPathString || 'ffmpeg'
+
+    this.log.info(
+      `Starting FFmpeg motion detection (sensitivity: ${sensitivityThreshold}, cooldown: ${cooldownSeconds}s). `
+      + 'It decodes the camera stream all the time; the camera\'s own motion events cost far less.',
+      cameraConfig.name,
+    )
+
+    const motionArgs = [
+      '-hide_banner',
+      '-nostats',
+      // The scene scores are printed at the info level; the level tag tells them from errors.
+      '-loglevel',
+      'level+info',
+      // Decode only the keyframes: most of the CPU saved, for a delay of up to one keyframe interval.
+      '-skip_frame',
+      'nokey',
+      ...subSourceArgs,
+      '-an',
+      '-sn',
+      '-dn',
+      '-vf',
+      `select='gt(scene,${sensitivityThreshold})',metadata=print`,
+      '-f',
+      'null',
+      '-',
+    ]
+
+    const motionProcess = spawn(videoProcessor, motionArgs, { env })
+    const startTime = Date.now()
+    let lastMessage: string | undefined
+    info.process = motionProcess
+    this.motionDetectionProcesses.set(accessory.UUID, info)
+
+    const stderr = readline.createInterface({
+      input: motionProcess.stderr,
+      terminal: false,
+    })
+
+    stderr.on('line', (line: string) => {
+      const match = line.match(/scene_score=([0-9.]+)/)
+      if (match) {
+        const score = Number.parseFloat(match[1])
+        if (score > sensitivityThreshold) {
+          const now = Date.now()
+          if (!info.lastMotionTime || now - info.lastMotionTime > cooldownSeconds * 1000) {
+            info.lastMotionTime = now
+            this.log.info(`Motion detected (score: ${score.toFixed(4)})`, cameraConfig.name)
+            // FFmpeg never reports the end of motion, so the sensor must reset itself even when motionTimeout is 0.
+            this.motionHandler(accessory, true, 1)
+          }
+        }
+      } else {
+        // Keep the last warning or error, to explain why FFmpeg stopped.
+        const problem = /\[(?:warning|error|fatal|panic)\]\s*(\S.*)$/.exec(line)
+        if (problem) {
+          lastMessage = problem[1].trim()
+        }
+      }
+    })
+
+    // Without this listener, a missing FFmpeg would crash Homebridge.
+    motionProcess.on('error', (error: Error) => {
+      this.log.error(`FFmpeg motion detection process error: ${error.message}`, cameraConfig.name)
+    })
+
+    motionProcess.on('close', (code: number | null) => {
+      if (info.process !== motionProcess) {
+        return
+      }
+      info.process = undefined
+      if (this.shuttingDown) {
+        this.motionDetectionProcesses.delete(accessory.UUID)
+        return
+      }
+      if (Date.now() - startTime > MOTION_HEALTHY_RUN) {
+        info.restartDelay = MOTION_RESTART_DELAY
+      }
+      const delay = info.restartDelay
+      info.restartDelay = Math.min(info.restartDelay * 2, MOTION_MAX_RESTART_DELAY)
+      this.log.warn(`FFmpeg motion detection exited with code ${code}${lastMessage ? ` (${lastMessage})` : ''}, restarting in ${delay / 1000} seconds...`, cameraConfig.name)
+      info.restartTimeout = setTimeout(() => {
+        this.startMotionDetection(accessory, cameraConfig)
+      }, delay)
+    })
+  }
+
+  private stopMotionDetection(uuid: string): void {
+    const info = this.motionDetectionProcesses.get(uuid)
+    if (info) {
+      if (info.restartTimeout) {
+        clearTimeout(info.restartTimeout)
+      }
+      info.process?.kill('SIGTERM')
+      this.motionDetectionProcesses.delete(uuid)
+    }
+  }
+
   didFinishLaunching(): void {
     for (const [uuid, cameraConfig] of this.cameraConfigs) {
       const name = cameraConfig.name || `Camera ${this.cameraConfigs.size + 1}`
@@ -429,20 +652,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
           client.subscribe(topic)
         }
       })
-      client.on('message', (topic: string, message: Buffer) => {
-        const messageMap = this.mqttActions.get(topic)
-        if (messageMap) {
-          const actionArray = messageMap.get(message.toString())
-          if (actionArray) {
-            for (const action of actionArray) {
-              if (action.doorbell) {
-                this.doorbellHandler(action.accessory, action.active)
-              } else {
-                this.motionHandler(action.accessory, action.active)
-              }
-            }
-          }
-        }
+      client.on('message', (topic: string, payload: Buffer) => {
+        this.handleMqttMessage(topic, payload.toString())
       })
     }
     if (this.config.porthttp) {

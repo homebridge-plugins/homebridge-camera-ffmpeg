@@ -16,6 +16,36 @@ Doorbell activation is also available by publishing to topic in `doorbellTopic` 
 
 In all cases, if you have no message configured, the name of your camera will be expected as the message instead.
 
+### Matching parts of a message
+
+Many devices publish JSON or text that changes with every event, such as a time stamp, so no fixed message can match it. For these, set `motionMessageRegExp`, `motionResetMessageRegExp` or `doorbellMessageRegExp` to a regular expression. The event fires when the expression is found anywhere in the message; use `^` and `$` to match the whole message. When both are set, the regular expression is used instead of the fixed message.
+
+The expressions use [RE2 syntax](https://github.com/google/re2/wiki/Syntax), which is checked in a time proportional to the message, so a long or unusual message cannot slow Homebridge down. RE2 has no lookarounds or back-references. An invalid expression is reported in the log at startup, and the fixed message is used instead.
+
+In JSON, write each `"` and `\` of the expression as `\"` and `\\`. In the Homebridge UI, type the expression as it is.
+
+A Dahua VTO door station, whose bridge publishes `{ "Action": "Start", "Code": "CallNoAnswered", ... }` when the call button is pressed:
+
+```json
+"mqtt": {
+  "doorbellTopic": "DahuaVTO/CallNoAnswered/Event",
+  "doorbellMessageRegExp": "\"Action\"\\s*:\\s*\"Start\""
+}
+```
+
+A zigbee2mqtt motion sensor, which publishes `{"battery":100,"occupancy":true,...}`:
+
+```json
+"mqtt": {
+  "motionTopic": "zigbee2mqtt/Motion Sensor",
+  "motionMessageRegExp": "\"occupancy\"\\s*:\\s*true",
+  "motionResetTopic": "zigbee2mqtt/Motion Sensor",
+  "motionResetMessageRegExp": "\"occupancy\"\\s*:\\s*false"
+}
+```
+
+When the sensor reports the end of motion itself, as this one does, set the camera's `motionTimeout` to `0` so the plugin does not reset the motion sensor on its own.
+
 ### Config Example
 
 ```json

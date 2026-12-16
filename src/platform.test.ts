@@ -1,11 +1,15 @@
 import type { Server } from 'node:http'
 
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { createServer as netServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { execPath } from 'node:process'
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { FfmpegPlatform, isLoopbackHost, parseAutomationUrl, tokenMatches } from './platform.js'
+import { compileMessagePattern, FfmpegPlatform, isLoopbackHost, parseAutomationUrl, tokenMatches } from './platform.js'
 
 const servers: Array<Server> = []
 vi.mock('node:http', async (importOriginal) => {
@@ -185,5 +189,219 @@ describe('http automation server for localhost only', () => {
     const host = (servers.at(-1)!.address() as { address: string }).address
     expect((await send(port, '/motion?Front%20Door', { host, headers: { Host: `localhost:${port}` } })).status).toBe(200)
     expect((await send(port, '/motion?Front%20Door', { host, headers: { Host: 'attacker.example' } })).status).toBe(403)
+  })
+})
+
+// A stand-in for FFmpeg: it records its arguments, prints scene scores like the metadata filter, and
+// then either keeps running or fails, as named by the last word of subSource.
+const fakeMotionFfmpeg = `#!${execPath}
+import { writeFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+writeFileSync(process.argv[1] + '.args', JSON.stringify(args))
+const mode = args[args.indexOf('-i') + 1]
+if (mode === 'fail') {
+  process.stderr.write('[in#0 @ 0x1] [error] Error opening input: Connection refused\\n')
+  process.stderr.write('[error] Error opening input file rtsp://admin:secret@camera.\\n')
+  process.stderr.write('[info] frame=    0 fps=0.0 q=0.0 Lsize=N/A time=N/A bitrate=N/A speed=N/A\\n')
+  process.exit(1)
+}
+process.stderr.write('[info]       vendor_id       : [0][0][0][0]\\n')
+process.stderr.write('[Parsed_metadata_1 @ 0x1] [info] frame:0    pts:0       pts_time:0\\n')
+process.stderr.write('[Parsed_metadata_1 @ 0x1] [info] lavfi.scene_score=0.512000\\n')
+process.stderr.write('[Parsed_metadata_1 @ 0x1] [info] lavfi.scene_score=0.420000\\n')
+setInterval(() => {}, 1000)
+`
+
+describe('motion detection with FFmpeg', () => {
+  let fakeDir: string
+  let fakeFfmpeg: string
+  let shutdown: () => void
+  let platform: FfmpegPlatform
+  let log: any
+
+  beforeAll(() => {
+    fakeDir = mkdtempSync(join(tmpdir(), 'camera-ffmpeg-motion-'))
+    fakeFfmpeg = join(fakeDir, 'ffmpeg')
+    writeFileSync(fakeFfmpeg, fakeMotionFfmpeg)
+    chmodSync(fakeFfmpeg, 0o755)
+  })
+
+  beforeEach(() => {
+    motion.updateCharacteristic.mockClear()
+    log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+    const api: any = {
+      on: vi.fn((event: string, listener: () => void) => {
+        if (event === 'shutdown') {
+          shutdown = listener
+        }
+      }),
+      hap: {
+        Service: { MotionSensor, Doorbell, Switch },
+        Characteristic: { MotionDetected: 'MotionDetected', On: 'On', ProgrammableSwitchEvent },
+      },
+    }
+    platform = new FfmpegPlatform(log, { platform: 'Camera-ffmpeg', videoProcessor: fakeFfmpeg, cameras: [] } as any, api)
+  })
+
+  afterEach(() => {
+    shutdown()
+    vi.useRealTimers()
+  })
+
+  afterAll(() => {
+    rmSync(fakeDir, { recursive: true, force: true })
+  })
+
+  function start(subSource: string, settings: Record<string, unknown> = {}): void {
+    ;(platform as any).startMotionDetection(accessory, { name: 'Front Door', motion: true, ffmpegMotionDetection: true, motionTimeout: 0, ...settings, videoConfig: { source: '-i rtsp://camera', subSource } })
+  }
+
+  function processes(): Map<string, any> {
+    return (platform as any).motionDetectionProcesses
+  }
+
+  it('decodes only keyframes of the sub stream, with the sensitivity kept in range', async () => {
+    start('-rtsp_transport tcp -i hang', { ffmpegMotionSensitivity: 5 })
+
+    await vi.waitFor(() => expect(motion.updateCharacteristic).toHaveBeenCalled(), { timeout: 5000 })
+    const args: Array<string> = JSON.parse(readFileSync(`${fakeFfmpeg}.args`, 'utf8'))
+    expect(args.indexOf('-skip_frame')).toBeLessThan(args.indexOf('-i'))
+    expect(args[args.indexOf('-skip_frame') + 1]).toBe('nokey')
+    expect(args).toContain(`select='gt(scene,0.1)',metadata=print`)
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('ffmpegMotionSensitivity must be between 0.01 and 0.1'))
+  })
+
+  it('reports motion once per cooldown', async () => {
+    start('-i hang', { motionTimeout: 60 })
+
+    await vi.waitFor(() => expect(motion.updateCharacteristic).toHaveBeenCalledWith('MotionDetected', true), { timeout: 5000 })
+    await new Promise(resolve => setTimeout(resolve, 200))
+    expect(motion.updateCharacteristic.mock.calls.filter(call => call[1] === true)).toHaveLength(1)
+  })
+
+  it('resets the motion sensor even when motionTimeout is 0', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    ;(platform as any).cameraConfigs.set(accessory.UUID, { name: 'Front Door', motionTimeout: 0 })
+    start('-i hang')
+
+    await vi.waitFor(() => expect(motion.updateCharacteristic).toHaveBeenCalledWith('MotionDetected', true), { timeout: 5000 })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(motion.updateCharacteristic).toHaveBeenLastCalledWith('MotionDetected', false)
+  })
+
+  it('runs one FFmpeg per camera', async () => {
+    start('-i hang')
+    const first = processes().get(accessory.UUID).process
+    start('-i hang')
+
+    expect(processes().get(accessory.UUID).process).toBe(first)
+  })
+
+  it('restarts a failing FFmpeg less and less often, and never after shutdown', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    start('-i fail')
+
+    await vi.waitFor(() => expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('restarting in 10 seconds')), { timeout: 5000 })
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('(Error opening input file rtsp://admin:***@camera.)'))
+    expect(JSON.stringify(log.warn.mock.calls)).not.toContain('secret')
+    await vi.advanceTimersByTimeAsync(10 * 1000)
+    await vi.waitFor(() => expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('restarting in 20 seconds')), { timeout: 5000 })
+
+    shutdown()
+    expect(processes().size).toBe(0)
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+    expect(processes().size).toBe(0)
+  })
+
+  it('stops its FFmpeg at shutdown', async () => {
+    start('-i hang')
+    const { process } = processes().get(accessory.UUID)
+    const exited = new Promise(resolve => process.once('close', resolve))
+
+    shutdown()
+    await exited
+    expect(processes().size).toBe(0)
+  })
+})
+
+describe('matching of MQTT messages', () => {
+  let platform: FfmpegPlatform
+  let log: any
+
+  beforeEach(() => {
+    motion.updateCharacteristic.mockClear()
+    doorbell.updateCharacteristic.mockClear()
+    log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+    const api: any = {
+      on: vi.fn(),
+      hap: {
+        Service: { MotionSensor, Doorbell, Switch },
+        Characteristic: { MotionDetected: 'MotionDetected', On: 'On', ProgrammableSwitchEvent },
+      },
+    }
+    platform = new FfmpegPlatform(log, { platform: 'Camera-ffmpeg', mqtt: '127.0.0.1', cameras: [] } as any, api)
+  })
+
+  function camera(mqtt: Record<string, string>): void {
+    const config = { name: 'Front Door', motion: true, motionTimeout: 0, doorbell: true, mqtt }
+    ;(platform as any).cameraConfigs.set(accessory.UUID, config)
+    platform.addMqttActions(accessory as any, config as any)
+  }
+
+  function motionStates(): Array<boolean> {
+    return motion.updateCharacteristic.mock.calls.map(call => call[1])
+  }
+
+  it('still matches exact messages, or the camera name', () => {
+    camera({ motionTopic: 'home/camera', motionMessage: 'ON', doorbellTopic: 'home/doorbell' })
+
+    platform.handleMqttMessage('home/camera', 'ON ')
+    platform.handleMqttMessage('home/camera', 'ON')
+    platform.handleMqttMessage('home/doorbell', 'Front Door')
+
+    expect(motionStates()).toEqual([true])
+    expect(doorbell.updateCharacteristic).toHaveBeenCalledTimes(1)
+  })
+
+  it('rings the doorbell for a Dahua VTO call, as in the docs', () => {
+    const docs = readFileSync(new URL('../docs/_automation/mqtt.md', import.meta.url), 'utf8')
+    const example = JSON.parse(`{${/"mqtt": \{\s*"doorbellTopic"[^}]*\}/.exec(docs)![0]}}`).mqtt
+    camera(example)
+
+    platform.handleMqttMessage('DahuaVTO/CallNoAnswered/Event', '{ "Action": "Start", "Code": "CallNoAnswered", "Data": { "CallID": "8", "UserID": "9901" }, "Index": 0 }')
+    platform.handleMqttMessage('DahuaVTO/CallNoAnswered/Event', '{ "Action": "Stop", "Code": "CallNoAnswered", "Index": 0 }')
+
+    expect(doorbell.updateCharacteristic).toHaveBeenCalledTimes(1)
+  })
+
+  it('follows zigbee2mqtt occupancy, as in the docs', () => {
+    const docs = readFileSync(new URL('../docs/_automation/mqtt.md', import.meta.url), 'utf8')
+    const example = JSON.parse(`{${/"mqtt": \{\s*"motionTopic": "zigbee2mqtt[^}]*\}/.exec(docs)![0]}}`).mqtt
+    camera(example)
+
+    platform.handleMqttMessage('zigbee2mqtt/Motion Sensor', '{"battery":100,"battery_low":false,"linkquality":107,"occupancy":true,"tamper":false,"voltage":3200}')
+    platform.handleMqttMessage('zigbee2mqtt/Motion Sensor', '{"battery":100,"battery_low":false,"linkquality":107,"occupancy":false,"tamper":false,"voltage":3200}')
+
+    expect(motionStates()).toEqual([true, false])
+  })
+
+  it('warns about an invalid pattern and falls back to the message', () => {
+    camera({ motionTopic: 'home/camera', motionMessage: 'ON', motionMessageRegExp: '("Action"' })
+
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('[Front Door] motionMessageRegExp is not a valid regular expression'))
+    platform.handleMqttMessage('home/camera', 'ON')
+    expect(motionStates()).toEqual([true])
+  })
+
+  it('takes no longer for a message built to slow down regular expressions', () => {
+    const pattern = compileMessagePattern('^(a+)+$')
+    expect(pattern).not.toBeInstanceOf(Error)
+    camera({ motionTopic: 'home/camera', motionMessageRegExp: '^(a+)+$' })
+
+    const start = performance.now()
+    platform.handleMqttMessage('home/camera', `${'a'.repeat(100_000)}!`)
+
+    expect(performance.now() - start).toBeLessThan(1000)
+    expect(motionStates()).toEqual([])
   })
 })

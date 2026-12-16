@@ -24,7 +24,9 @@ Other users have been sharing configurations that work for them on our GitHub si
 - `platform`: _(Required)_ Must always be set to `Camera-ffmpeg`.
 - `name`: _(Required)_ Set the camera name for display in the Home app.
 - `source`: _(Required)_ FFmpeg options on where to find and how to decode your camera's video stream. The most basic form is `-i` followed by your camera's URL.
-- `stillImageSource`: If your camera also provides a URL for a still image, that can be defined here with the same syntax as `source`. If not set, the plugin will grab one frame from `source`.
+- `stillImageSource`: If your camera also provides a URL for a still image, define it here, in one of two forms. If not set, the plugin will grab one frame from `source`.
+  - A plain URL, such as `http://camera.local/snapshot.jpg`: the plugin downloads the image itself, which is faster and lighter than FFmpeg. If the URL contains a user name and password, or `videoFilter` is set, FFmpeg fetches it instead. A plain `https://` URL needs a certificate the system trusts.
+  - The same syntax as `source`, such as `-i http://camera.local/snapshot.jpg`: FFmpeg fetches the image.
 
 #### Config Example
 
@@ -36,7 +38,7 @@ Other users have been sharing configurations that work for them on our GitHub si
       "name": "Camera Name",
       "videoConfig": {
         "source": "-i rtsp://username:password@example.com:554",
-        "stillImageSource": "-i http://example.com/still_image.jpg",
+        "stillImageSource": "http://example.com/snapshot.jpg",
         "maxStreams": 2,
         "maxWidth": 1280,
         "maxHeight": 720,
@@ -58,6 +60,8 @@ Each camera is published as its own accessory instead of through the Homebridge 
 - `switches`: Enables dummy switches to trigger motion and/or doorbell, if either of those are enabled. When enabled there will be an additional switch that triggers the motion or doorbell event. See the project site for [more detailed instructions](https://homebridge-plugins.github.io/homebridge-camera-ffmpeg/automation/switch.html). (Default: `false`)
 - `motionTimeout`: The number of seconds after triggering to reset the motion sensor. Set to 0 to disable resetting of motion trigger for MQTT or HTTP. (Default: `1`)
 - `motionDoorbell`: Rings the doorbell when motion is activated. This allows for motion alerts to appear on Apple TVs. (Default: `false`)
+- `ffmpegMotionDetection`: Detects motion by analyzing the camera's video with FFmpeg. Requires `motion` to be enabled and `subSource` to be configured in `videoConfig`. Prefer the camera's own motion events when it has them; see [FFmpeg motion detection](#ffmpeg-motion-detection). (Default: `false`)
+- `ffmpegMotionSensitivity`: Sensitivity threshold for FFmpeg motion detection. Lower values are more sensitive (range: 0.01-0.1). (Default: `0.03`)
 - `manufacturer`: Set the manufacturer name for display in the Home app. (Default: `Homebridge`)
 - `model`: Set the model for display in the Home app. (Default: `Camera FFmpeg`)
 - `serialNumber`: Set the serial number for display in the Home app. (Default: `SerialNumber`)
@@ -90,6 +94,7 @@ Each camera is published as its own accessory instead of through the Homebridge 
 
 ### Optional videoConfig Parameters
 
+- `subSource`: FFmpeg options for the camera's lower resolution stream, with the same syntax as `source` (for example `-rtsp_transport tcp -i rtsp://camera.local:554/stream1`). Used only by [FFmpeg motion detection](#ffmpeg-motion-detection).
 - `returnAudioTarget`: _(EXPERIMENTAL - WIP)_ The FFmpeg output command for directing audio back to a two-way capable camera. This feature is still in development and a configuration that works today may not work in the future.
 - `maxStreams`: The maximum number of streams that will be allowed at once to this camera. (Default: `2`)
 - `maxWidth`: The maximum width used for video streamed to HomeKit. If set to 0, the resolution of the source is used. If not set, will use any size HomeKit requests.
@@ -141,10 +146,13 @@ Each camera is published as its own accessory instead of through the Homebridge 
 
 - `motionTopic`: The MQTT topic to watch for motion alerts.
 - `motionMessage`: The message to watch for to trigger motion alerts. Will use the name of the camera if blank.
+- `motionMessageRegExp`: A regular expression to look for in the message instead of `motionMessage`, for devices that send JSON or changing text. See [matching parts of a message](https://homebridge-plugins.github.io/homebridge-camera-ffmpeg/automation/mqtt.html#matching-parts-of-a-message).
 - `motionResetTopic`: The MQTT topic to watch for motion resets.
 - `motionResetMessage`: The message to watch for to trigger motion resets. Will use the name of the camera if blank.
+- `motionResetMessageRegExp`: A regular expression to look for instead of `motionResetMessage`.
 - `doorbellTopic`: The MQTT topic to watch for doorbell alerts.
 - `doorbellMessage`: The message to watch for to trigger doorbell alerts. Will use the name of the camera if blank.
+- `doorbellMessageRegExp`: A regular expression to look for instead of `doorbellMessage`.
 
 #### Camera MQTT Example
 
@@ -169,6 +177,61 @@ Each camera is published as its own accessory instead of through the Homebridge 
   ]
 }
 ```
+
+### FFmpeg Motion Detection
+
+For a camera that cannot send motion events of its own, the plugin can detect motion by analyzing the video with FFmpeg's scene change detection filter.
+
+> **This is the least efficient way to get motion events.** FFmpeg receives and decodes the camera's video inside Homebridge for as long as Homebridge runs, which costs CPU and network all the time, and more for each camera. Most cameras detect motion themselves and can report it far more cheaply, and often more accurately, through [MQTT](https://homebridge-plugins.github.io/homebridge-camera-ffmpeg/automation/mqtt.html) or [HTTP](https://homebridge-plugins.github.io/homebridge-camera-ffmpeg/automation/http.html). Use FFmpeg motion detection only when the camera offers neither.
+
+#### How It Works
+
+- Uses FFmpeg's `scene` filter to detect significant changes in the video
+- Analyzes the lower-resolution stream (`subSource`), and decodes only its keyframes, to keep the CPU load down. Motion is therefore noticed up to one keyframe interval late: often 1 to 4 seconds, but longer on cameras with a long or adaptive ("smart") keyframe interval. Setting a short, fixed keyframe interval for the sub stream in the camera makes detection faster.
+- Triggers the HomeKit motion sensor when motion is detected
+- Waits `motionTimeout` seconds (15 when not set) before reporting the next motion
+
+#### Requirements
+
+- `motion` must be enabled (creates the motion sensor)
+- `videoConfig.subSource` must be configured with your camera's sub stream
+- Your camera must provide a lower-resolution stream (typically called "sub stream" or "stream1")
+
+#### Configuration Options
+
+- `ffmpegMotionDetection`: Enable automatic motion detection (Default: `false`)
+- `ffmpegMotionSensitivity`: Detection threshold, lower = more sensitive (0.01-0.1, Default: `0.03`)
+- `motionTimeout`: Seconds before resetting the motion sensor (Default: `1`). FFmpeg motion detection also waits this long between two motion events (15 seconds when not set).
+- `videoConfig.subSource`: FFmpeg arguments for the sub stream (same syntax as `source`)
+
+#### FFmpeg Motion Detection Example
+
+```json
+{
+  "platform": "Camera-ffmpeg",
+  "cameras": [
+    {
+      "name": "Front Camera",
+      "motion": true,
+      "ffmpegMotionDetection": true,
+      "ffmpegMotionSensitivity": 0.04,
+      "motionTimeout": 15,
+      "videoConfig": {
+        "source": "-rtsp_transport tcp -i rtsp://camera.local:554/stream0",
+        "subSource": "-rtsp_transport tcp -i rtsp://camera.local:554/stream1",
+        "stillImageSource": "http://camera.local/snapshot.jpg"
+      }
+    }
+  ]
+}
+```
+
+**Important Notes:**
+- Stream 0 is typically the main/high-resolution stream
+- Stream 1 is typically the sub/low-resolution stream
+- Using the sub stream reduces CPU usage during motion analysis
+- Motion detection runs continuously and independently from HomeKit streaming
+- If FFmpeg stops, it is restarted after 10 seconds; while it keeps failing, the wait doubles up to 5 minutes
 
 ### Automation Parameters
 

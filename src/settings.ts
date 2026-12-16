@@ -56,12 +56,15 @@ export interface CameraConfig {
   switches?: boolean
   motionTimeout?: number
   motionDoorbell?: boolean
+  ffmpegMotionDetection?: boolean
+  ffmpegMotionSensitivity?: number
   mqtt?: MqttCameraConfig
   videoConfig?: VideoConfig
 }
 
 export interface VideoConfig {
   source?: string
+  subSource?: string
   stillImageSource?: string
   returnAudioTarget?: string
   maxStreams?: number
@@ -86,10 +89,13 @@ export interface VideoConfig {
 export interface MqttCameraConfig {
   motionTopic?: string
   motionMessage?: string
+  motionMessageRegExp?: string
   motionResetTopic?: string
   motionResetMessage?: string
+  motionResetMessageRegExp?: string
   doorbellTopic?: string
   doorbellMessage?: string
+  doorbellMessageRegExp?: string
 }
 export interface FfmpegProgress {
   frame: number
