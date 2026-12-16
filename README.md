@@ -1,6 +1,6 @@
 # Homebridge Camera FFmpeg
 
-[![npm](https://badgen.net/npm/v/@homebridge-plugins/homebridge-camera-ffmpeg) ![npm](https://badgen.net/npm/dt/@homebridge-plugins/homebridge-camera-ffmpeg)](https://www.npmjs.com/package/@homebridge-plugins/homebridge-camera-ffmpeg) [![verified-by-homebridge](https://badgen.net/badge/homebridge/verified/purple)](https://github.com/homebridge/homebridge/wiki/Verified-Plugins) [![certified-hoobs-plugin](https://badgen.net/badge/HOOBS/certified/yellow)](https://plugins.hoobs.org/plugin/homebridge-camera-ffmpeg)
+[![npm](https://badgen.net/npm/v/@homebridge-plugins/homebridge-camera-ffmpeg) ![npm](https://badgen.net/npm/dt/@homebridge-plugins/homebridge-camera-ffmpeg)](https://www.npmjs.com/package/@homebridge-plugins/homebridge-camera-ffmpeg) [![verified-by-homebridge](https://badgen.net/badge/homebridge/verified/purple)](https://github.com/homebridge/homebridge/wiki/Verified-Plugins)
 
 [Homebridge](https://homebridge.io) Plugin Providing [FFmpeg](https://www.ffmpeg.org)-based Camera Support
 
@@ -10,12 +10,16 @@ This plugin is supported under both [Homebridge](https://homebridge.io) and [HOO
 
 ### Manual Installation
 
-1. Install this plugin using: `sudo npm install -g homebridge-camera-ffmpeg --unsafe-perm`.
+1. Install this plugin using: `sudo npm install -g @homebridge-plugins/homebridge-camera-ffmpeg`. The old, unscoped `homebridge-camera-ffmpeg` package no longer gets updates.
 2. Edit `config.json` manually to add your cameras. See below for instructions on that.
 
 ## Tested configurations
 
 Other users have been sharing configurations that work for them on our GitHub site. You may want to [check that](https://homebridge-plugins.github.io/homebridge-camera-ffmpeg/configs/) to see if anyone else has gotten your model of camera working already, or [share](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/issues/new?assignees=&labels=tested+config&template=tested_config.md) a configuration setup that works for you.
+
+## Troubleshooting
+
+See the [troubleshooting page](https://homebridge-plugins.github.io/homebridge-camera-ffmpeg/troubleshooting/) when the Home app cannot add a camera, live view does not start, or HomeKit Secure Video does not record.
 
 ## Manual Configuration
 
