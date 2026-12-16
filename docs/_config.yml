@@ -2,8 +2,8 @@ title: Homebridge Camera FFmpeg
 author: David Maher
 description: Homebridge Plugin Providing FFmpeg-based Camera Support
 baseurl: "/homebridge-camera-ffmpeg"
-url: "https://sunoo.github.io"
-github_username:  Sunoo
+url: "https://homebridge-plugins.github.io"
+github_username:  homebridge-plugins
 
 markdown: CommonMarkGhPages
 theme: minima

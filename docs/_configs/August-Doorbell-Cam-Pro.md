@@ -28,4 +28,4 @@ date: 2020-11-03
 
 **Additional Information**
 
-[Included](https://sunoo.github.io/homebridge-camera-ffmpeg/automation/motion.html) is a writeup on configuring an RPi with Motion to monitor the RTSP stream from an August Doorbell Cam and generate MQTT motion events in homebridge-camera-ffmpeg.
+[Included](https://homebridge-plugins.github.io/homebridge-camera-ffmpeg/automation/motion.html) is a writeup on configuring an RPi with Motion to monitor the RTSP stream from an August Doorbell Cam and generate MQTT motion events in homebridge-camera-ffmpeg.
