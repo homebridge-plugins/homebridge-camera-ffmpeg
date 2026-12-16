@@ -1,107 +1,131 @@
-name: Unified Release
+name: Release
+
+# One workflow publishes every release type, so npm needs only one trusted
+# publisher entry (workflow file: release.yml, no environment):
+# - Latest: a published GitHub release (tag vX.Y.Z), or a manual run on `latest`
+# - Beta: pushes to beta-X.Y.Z branches
+# - Alpha: pushes to alpha-X.Y.Z branches
+# Publishing uses npm trusted publishing (OIDC) only: there is no NPM_TOKEN.
 
 on:
+  release:
+    types: [published]
   push:
     branches:
-      #- "alpha-*"
-      #- "beta-*"
-      - latest
+      - beta-*.*.*
+      - alpha-*.*.*
   workflow_dispatch:
-    inputs:
-      version_bump:
-        description: Bump level when no explicit version is given. auto uses the merged PR's major/minor/patch label, else patch.
-        required: false
-        type: choice
-        options:
-          - auto
-          - patch
-          - minor
-          - major
-        default: auto
-      version_override:
-        description: Exact version to release (for example 4.2.0). Leave empty to auto bump.
-        required: false
-        type: string
-        default: ""
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  # 1️⃣ Determine release type, ESM status, and branch name
-  determine-release-type:
-    uses: homebridge/.github/.github/workflows/determine-release-type.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
+  build_and_test:
+    uses: homebridge/.github/.github/workflows/nodejs-build-and-test.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
     with:
-      ref_name: ${{ github.ref_name }}
-
-  # 2️⃣ Update version and changelog using the scripts
-  update-version:
-    needs: determine-release-type
-    permissions:
-      contents: write
-      pull-requests: read
-    uses: homebridge/.github/.github/workflows/update-version.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
-    with:
-      release_type: ${{ needs.determine-release-type.outputs.release_type }}
-      is_esm: ${{ needs.determine-release-type.outputs.is_esm == 'true' }}
-      version_bump: ${{ inputs.version_bump != 'auto' && inputs.version_bump || '' }}
-      version_override: ${{ inputs.version_override || '' }}
-
-  # 3️⃣ Publish to NPM and create GitHub release
-  publish-release:
-    needs: [determine-release-type, update-version]
-    permissions:
-      id-token: write
-      contents: write
-    uses: homebridge/.github/.github/workflows/publish-release.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
-    with:
-      release_type: ${{ needs.determine-release-type.outputs.release_type }}
-      version: ${{ needs.update-version.outputs.version }}
-      is_esm: ${{ needs.determine-release-type.outputs.is_esm == 'true' }}
-      version_bump: ${{ inputs.version_bump != 'auto' && inputs.version_bump || '' }}
-      version_override: ${{ inputs.version_override || '' }}
+      enable_coverage: false
     secrets:
-      # Optional: npm trusted publishing (OIDC) is tried first.
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      token: ${{ secrets.GITHUB_TOKEN }}
 
-  # 4️⃣ Promote branch if this is a prerelease (alpha/beta)
-  promote-branch:
-    needs: [determine-release-type, publish-release]
-    if: ${{ needs.determine-release-type.outputs.release_type != 'latest' && needs.determine-release-type.outputs.release_type != 'skip' }}
+  eslint:
+    needs: build_and_test
+    uses: homebridge/.github/.github/workflows/eslint.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
+
+  publish:
+    if: ${{ github.repository == 'homebridge-plugins/homebridge-camera-ffmpeg' }}
+    needs: eslint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      type: ${{ steps.release-type.outputs.type }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Upgrade npm for OIDC support
+        run: npm install -g npm@latest
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Determine release type
+        id: release-type
+        run: |
+          if [[ "${{ github.event_name }}" == "release" ]]; then
+            echo "type=latest" >> $GITHUB_OUTPUT
+            echo "tag=latest" >> $GITHUB_OUTPUT
+          elif [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ github.ref }}" == "refs/heads/latest" ]]; then
+            echo "type=latest" >> $GITHUB_OUTPUT
+            echo "tag=latest" >> $GITHUB_OUTPUT
+          elif [[ "${{ github.ref }}" == refs/heads/beta-* ]]; then
+            echo "type=beta" >> $GITHUB_OUTPUT
+            echo "tag=beta" >> $GITHUB_OUTPUT
+          elif [[ "${{ github.ref }}" == refs/heads/alpha-* ]]; then
+            echo "type=alpha" >> $GITHUB_OUTPUT
+            echo "tag=alpha" >> $GITHUB_OUTPUT
+          else
+            echo "type=none" >> $GITHUB_OUTPUT
+            echo "tag=none" >> $GITHUB_OUTPUT
+            echo "No valid release type detected - skipping publish"
+          fi
+
+      - name: Handle prerelease versioning
+        if: steps.release-type.outputs.type == 'beta' || steps.release-type.outputs.type == 'alpha'
+        run: |
+          # Fetch the versioning script into $RUNNER_TEMP so prepublishOnly's lint never sees it
+          SCRIPT="$RUNNER_TEMP/npm-version-script-esm.js"
+          wget -q https://raw.githubusercontent.com/homebridge/.github/c1a4efe138a4649804881c88bb7394b8a84e912f/.github/npm-version-script-esm.js -O "$SCRIPT"
+
+          # Set the base version from the branch name
+          node "$SCRIPT" ${{ github.ref }} ${{ steps.release-type.outputs.type }}
+
+          # Add the prerelease suffix
+          npm version pre --preid=${{ steps.release-type.outputs.type }} --no-git-tag-version
+
+      - name: Publish to npm with OIDC
+        if: steps.release-type.outputs.type != 'none'
+        run: npm publish --tag ${{ steps.release-type.outputs.tag }} --provenance --access public
+
+      - name: Record the published version
+        id: version
+        if: steps.release-type.outputs.type != 'none'
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "::notice::Published on npm - $VERSION"
+
+  # Beta and alpha only: the GitHub pre-release for the version just published
+  pre-release:
+    needs: publish
+    if: ${{ needs.publish.outputs.type == 'beta' || needs.publish.outputs.type == 'alpha' }}
     permissions:
       contents: write
-      pull-requests: write
-    uses: homebridge/.github/.github/workflows/promote-branch.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
+    uses: homebridge/.github/.github/workflows/pre-release.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
     with:
-      branch_name: ${{ needs.determine-release-type.outputs.branch_name }}
-      release_type: ${{ needs.determine-release-type.outputs.release_type }}
-      is_esm: ${{ needs.determine-release-type.outputs.is_esm == 'true' }}
+      npm_version: ${{ needs.publish.outputs.version }}
+      body: |
+        **${{ needs.publish.outputs.type == 'beta' && 'Beta' || 'Alpha' }} Release**
+        **Version**: v${{ needs.publish.outputs.version }}
+        [How To Test ${{ needs.publish.outputs.type == 'beta' && 'Beta' || 'Alpha' }} Releases](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/wiki/${{ needs.publish.outputs.type == 'beta' && 'Beta' || 'Alpha' }}-Version)
 
-  # 5️⃣ Notify if any previous job fails
-  workflow-failure:
-    if: ${{ failure() }}
-    needs: [determine-release-type, update-version, publish-release, promote-branch]
-    permissions:
-      issues: write
-    uses: homebridge/.github/.github/workflows/report-failure.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
-    with:
-      workflow_name: ${{ github.workflow }}
-      job_name: ${{ github.job }}
-      run_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-
-  # 6️⃣ Post to Discord
   github-releases-to-discord:
     name: Discord Webhooks
-    needs: [determine-release-type, update-version, publish-release]
+    needs: publish
+    if: ${{ needs.publish.outputs.type == 'latest' || needs.publish.outputs.type == 'beta' || needs.publish.outputs.type == 'alpha' }}
     uses: homebridge/.github/.github/workflows/discord-webhooks.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
     with:
-      title: "Camera FFmpeg Release"
+      title: "Camera FFmpeg ${{ needs.publish.outputs.type == 'beta' && 'Beta ' || needs.publish.outputs.type == 'alpha' && 'Alpha ' || '' }}Release"
       description: |
-        Version `v${{ needs.update-version.outputs.version }}`
-      url: "https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/releases/tag/v${{ needs.update-version.outputs.version }}"
+        Version `v${{ needs.publish.outputs.version }}`
+      url: "https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/releases/tag/v${{ needs.publish.outputs.version }}"
     secrets:
       DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_URL_LATEST }}
