@@ -9,7 +9,7 @@ import { execPath } from 'node:process'
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { FfmpegPlatform, isLoopbackHost, parseAutomationUrl, tokenMatches } from './platform.js'
+import { compileMessagePattern, FfmpegPlatform, isLoopbackHost, parseAutomationUrl, tokenMatches } from './platform.js'
 
 const servers: Array<Server> = []
 vi.mock('node:http', async (importOriginal) => {
@@ -321,5 +321,87 @@ describe('motion detection with FFmpeg', () => {
     shutdown()
     await exited
     expect(processes().size).toBe(0)
+  })
+})
+
+describe('matching of MQTT messages', () => {
+  let platform: FfmpegPlatform
+  let log: any
+
+  beforeEach(() => {
+    motion.updateCharacteristic.mockClear()
+    doorbell.updateCharacteristic.mockClear()
+    log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+    const api: any = {
+      on: vi.fn(),
+      hap: {
+        Service: { MotionSensor, Doorbell, Switch },
+        Characteristic: { MotionDetected: 'MotionDetected', On: 'On', ProgrammableSwitchEvent },
+      },
+    }
+    platform = new FfmpegPlatform(log, { platform: 'Camera-ffmpeg', mqtt: '127.0.0.1', cameras: [] } as any, api)
+  })
+
+  function camera(mqtt: Record<string, string>): void {
+    const config = { name: 'Front Door', motion: true, motionTimeout: 0, doorbell: true, mqtt }
+    ;(platform as any).cameraConfigs.set(accessory.UUID, config)
+    platform.addMqttActions(accessory as any, config as any)
+  }
+
+  function motionStates(): Array<boolean> {
+    return motion.updateCharacteristic.mock.calls.map(call => call[1])
+  }
+
+  it('still matches exact messages, or the camera name', () => {
+    camera({ motionTopic: 'home/camera', motionMessage: 'ON', doorbellTopic: 'home/doorbell' })
+
+    platform.handleMqttMessage('home/camera', 'ON ')
+    platform.handleMqttMessage('home/camera', 'ON')
+    platform.handleMqttMessage('home/doorbell', 'Front Door')
+
+    expect(motionStates()).toEqual([true])
+    expect(doorbell.updateCharacteristic).toHaveBeenCalledTimes(1)
+  })
+
+  it('rings the doorbell for a Dahua VTO call, as in the docs', () => {
+    const docs = readFileSync(new URL('../docs/_automation/mqtt.md', import.meta.url), 'utf8')
+    const example = JSON.parse(`{${/"mqtt": \{\s*"doorbellTopic"[^}]*\}/.exec(docs)![0]}}`).mqtt
+    camera(example)
+
+    platform.handleMqttMessage('DahuaVTO/CallNoAnswered/Event', '{ "Action": "Start", "Code": "CallNoAnswered", "Data": { "CallID": "8", "UserID": "9901" }, "Index": 0 }')
+    platform.handleMqttMessage('DahuaVTO/CallNoAnswered/Event', '{ "Action": "Stop", "Code": "CallNoAnswered", "Index": 0 }')
+
+    expect(doorbell.updateCharacteristic).toHaveBeenCalledTimes(1)
+  })
+
+  it('follows zigbee2mqtt occupancy, as in the docs', () => {
+    const docs = readFileSync(new URL('../docs/_automation/mqtt.md', import.meta.url), 'utf8')
+    const example = JSON.parse(`{${/"mqtt": \{\s*"motionTopic": "zigbee2mqtt[^}]*\}/.exec(docs)![0]}}`).mqtt
+    camera(example)
+
+    platform.handleMqttMessage('zigbee2mqtt/Motion Sensor', '{"battery":100,"battery_low":false,"linkquality":107,"occupancy":true,"tamper":false,"voltage":3200}')
+    platform.handleMqttMessage('zigbee2mqtt/Motion Sensor', '{"battery":100,"battery_low":false,"linkquality":107,"occupancy":false,"tamper":false,"voltage":3200}')
+
+    expect(motionStates()).toEqual([true, false])
+  })
+
+  it('warns about an invalid pattern and falls back to the message', () => {
+    camera({ motionTopic: 'home/camera', motionMessage: 'ON', motionMessageRegExp: '("Action"' })
+
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('[Front Door] motionMessageRegExp is not a valid regular expression'))
+    platform.handleMqttMessage('home/camera', 'ON')
+    expect(motionStates()).toEqual([true])
+  })
+
+  it('takes no longer for a message built to slow down regular expressions', () => {
+    const pattern = compileMessagePattern('^(a+)+$')
+    expect(pattern).not.toBeInstanceOf(Error)
+    camera({ motionTopic: 'home/camera', motionMessageRegExp: '^(a+)+$' })
+
+    const start = performance.now()
+    platform.handleMqttMessage('home/camera', `${'a'.repeat(100_000)}!`)
+
+    expect(performance.now() - start).toBeLessThan(1000)
+    expect(motionStates()).toEqual([])
   })
 })
