@@ -5,33 +5,37 @@ on:
     branches: [alpha-*.*.*, alpha]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build_and_test:
-    uses: homebridge/.github/.github/workflows/nodejs-build-and-test.yml@latest
+    uses: homebridge/.github/.github/workflows/nodejs-build-and-test.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
     with:
       enable_coverage: false
     secrets:
       token: ${{ secrets.GITHUB_TOKEN }}
   lint:
     needs: build_and_test
-    uses: homebridge/.github/.github/workflows/eslint.yml@latest
+    uses: homebridge/.github/.github/workflows/eslint.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
 
   publish:
     needs: lint
     permissions:
+      contents: read
       id-token: write
-    uses: homebridge/.github/.github/workflows/npm-publish-esm.yml@latest
+    uses: homebridge/.github/.github/workflows/npm-publish-esm-oidc.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
     with:
       tag: 'alpha'
       dynamically_adjust_version: true
       npm_version_command: 'pre'
       pre_id: 'alpha'
-    secrets:
-      npm_auth_token: ${{ secrets.npm_token }}
 
   pre-release:
     needs: publish
-    uses: homebridge/.github/.github/workflows/pre-release.yml@latest
+    permissions:
+      contents: write
+    uses: homebridge/.github/.github/workflows/pre-release.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
     with:
       npm_version: ${{ needs.publish.outputs.NPM_VERSION }}
       body: |
@@ -42,7 +46,7 @@ jobs:
   github-releases-to-discord:
     name: Discord Webhooks
     needs: [build_and_test,publish]
-    uses: homebridge/.github/.github/workflows/discord-webhooks.yml@latest
+    uses: homebridge/.github/.github/workflows/discord-webhooks.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
     with:
       title: "Homebridge Camera FFmpeg Alpha Release"
       description: |
