@@ -3,6 +3,7 @@ import type { API, AudioRecordingCodecType, CameraRecordingConfiguration, H264Le
 import type { Logger } from './logger.js'
 import type { VideoConfig } from './settings.js'
 
+import { Buffer } from 'node:buffer'
 import { createServer } from 'node:net'
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -155,22 +156,71 @@ describe('recordingDelegate HKSV Integration', () => {
     )
   })
 
-  it('should properly close recording stream with diagnostic logging', () => {
-    // Test reason 6 specifically (STREAM FORMAT INCOMPATIBILITY)
-    recordingDelegate.closeRecordingStream(1, 6)
+  it('names the close reason as HAP defines it', () => {
+    const hap = { HDSProtocolSpecificErrorReason: { 0: 'NORMAL', 6: 'TIMEOUT', NORMAL: 0, TIMEOUT: 6 } } as unknown as HAP
+    const delegate = new RecordingDelegate(mockLogger, 'TestCamera', videoConfig, mockAPI, hap, 'ffmpeg')
 
-    expect(mockLogger.warn).toHaveBeenCalledWith(
-      expect.stringContaining('STREAM FORMAT INCOMPATIBILITY'),
-      'TestCamera',
-    )
+    delegate.closeRecordingStream(1, 6)
+    expect(mockLogger.warn).toHaveBeenCalledWith('HKSV: Recording stream 1 closed: TIMEOUT (reason 6)', 'TestCamera')
 
-    // Test normal closure (reason 0)
-    recordingDelegate.closeRecordingStream(2, 0)
+    delegate.closeRecordingStream(2, 0)
+    expect(mockLogger.info).toHaveBeenCalledWith('HKSV: Recording stream 2 closed: NORMAL (reason 0)', 'TestCamera')
+  })
+})
 
-    expect(mockLogger.info).toHaveBeenCalledWith(
-      expect.stringContaining('Recording ended normally'),
-      'TestCamera',
-    )
+describe('recording stream end', () => {
+  let recordingDelegate: RecordingDelegate
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    recordingDelegate = new RecordingDelegate(mockLogger, 'TestCamera', { source: '-i rtsp://camera', recording: true }, mockAPI, mockHAP, 'ffmpeg')
+    await recordingDelegate.updateRecordingConfiguration({} as CameraRecordingConfiguration)
+  })
+
+  // Stands in for FFmpeg's fragments; an Error entry makes the stream fail at that point.
+  function fakeFragments(...chunks: Array<Buffer | Error>) {
+    vi.spyOn(recordingDelegate, 'handleFragmentsRequests').mockImplementation(async function* () {
+      for (const chunk of chunks) {
+        if (chunk instanceof Error) {
+          throw chunk
+        }
+        yield chunk
+      }
+    })
+  }
+
+  async function collect(onPacket?: () => void) {
+    const packets: Array<{ data: Buffer, isLast: boolean }> = []
+    for await (const packet of recordingDelegate.handleRecordingStreamRequest(1)) {
+      packets.push(packet)
+      onPacket?.()
+    }
+    return packets
+  }
+
+  it('ends a recording that finished on its own with an empty last packet', async () => {
+    fakeFragments(Buffer.from('moov'), Buffer.from('moof'))
+
+    const packets = await collect()
+
+    expect(packets.map(packet => packet.isLast)).toEqual([false, false, true])
+    expect(packets.at(-1)!.data.length).toBe(0)
+  })
+
+  it('sends no last packet once HomeKit has closed the stream', async () => {
+    fakeFragments(Buffer.from('moov'), Buffer.from('moof'))
+
+    const packets = await collect(() => recordingDelegate.closeRecordingStream(1, 0 as any))
+
+    expect(packets.map(packet => packet.isLast)).toEqual([false])
+  })
+
+  it('sends exactly one last packet when FFmpeg fails', async () => {
+    fakeFragments(Buffer.from('moov'), new Error('FFmpeg exited'))
+
+    const packets = await collect()
+
+    expect(packets.map(packet => packet.isLast)).toEqual([false, true])
   })
 })
 

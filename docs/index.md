@@ -3,7 +3,7 @@ layout: page
 ---
 <span align="center">
 
-<a href="https://github.com/Sunoo/homebridge-camera-ffmpeg"><img alt="homebridge-verified" src="{{ site.baseurl }}/assets/homebridge-color-round.svg" width="140px"></a>
+<a href="https://github.com/homebridge-plugins/homebridge-camera-ffmpeg"><img alt="homebridge-verified" src="{{ site.baseurl }}/assets/homebridge-color-round.svg" width="140px"></a>
 
 # Homebridge Camera FFmpeg
 

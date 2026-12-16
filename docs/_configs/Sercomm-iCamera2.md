@@ -1,7 +1,7 @@
 ---
 title: Sercomm iCamera2
 author: John Fox
-date: 2022-03-14
+date: 2022-06-06
 ---
 **Homebridge Config**
 
@@ -13,13 +13,14 @@ date: 2022-03-14
 	"serialNumber": "<Camera Serial Here>",
 	"videoConfig": {
 		"source": "-i rtsp://administrator@<Camera IP>:554/img/media.sav",
-		"stillImageSource": "http://administrator@<Camera IP>:554/img/snapshot.cgi",
 		"audio": true
 	}
 }
 ```
 
 **Additional Information**
+
+The author's [step-by-step guide](https://github.com/Falc0n2k/Homebridge-Sercomm-iCamera2) covers the whole setup. Leave `stillImageSource` out: the plugin takes snapshots from the video stream.
 
 There are some additional parameters you'll need to set in the Camera firmware itself through your browser to ensure Wi-Fi connectivity:
 
