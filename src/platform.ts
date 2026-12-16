@@ -134,9 +134,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       let error = false
 
       if (!cameraConfig.name) {
-        this.log.error('One of your cameras has no name configured. This camera will be skipped.')
         cameraConfig.name = `Camera ${this.cameraConfigs.size + 1}`
-        error = false
+        this.log.warn(`One of your cameras has no name configured. It is named "${cameraConfig.name}".`)
       }
       if (!cameraConfig.videoConfig) {
         this.log.error('The videoConfig section is missing from the config. This camera will be skipped.', cameraConfig.name)
@@ -166,6 +165,13 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
         }
         if (cameraConfig.videoConfig.vcodec === 'copy' && cameraConfig.videoConfig.videoFilter) {
           this.log.warn('A videoFilter is defined, but the copy vcodec is being used. This will be ignored.', cameraConfig.name)
+        }
+        if (cameraConfig.videoConfig.recording && !cameraConfig.motion && !cameraConfig.doorbell) {
+          this.log.warn('HomeKit Secure Video records only when the motion sensor or the doorbell is triggered. '
+            + 'Turn on motion or doorbell for this camera, and a way to trigger it, such as MQTT, HTTP or FFmpeg motion detection.', cameraConfig.name)
+        }
+        if (cameraConfig.videoConfig.prebuffer && !cameraConfig.videoConfig.recording) {
+          this.log.warn('prebuffer only works with recording, which is off for this camera.', cameraConfig.name)
         }
       }
 

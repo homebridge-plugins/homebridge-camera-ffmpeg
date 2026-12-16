@@ -468,3 +468,26 @@ describe('matching of MQTT messages', () => {
     expect(motionStates()).toEqual([])
   })
 })
+
+describe('configuration checks', () => {
+  function warnings(camera: Record<string, unknown>): Array<string> {
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+    const api: any = { on: vi.fn(), hap: { uuid: { generate: (name: string) => name } } }
+    void new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras: [camera] } as any, api)
+    return [...log.warn.mock.calls, ...log.error.mock.calls].map(([message]) => message)
+  }
+
+  it('warns about a recording camera that nothing can trigger', () => {
+    expect(warnings({ name: 'Cam', videoConfig: { source: '-i rtsp://camera', recording: true } })).toEqual([expect.stringContaining('records only when')])
+    expect(warnings({ name: 'Cam', motion: true, videoConfig: { source: '-i rtsp://camera', recording: true } })).toEqual([])
+    expect(warnings({ name: 'Cam', doorbell: true, videoConfig: { source: '-i rtsp://camera', recording: true, prebuffer: true } })).toEqual([])
+  })
+
+  it('warns about a prebuffer without recording', () => {
+    expect(warnings({ name: 'Cam', videoConfig: { source: '-i rtsp://camera', prebuffer: true } })).toEqual([expect.stringContaining('prebuffer only works with recording')])
+  })
+
+  it('names a camera that has no name, and keeps it', () => {
+    expect(warnings({ videoConfig: { source: '-i rtsp://camera' } })).toEqual(['One of your cameras has no name configured. It is named "Camera 1".'])
+  })
+})
