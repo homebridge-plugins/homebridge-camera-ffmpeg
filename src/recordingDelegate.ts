@@ -95,6 +95,14 @@ export async function* parseFragmentedMP4(readable: Readable): AsyncGenerator<MP
 export class RecordingDelegate implements CameraRecordingDelegate {
   updateRecordingActive(active: boolean): Promise<void> {
     this.log.info(`Recording active status changed to: ${active}`, this.cameraName)
+    // The prebuffer only serves recordings, so it runs only while recording is on.
+    if (active) {
+      return this.startPreBuffer()
+    }
+    if (this.preBuffer) {
+      this.log.debug('Recording is off, so the prebuffer stops.', this.cameraName)
+      this.preBuffer.stop()
+    }
     return Promise.resolve()
   }
 
@@ -268,6 +276,25 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       return true
     }
     return !!service.getCharacteristic(characteristic).value
+  }
+
+  /**
+   * Whether recording is on in the Home app, as HomeKit last set it.
+   */
+  recordingActive(): boolean {
+    const characteristic = this.hap.Characteristic?.Active
+    const service = this.controller?.recordingManagement?.recordingManagementService
+    return !!characteristic && !!service && !!service.getCharacteristic(characteristic).value
+  }
+
+  /**
+   * Starts the prebuffer at startup if recording is on. HomeKit also reports the state through
+   * updateRecordingActive() when it restores it, but older HAP-NodeJS versions may not.
+   */
+  async startPreBufferIfRecording(): Promise<void> {
+    if (this.recordingActive()) {
+      await this.startPreBuffer()
+    }
   }
 
   /**

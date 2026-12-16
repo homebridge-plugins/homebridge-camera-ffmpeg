@@ -283,7 +283,7 @@
                 "type": "boolean",
                 "required": true,
                 "default": false,
-                "description": "If prebuffering is enabled the video is recorded permanent to be able to capture even the seconds before motion was detected or the doorbell event."
+                "description": "Keeps reading the camera stream while recording is on in the Home app, so recordings start a few seconds before the motion or doorbell event. This runs one extra FFmpeg process per camera."
               }
             }
           },

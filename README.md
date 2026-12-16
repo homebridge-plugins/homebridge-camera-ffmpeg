@@ -111,7 +111,7 @@ Each camera is published as its own accessory instead of through the Homebridge 
 - `encoderOptions`: Options to be passed to the video encoder. (Default: `-preset ultrafast -tune zerolatency` if using libx264, `-bf 0` if using `h264_vaapi` or `h264_qsv`)
 - `debug`: Includes debugging output from the main FFmpeg process in the Homebridge log. (Default: `false`)
 - `recording`: Enables HomeKit Secure Video recording for this camera. HomeKit records when the camera's motion sensor or doorbell is triggered, so also enable `motion` or `doorbell` and a way to trigger it (switches, MQTT or HTTP). Requires a home hub and an iCloud+ plan. (Default: `false`)
-- `prebuffer`: Keeps reading the camera stream in the background, so recordings start a few seconds before the motion or doorbell event. This runs one extra FFmpeg process per camera all the time. Only used with `recording`. (Default: `false`)
+- `prebuffer`: Keeps reading the camera stream in the background, so recordings start a few seconds before the motion or doorbell event. This runs one extra FFmpeg process per camera while recording is on in the Home app. Only used with `recording`. (Default: `false`)
 - `debugReturn`: Includes debugging output from the FFmpeg used for return audio in the Homebridge log. (Default: `false`)
 
 #### More Complicated Example

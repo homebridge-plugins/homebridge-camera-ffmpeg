@@ -278,12 +278,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
 
     accessory.configureController(delegate.controller)
 
-    if (cameraConfig.videoConfig?.prebuffer) {
-      this.log.debug('Start prebuffering...', cameraConfig.name)
-      if (delegate.recordingDelegate) {
-        delegate.recordingDelegate.startPreBuffer()
-      }
-    }
+    // The prebuffer runs while recording is on in the Home app.
+    delegate.recordingDelegate?.startPreBufferIfRecording()
 
     // add motion sensor after accessory.configureController. Secure Video creates it own linked motion service
     if (cameraConfig.motion) {

@@ -187,6 +187,20 @@ describe('preBuffer', () => {
     expect(preBuffer.ready).toBe(false)
   })
 
+  it('starts again after it was stopped', async () => {
+    env.FAKE_FFMPEG_MODE = 'stream'
+    const preBuffer = create()
+    await preBuffer.startPreBuffer()
+    await waitFor(() => preBuffer.ready)
+
+    preBuffer.stop()
+    expect(preBuffer.ready).toBe(false)
+    await preBuffer.startPreBuffer()
+
+    await waitFor(() => preBuffer.ready)
+    expect(warnings()).toEqual([])
+  })
+
   it('ends the recordings reading from it when it stops', async () => {
     env.FAKE_FFMPEG_MODE = 'stream'
     const preBuffer = create()

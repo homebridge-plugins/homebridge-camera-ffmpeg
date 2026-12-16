@@ -300,3 +300,38 @@ describe('recording audio', () => {
     expect(args.join(' ')).toContain('-map 0:0 -map 2:a:0')
   })
 })
+
+describe('prebuffer and the recording state', () => {
+  function create(active: boolean): { delegate: RecordingDelegate, start: ReturnType<typeof vi.fn>, stop: ReturnType<typeof vi.fn> } {
+    const Active = 'Active'
+    const hap = { Characteristic: { Active } } as unknown as HAP
+    const delegate = new RecordingDelegate(mockLogger, 'TestCamera', { source: '-i rtsp://camera', prebuffer: true }, mockAPI, hap, 'ffmpeg')
+    delegate.setController({
+      recordingManagement: { recordingManagementService: { getCharacteristic: (name: string) => ({ value: name === Active ? active : undefined }) } },
+    } as any)
+    const start = vi.fn(async () => ({}))
+    const stop = vi.fn()
+    ;(delegate as any).preBuffer = { startPreBuffer: start, stop }
+    return { delegate, start, stop }
+  }
+
+  it('starts with Homebridge only if recording is on', async () => {
+    const off = create(false)
+    await off.delegate.startPreBufferIfRecording()
+    expect(off.start).not.toHaveBeenCalled()
+
+    const on = create(true)
+    await on.delegate.startPreBufferIfRecording()
+    expect(on.start).toHaveBeenCalledOnce()
+  })
+
+  it('follows the recording switch in the Home app', async () => {
+    const { delegate, start, stop } = create(false)
+
+    await delegate.updateRecordingActive(true)
+    expect(start).toHaveBeenCalledOnce()
+
+    await delegate.updateRecordingActive(false)
+    expect(stop).toHaveBeenCalledOnce()
+  })
+})
