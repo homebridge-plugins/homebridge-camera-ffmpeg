@@ -152,12 +152,21 @@ export class RecordingDelegate implements CameraRecordingDelegate {
 
         yield {
           data: fragmentBuffer,
-          isLast: false, // We'll handle the last fragment properly when the stream ends
+          isLast: false,
         }
       }
 
-      // Send final packet to indicate end of stream
       this.log.info(`HKSV: Recording stream ${streamId} completed. Total fragments: ${fragmentCount}, total bytes: ${totalBytes}`, this.cameraName)
+
+      // A closed stream needs no end marker. Otherwise, an empty last packet tells
+      // HomeKit that the recording has ended. HAP-NodeJS 2 sends it as the end of the stream;
+      // the 0.x versions in Homebridge 1.x send nothing for an empty packet.
+      if (!abortController.signal.aborted) {
+        yield {
+          data: Buffer.alloc(0),
+          isLast: true,
+        }
+      }
     } catch (error) {
       this.log.error(`Recording stream error: ${error}`, this.cameraName)
       // Send error indication
