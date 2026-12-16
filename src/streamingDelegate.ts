@@ -58,8 +58,9 @@ export class StreamingDelegate implements CameraStreamingDelegate {
     this.log.debug(this.prebuffer ? 'Prebuffering on' : 'prebuffering off')
 
     api.on(APIEvent.SHUTDOWN, () => {
-      for (const session in this.ongoingSessions) {
-        this.stopStream(session)
+      // stopStream() deletes the current entry, which is safe while iterating a Map.
+      for (const sessionId of this.ongoingSessions.keys()) {
+        this.stopStream(sessionId)
       }
     })
 
