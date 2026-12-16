@@ -127,6 +127,15 @@ describe('live view', () => {
     expect(await stream({ audio: true }, AudioStreamingCodecType.OPUS)).toMatchSnapshot()
   })
 
+  it('two-way audio with Opus', async () => {
+    const processes = await stream({ audio: true, acodec: 'libopus', returnAudioTarget: '-f alsa default' }, AudioStreamingCodecType.OPUS)
+    const options = vi.mocked(hap.CameraController).mock.calls.at(-1)![0]
+    expect(options.streamingOptions.audio.codecs).toEqual([{ type: AudioStreamingCodecType.OPUS, samplerate: [16, 24] }])
+    expect(processes[1].args).toContain('libopus')
+    expect(processes[1].stdin).toContain('a=rtpmap:110 opus/24000/1')
+    expect(processes[1].stdin).not.toContain('MPEG4-GENERIC')
+  })
+
   it('two-way audio', async () => {
     expect(await stream({ audio: true, returnAudioTarget: '-f alsa default', debugReturn: true })).toMatchSnapshot()
   })

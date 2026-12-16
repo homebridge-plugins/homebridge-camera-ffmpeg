@@ -31,6 +31,14 @@ export const PENDING_SESSION_TIMEOUT = 60 * 1000
 
 export type HardwareFrames = 'vaapi' | 'qsv'
 
+/**
+ * Whether live audio uses Opus instead of AAC-ELD. FFmpeg builds without libfdk_aac, such as most
+ * Linux distributions' own, cannot encode AAC-ELD, but they have libopus.
+ */
+export function useOpus(acodec?: string): boolean {
+  return acodec === 'libopus' || acodec === 'opus'
+}
+
 /** Splits a command line the user wrote, such as `source`, into FFmpeg arguments. */
 export function splitArgs(commandLine?: string): Array<string> {
   return (commandLine ?? '').split(/\s+/).filter(arg => arg.length > 0)
@@ -168,13 +176,11 @@ export class StreamingDelegate implements CameraStreamingDelegate {
         },
         audio: {
           twoWayAudio: !!this.videoConfig.returnAudioTarget,
+          // HomeKit takes AAC-ELD or Opus. Only one is offered, so that it uses the encoder the user chose.
           codecs: [
-            {
-              type: AudioStreamingCodecType.AAC_ELD,
-              samplerate: AudioStreamingSamplerate.KHZ_16,
-              /* type: AudioStreamingCodecType.OPUS,
-              samplerate: AudioStreamingSamplerate.KHZ_24 */
-            },
+            useOpus(this.videoConfig.acodec)
+              ? { type: AudioStreamingCodecType.OPUS, samplerate: [AudioStreamingSamplerate.KHZ_16, AudioStreamingSamplerate.KHZ_24] }
+              : { type: AudioStreamingCodecType.AAC_ELD, samplerate: AudioStreamingSamplerate.KHZ_16 },
           ],
         },
       },
@@ -748,6 +754,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       activeSession.mainProcess = new FfmpegProcess(this.cameraName, request.sessionID, this.videoProcessor, ffmpegArgs, this.log, this.videoConfig.debug, this, callback)
 
       if (this.videoConfig.returnAudioTarget) {
+        const opus = request.audio.codec === AudioStreamingCodecType.OPUS
         const ffmpegReturnArgs = [
           '-hide_banner',
           '-protocol_whitelist',
@@ -755,7 +762,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
           '-f',
           'sdp',
           '-c:a',
-          'libfdk_aac',
+          opus ? 'libopus' : 'libfdk_aac',
           '-i',
           'pipe:',
           ...splitArgs(this.videoConfig.returnAudioTarget),
@@ -772,13 +779,16 @@ export class StreamingDelegate implements CameraStreamingDelegate {
             + `c=IN ${ipVer} ${sessionInfo.address}\r\n`
             + `t=0 0\r\n`
             + `m=audio ${sessionInfo.audioReturnPort} RTP/AVP 110\r\n`
-            + `b=AS:24\r\n`
-            + `a=rtpmap:110 MPEG4-GENERIC/16000/1\r\n`
-            + `a=rtcp-mux\r\n` // FFmpeg ignores this, but might as well
-            + `a=fmtp:110 `
-            + `profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3; `
-            + `config=F8F0212C00BC00\r\n`
-            + `a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:${sessionInfo.audioSRTP.toString('base64')}\r\n`
+            + `b=AS:24\r\n${
+              opus
+                ? `a=rtpmap:110 opus/${request.audio.sample_rate * 1000}/${request.audio.channel}\r\n`
+                + `a=rtcp-mux\r\n`
+                : `a=rtpmap:110 MPEG4-GENERIC/16000/1\r\n`
+                  + `a=rtcp-mux\r\n` // FFmpeg ignores this, but might as well
+                  + `a=fmtp:110 `
+                  + `profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3; `
+                  + `config=F8F0212C00BC00\r\n`
+            }a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:${sessionInfo.audioSRTP.toString('base64')}\r\n`
         activeSession.returnProcess = new FfmpegProcess(`${this.cameraName}] [Two-way`, request.sessionID, this.videoProcessor, ffmpegReturnArgs, this.log, this.videoConfig.debugReturn, this)
         activeSession.returnProcess.stdin.end(sdpReturnAudio)
       }

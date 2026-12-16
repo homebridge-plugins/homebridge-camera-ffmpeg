@@ -85,6 +85,7 @@ export interface VideoConfig {
   maxBitrate?: number
   forceMax?: boolean
   vcodec?: string
+  acodec?: string
   packetSize?: number
   videoFilter?: string
   encoderOptions?: string

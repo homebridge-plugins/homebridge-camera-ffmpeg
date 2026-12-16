@@ -104,6 +104,7 @@ Each camera is published as its own accessory instead of through the Homebridge 
 - `forceMax`: If set, the settings requested by HomeKit will be overridden with any 'maximum' values defined in this config. (Default: `false`)
 - `vcodec`: Set the codec used for encoding video sent to HomeKit, must be H.264-based. You can change to a hardware accelerated video codec with this option, if one is available. For Intel GPUs, see [hardware encoding with VAAPI or QSV](#hardware-encoding-with-vaapi-or-qsv). (Default: `libx264`)
 - `audio`: Enables audio streaming from camera. (Default: `false`)
+- `acodec`: The codec for live audio: `libfdk_aac` for AAC-ELD, or `libopus` for Opus. The FFmpeg that comes with the plugin has both. An FFmpeg from a Linux distribution usually has no `libfdk_aac` and fails with `Unknown encoder 'libfdk_aac'`; choose `libopus` with it. Two-way audio uses the same codec. (Default: `libfdk_aac`)
 - `packetSize`: If audio or video is choppy try a smaller value, should be set to a multiple of 188. (Default: `1316`)
 - `mapvideo`: Selects the stream used for video. (Default: FFmpeg [automatically selects](https://ffmpeg.org/ffmpeg.html#Automatic-stream-selection) a video stream)
 - `mapaudio`: Selects the stream used for audio. (Default: FFmpeg [automatically selects](https://ffmpeg.org/ffmpeg.html#Automatic-stream-selection) an audio stream)
@@ -182,6 +183,10 @@ HomeKit Secure Video recordings are still encoded with libx264.
   ]
 }
 ```
+
+### Audio from a USB Microphone or Webcam
+
+The included FFmpeg cannot read ALSA or PulseAudio devices, and fails with `Unknown input format: 'alsa'`. Install the FFmpeg of your Linux distribution, set `videoProcessor` to it (usually `/usr/bin/ffmpeg`), and set `acodec` to `libopus`, since that FFmpeg usually has no `libfdk_aac`. In the Homebridge Docker image, install it from `/homebridge/startup.sh` with `apt-get install -y ffmpeg`, and pass `/dev/snd` into the container. A source with both a webcam and its microphone looks like `-f alsa -i plughw:1,0 -f video4linux2 -i /dev/video0`; check the card number with `arecord -l`.
 
 ### Camera MQTT Parameters
 

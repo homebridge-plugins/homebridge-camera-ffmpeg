@@ -227,6 +227,16 @@
                 },
                 "description": "Set the codec used for encoding video sent to HomeKit, must be H.264-based. You can change to a hardware accelerated video codec with this option, if one is available. For h264_vaapi and h264_qsv, also name the GPU in the video source; see the README."
               },
+              "acodec": {
+                "title": "Audio Codec",
+                "type": "string",
+                "default": "libfdk_aac",
+                "oneOf": [
+                  { "title": "AAC-ELD (libfdk_aac)", "enum": ["libfdk_aac"] },
+                  { "title": "Opus (libopus)", "enum": ["libopus"] }
+                ],
+                "description": "The codec for live audio. The FFmpeg that comes with the plugin has both. Choose Opus with an FFmpeg that has no libfdk_aac, such as the one from your Linux distribution."
+              },
               "packetSize": {
                 "title": "Packet Size",
                 "type": "number",
@@ -422,6 +432,7 @@
                   ]
                 },
                 "cameras[].videoConfig.vcodec",
+                "cameras[].videoConfig.acodec",
                 "cameras[].videoConfig.packetSize",
                 "cameras[].videoConfig.mapvideo",
                 "cameras[].videoConfig.mapaudio",
