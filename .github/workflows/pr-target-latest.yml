@@ -1,0 +1,11 @@
+name: PR Target Latest
+
+on:
+  pull_request_target: # fails pull requests that target latest instead of the beta branch
+    types: [opened, reopened, edited, synchronize]
+
+permissions: {}
+
+jobs:
+  check:
+    uses: homebridge/.github/.github/workflows/pr_target_latest.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
