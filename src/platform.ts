@@ -4,6 +4,7 @@ import type { API, CharacteristicSetCallback, CharacteristicValue, DynamicPlatfo
 
 import type { AutomationReturn, CameraConfig, FfmpegPlatformConfig, MqttAction } from './settings.js'
 
+import { createHash, timingSafeEqual } from 'node:crypto'
 import http from 'node:http'
 
 import { APIEvent, CharacteristicEventTypes, PlatformAccessoryEvent } from 'homebridge'
@@ -14,6 +15,60 @@ import { getVersion, PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
 import { StreamingDelegate } from './streamingDelegate.js'
 
 const version = getVersion()
+
+// Automation requests need no body. Cameras may still POST their own event data; drop anything larger.
+const MAX_HTTP_BODY_BYTES = 64 * 1024
+
+/**
+ * Splits an automation URL such as /motion?Camera%20Name&token=secret into its path, the camera
+ * name and the token. The token must come last, so camera names that contain & keep working.
+ */
+export function parseAutomationUrl(url: string): { path: string, name: string, token?: string } | undefined {
+  const spliturl = url.split('?')
+  if (spliturl.length !== 2) {
+    return undefined
+  }
+  let query = spliturl[1]
+  let token: string | undefined
+  const withToken = /^(.*)&token=([^&]*)$/.exec(query)
+  if (withToken) {
+    query = withToken[1]
+    token = withToken[2]
+  }
+  try {
+    return {
+      path: spliturl[0],
+      name: decodeURIComponent(query).split('=')[0],
+      token: token === undefined ? undefined : decodeURIComponent(token),
+    }
+  } catch {
+    // Bad percent-encoding throws a URIError.
+    return undefined
+  }
+}
+
+/**
+ * Compares tokens in constant time, so the time an answer takes says nothing about the token.
+ */
+export function tokenMatches(expected: string, given: string | undefined): boolean {
+  if (given === undefined) {
+    return false
+  }
+  const hash = (value: string): Buffer => createHash('sha256').update(value).digest()
+  return timingSafeEqual(hash(expected), hash(given))
+}
+
+/**
+ * Whether a Host header names this computer. With localhttp on, other host names come from web
+ * pages that point their own domain at 127.0.0.1 to reach local servers.
+ */
+export function isLoopbackHost(host: string | undefined): boolean {
+  if (!host) {
+    return false
+  }
+  const name = host.toLowerCase().replace(/:\d+$/, '').replace(/^\[(.*)\]$/, '$1')
+  return name === 'localhost' || name === '::1' || /^127(?:\.\d{1,3}){3}$/.test(name)
+}
 
 export class FfmpegPlatform implements DynamicPlatformPlugin {
   private readonly log: Logger
@@ -358,7 +413,16 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
         username: this.config.usermqtt,
         password: this.config.passmqtt,
       })
+      // The client retries every second; log each new problem once instead of every retry.
+      let lastMqttError: string | undefined
+      client.on('error', (error: Error) => {
+        if (error.message !== lastMqttError) {
+          lastMqttError = error.message
+          this.log.error(`MQTT error: ${error.message}`)
+        }
+      })
       client.on('connect', () => {
+        lastMqttError = undefined
         this.log.info('MQTT connected.')
         for (const [topic] of this.mqttActions) {
           this.log.debug(`Subscribing to MQTT topic: ${topic}`)
@@ -384,6 +448,10 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     if (this.config.porthttp) {
       this.log.info(`Setting up ${this.config.localhttp ? 'localhost-only ' : ''
       }HTTP server on port ${this.config.porthttp}...`)
+      if (!this.config.localhttp && !this.config.tokenhttp) {
+        this.log.warn('The HTTP server accepts requests from every device on your network. Set an HTTP token '
+          + '(tokenhttp) to require it in each request, or turn on HTTP Localhost Only if only this computer sends requests.')
+      }
       const server = http.createServer()
       const hostname = this.config.localhttp ? 'localhost' : undefined
       server.on('error', (error: Error) => {
@@ -391,30 +459,49 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       })
       server.listen(this.config.porthttp, hostname)
       server.on('request', (request: http.IncomingMessage, response: http.ServerResponse) => {
-        let results: AutomationReturn = {
-          error: true,
-          message: 'Malformed URL.',
+        const send = (status: number, results: AutomationReturn, headers: http.OutgoingHttpHeaders = {}): void => {
+          response.writeHead(status, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'X-Content-Type-Options': 'nosniff',
+            ...headers,
+          })
+          response.end(JSON.stringify(results))
         }
-        if (request.url) {
-          const spliturl = request.url.split('?')
-          if (spliturl.length === 2) {
-            let name: string | undefined
-            try {
-              name = decodeURIComponent(spliturl[1]).split('=')[0]
-            } catch {
-              // Bad percent-encoding throws a URIError; answer "Malformed URL." instead of crashing.
-            }
-            if (name !== undefined) {
-              results = this.httpHandler(spliturl[0], name)
-            }
+
+        // Read and drop any body, up to a limit.
+        let bodyBytes = 0
+        request.on('data', (chunk: Buffer) => {
+          bodyBytes += chunk.length
+          if (bodyBytes > MAX_HTTP_BODY_BYTES) {
+            request.destroy()
+          }
+        })
+        request.on('error', () => {})
+
+        if (request.method !== 'GET' && request.method !== 'POST') {
+          send(405, { error: true, message: 'Only GET and POST are supported.' }, { Allow: 'GET, POST' })
+          return
+        }
+        // A request without a Host header did not come from a browser, so only check one that is there.
+        if (this.config.localhttp && request.headers.host !== undefined && !isLoopbackHost(request.headers.host)) {
+          send(403, { error: true, message: 'Requests must be sent to localhost.' })
+          return
+        }
+
+        const parsed = request.url ? parseAutomationUrl(request.url) : undefined
+        if (this.config.tokenhttp) {
+          const authorization = request.headers.authorization
+          const bearer = authorization?.startsWith('Bearer ') ? authorization.slice(7).trim() : undefined
+          if (!tokenMatches(this.config.tokenhttp, parsed?.token ?? bearer)) {
+            send(401, { error: true, message: 'Missing or wrong token.' })
+            return
           }
         }
-        response.writeHead(results.error ? 500 : 200, {
-          'Content-Type': 'application/json; charset=utf-8',
-          'X-Content-Type-Options': 'nosniff',
-        })
-        response.write(JSON.stringify(results))
-        response.end()
+
+        const results: AutomationReturn = parsed
+          ? this.httpHandler(parsed.path, parsed.name)
+          : { error: true, message: 'Malformed URL.' }
+        send(results.error ? 500 : 200, results)
       })
     }
 

@@ -41,6 +41,7 @@ export interface FfmpegPlatformConfig {
   passmqtt?: string
   porthttp?: number
   localhttp?: boolean
+  tokenhttp?: string
   cameras?: Array<CameraConfig>
 }
 

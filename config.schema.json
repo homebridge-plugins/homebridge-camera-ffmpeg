@@ -57,6 +57,11 @@
       "type": "boolean",
       "description": "Only allow HTTP calls from localhost. Useful if using helper plugins that translate to HTTP."
     },
+    "tokenhttp": {
+      "title": "HTTP Token",
+      "type": "string",
+      "description": "If set, every HTTP request must carry this token: add &token=YOUR_TOKEN to the end of the URL, or send the header Authorization: Bearer YOUR_TOKEN. Recommended unless HTTP Localhost Only is on."
+    },
     "cameras": {
       "type": "array",
       "items": {
@@ -428,7 +433,11 @@
           "expanded": true,
           "items": [
             "porthttp",
-            "localhttp"
+            "localhttp",
+            {
+              "key": "tokenhttp",
+              "type": "password"
+            }
           ]
         },
         {
@@ -441,7 +450,10 @@
             "portmqtt",
             "tlsmqtt",
             "usermqtt",
-            "passmqtt"
+            {
+              "key": "passmqtt",
+              "type": "password"
+            }
           ]
         }
       ]
