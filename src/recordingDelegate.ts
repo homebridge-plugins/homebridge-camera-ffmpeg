@@ -406,7 +406,8 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     // silence from an extra input, and the camera's audio must be left out on purpose: FFmpeg's
     // automatic stream selection would otherwise pick it.
     const recordAudio = this.recordAudio()
-    const silenceInput = recordAudio ? undefined : ffmpegInput.filter(arg => arg === '-i').length
+    // A source without -i is a keyword for a videoProcessor script, which adds one input itself.
+    const silenceInput = recordAudio ? undefined : Math.max(1, ffmpegInput.filter(arg => arg === '-i').length)
     const mapArgs: Array<string> = []
     if (silenceInput !== undefined) {
       const video = (!usePrebuffer && this.videoConfig.mapvideo) || '0:v:0'

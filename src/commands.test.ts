@@ -221,6 +221,12 @@ describe('recording', () => {
   it('from the prebuffer', async () => {
     expect(await record({ prebuffer: true }, true)).toMatchSnapshot()
   })
+
+  it('silences a videoProcessor script\'s camera, which adds its own input', async () => {
+    const args = await record({ source: 'video' })
+    expect(args.slice(0, 1)).toEqual(['video'])
+    expect(args.join(' ')).toContain('-map 0:v:0 -map 1:a:0')
+  })
 })
 
 describe('background processes', () => {
