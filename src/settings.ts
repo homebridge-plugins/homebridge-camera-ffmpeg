@@ -16,8 +16,6 @@ export const PLATFORM_NAME = 'Camera-ffmpeg'
 // The FFmpeg that ffmpeg-for-homebridge installed, or the one on the PATH where it has none.
 export const ffmpegPathString: string = ffmpegForHomebridge || 'ffmpeg'
 
-export const defaultPrebufferDuration = 15000
-
 // Filters that need frames in GPU memory, which software decoding and encoding cannot give them.
 const HARDWARE_FILTER = /hwupload|hwmap|hwdownload|_vaapi|_qsv|vpp_|_cuda|_npp|_opencl|_vulkan/
 

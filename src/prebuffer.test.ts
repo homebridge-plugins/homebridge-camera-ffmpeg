@@ -1,7 +1,6 @@
-import type { Buffer } from 'node:buffer'
-
 import type { Logger } from './logger.js'
 
+import { Buffer } from 'node:buffer'
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -241,6 +240,42 @@ describe('preBuffer', () => {
     recording.destroy()
     // The prebuffer lets go of a recording that ended.
     await waitFor(() => preBuffer.events.listenerCount('atom') === 0)
+  })
+
+  describe('buffer size', () => {
+    const atom = (type: string) => ({ type, header: Buffer.from(type), data: Buffer.alloc(0), length: 0 })
+    // Fragments completed at the given number of milliseconds before now.
+    function fill(preBuffer: PreBuffer, now: number, ages: Array<number>): void {
+      preBuffer.prebufferFmp4 = ages.flatMap(age => [{ atom: atom('moof'), time: now - age }, { atom: atom('mdat'), time: now - age }])
+    }
+
+    it('keeps only what a recording can ask for', () => {
+      const preBuffer = create()
+      const now = Date.now()
+      fill(preBuffer, now, [10000, 8000, 6000, 5000, 4000, 3000, 2000, 1000])
+      ;(preBuffer as any).trim(now)
+
+      expect(preBuffer.prebufferFmp4.map(prebuffer => now - prebuffer.time)).toEqual([4000, 4000, 3000, 3000, 2000, 2000, 1000, 1000])
+    })
+
+    it('keeps the newest fragment of a camera whose keyframes are far apart', () => {
+      const preBuffer = create()
+      const now = Date.now()
+      fill(preBuffer, now, [14000, 6000])
+      ;(preBuffer as any).trim(now)
+
+      expect(preBuffer.prebufferFmp4.map(prebuffer => now - prebuffer.time)).toEqual([6000, 6000])
+
+      // A recording gets that fragment, rather than nothing until the next keyframe.
+      preBuffer.ftyp = atom('ftyp')
+      preBuffer.moov = atom('moov')
+      const recording = new PassThrough()
+      const sent: Array<string> = []
+      recording.on('data', (data: Buffer) => sent.push(data.toString()))
+      preBuffer.feed(recording, 4000)
+      expect(sent).toEqual(['ftyp', 'moov', 'moof', 'mdat'])
+      recording.destroy()
+    })
   })
 
   it('ends a recording at once when it has no video to give', async () => {

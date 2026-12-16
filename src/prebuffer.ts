@@ -8,7 +8,7 @@ import EventEmitter from 'node:events'
 
 import { FfmpegRun } from './ffmpegRunner.js'
 import { parseFragmentedMP4 } from './recordingDelegate.js'
-import { defaultPrebufferDuration } from './settings.js'
+import { PREBUFFER_LENGTH } from './settings.js'
 
 // Wait this long before restarting a prebuffer that stopped, doubling after each quick failure.
 export const PREBUFFER_RESTART_DELAY = 5 * 1000
@@ -21,6 +21,16 @@ export const PREBUFFER_STALL_TIMEOUT = 30 * 1000
 export const MAX_PENDING_RECORDING_BYTES = 32 * 1024 * 1024
 // The lines FFmpeg's -progress writes, such as "frame=25", as opposed to its error messages.
 const PROGRESS_LINE = /^[a-z0-9_]+=/
+
+/** The index of the newest fragment in the buffer, or -1. */
+function newestFragmentIndex(buffer: Array<PrebufferFmp4>): number {
+  for (let index = buffer.length - 1; index >= 0; index--) {
+    if (buffer[index].atom.type === 'moof') {
+      return index
+    }
+  }
+  return -1
+}
 
 export class PreBuffer {
   prebufferFmp4: Array<PrebufferFmp4> = []
@@ -178,9 +188,7 @@ export class PreBuffer {
           })
         }
 
-        while (this.prebufferFmp4.length && this.prebufferFmp4[0].time < now - defaultPrebufferDuration) {
-          this.prebufferFmp4.shift()
-        }
+        this.trim(now)
 
         this.events.emit('atom', atom)
       }
@@ -189,6 +197,26 @@ export class PreBuffer {
       // and end the run here only if FFmpeg keeps running.
       const reason = `the video stream from FFmpeg ended (${(error as Error).message})`
       setTimeout(() => this.end(session, reason), 2000).unref()
+    }
+  }
+
+  /**
+   * Drops the video that no recording can ask for: everything that arrived before the longest
+   * prebuffer HomeKit may request, but never the newest whole fragment, so that a camera whose
+   * keyframes are further apart than that still has one to give.
+   */
+  private trim(now: number): void {
+    const buffer = this.prebufferFmp4
+    let keepFrom = 0
+    while (keepFrom < buffer.length && buffer[keepFrom].time < now - PREBUFFER_LENGTH) {
+      keepFrom++
+    }
+    const newestFragment = newestFragmentIndex(buffer)
+    if (newestFragment >= 0 && newestFragment < keepFrom) {
+      keepFrom = newestFragment
+    }
+    if (keepFrom > 0) {
+      buffer.splice(0, keepFrom)
     }
   }
 
@@ -280,19 +308,17 @@ export class PreBuffer {
 
     writeAtom(this.ftyp)
     writeAtom(this.moov)
+    // A fragment is stored when it is complete, so it holds the video up to that time. Start at the
+    // first one completed within the requested prebuffer, or else at the newest one.
     const now = Date.now()
-    let needMoof = true
-    for (const prebuffer of this.prebufferFmp4) {
+    let start = this.prebufferFmp4.findIndex(prebuffer => prebuffer.atom.type === 'moof' && prebuffer.time >= now - requestedPrebuffer)
+    if (start < 0) {
+      start = newestFragmentIndex(this.prebufferFmp4)
+    }
+    for (const prebuffer of start < 0 ? [] : this.prebufferFmp4.slice(start)) {
       if (cleaned) {
         return
       }
-      if (prebuffer.time < now - requestedPrebuffer) {
-        continue
-      }
-      if (needMoof && prebuffer.atom.type !== 'moof') {
-        continue
-      }
-      needMoof = false
       writeAtom(prebuffer.atom)
     }
 
