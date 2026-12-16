@@ -77,6 +77,8 @@ export class StreamingDelegate implements CameraStreamingDelegate {
   private readonly videoProcessor: string
   readonly controller: CameraController
   private snapshotPromise?: Promise<Buffer>
+  // The resized copies of a snapshot, by filter. They go away with the snapshot they came from.
+  private readonly resizedSnapshots = new WeakMap<Buffer, Map<string, Promise<Buffer>>>()
   private readonly api: API
   private recording: boolean
   private prebuffer: boolean
@@ -376,7 +378,8 @@ export class StreamingDelegate implements CameraStreamingDelegate {
 
   private fetchFfmpegSnapshot(input: string, snapFilter?: string): Promise<Buffer> {
     return new Promise((resolve, reject) => {
-      const ffmpegArgs = `${input} -frames:v 1${snapFilter ? ` -filter:v ${snapFilter}` : ''
+      // One decoder thread: FFmpeg would otherwise decode several frames to deliver one.
+      const ffmpegArgs = `-threads 1 ${input} -frames:v 1${snapFilter ? ` -filter:v ${snapFilter}` : ''
       } -f image2 -`
       + ` -hide_banner`
       + ` -loglevel error`
@@ -421,6 +424,24 @@ export class StreamingDelegate implements CameraStreamingDelegate {
         }
       })
     })
+  }
+
+  /**
+   * Resizes a snapshot once per size: HomeKit often asks for the same size several times, and for
+   * several sizes at once.
+   */
+  private cachedResize(snapshot: Buffer, resizeFilter: string): Promise<Buffer> {
+    let sizes = this.resizedSnapshots.get(snapshot)
+    if (!sizes) {
+      sizes = new Map()
+      this.resizedSnapshots.set(snapshot, sizes)
+    }
+    let resized = sizes.get(resizeFilter)
+    if (!resized) {
+      resized = this.resizeSnapshot(snapshot, resizeFilter)
+      sizes.set(resizeFilter, resized)
+    }
+    return resized
   }
 
   resizeSnapshot(snapshot: Buffer, resizeFilter?: string): Promise<Buffer> {
@@ -479,8 +500,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       this.log.debug(`Sending snapshot: ${resolution.width > 0 ? resolution.width : 'native'} x ${resolution.height > 0 ? resolution.height : 'native'
       }${cachedSnapshot ? ' (cached)' : ''}`, this.cameraName, this.videoConfig.debug)
 
-      const resized = await this.resizeSnapshot(snapshot, resolution.resizeFilter)
-      callback(undefined, resized)
+      callback(undefined, resolution.resizeFilter ? await this.cachedResize(snapshot, resolution.resizeFilter) : snapshot)
     } catch (err) {
       this.log.error(err as string, this.cameraName)
       callback(err as Error)

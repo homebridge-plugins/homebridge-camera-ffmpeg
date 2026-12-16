@@ -688,6 +688,8 @@ exports[`snapshots > from a still image source, with a filter 1`] = `
 [
   {
     "args": [
+      "-threads",
+      "1",
       "-i",
       "http://camera/snap.jpg",
       "-frames:v",
@@ -726,6 +728,8 @@ exports[`snapshots > from the video source 1`] = `
 [
   {
     "args": [
+      "-threads",
+      "1",
       "-i",
       "rtsp://camera/stream",
       "-frames:v",
@@ -762,6 +766,8 @@ exports[`snapshots > with the default filters turned off 1`] = `
 [
   {
     "args": [
+      "-threads",
+      "1",
       "-i",
       "rtsp://camera/stream",
       "-frames:v",
@@ -775,19 +781,6 @@ exports[`snapshots > with the default filters turned off 1`] = `
     ],
     "command": "/usr/bin/ffmpeg",
     "stdin": "0 bytes",
-  },
-  {
-    "args": [
-      "-i",
-      "pipe:",
-      "-frames:v",
-      "1",
-      "-f",
-      "image2",
-      "-",
-    ],
-    "command": "/usr/bin/ffmpeg",
-    "stdin": "8 bytes",
   },
 ]
 `;

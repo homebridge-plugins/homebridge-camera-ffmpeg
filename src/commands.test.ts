@@ -148,6 +148,17 @@ describe('snapshots', () => {
     expect(await snapshot({ stillImageSource: '-i http://camera/snap.jpg', videoFilter: 'transpose=1' })).toMatchSnapshot()
   })
 
+  it('resizes the cached snapshot once per size', async () => {
+    const delegate = new StreamingDelegate(log, { name: 'Cam', videoConfig: { source: '-i rtsp://camera/stream' } }, api, hap, {} as any, '/usr/bin/ffmpeg')
+    const request = (width: number, height: number) => new Promise(resolve => delegate.handleSnapshotRequest({ width, height } as any, resolve))
+    await request(640, 360)
+    await request(640, 360)
+    await request(1280, 720)
+
+    // One fetch, then one resize for each of the two sizes.
+    expect(spawned.map(process => process.args.includes('pipe:') ? 'resize' : 'fetch')).toEqual(['fetch', 'resize', 'resize'])
+  })
+
   it('with the default filters turned off', async () => {
     expect(await snapshot({ videoFilter: 'none' })).toMatchSnapshot()
   })
