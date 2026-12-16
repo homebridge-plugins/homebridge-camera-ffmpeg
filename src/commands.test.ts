@@ -163,6 +163,7 @@ describe('recording', () => {
   } as any
 
   async function record(videoConfig: Record<string, unknown>, prebuffer = false): Promise<Array<string>> {
+    spawned.splice(0)
     const delegate = new RecordingDelegate(log, 'Cam', { source: '-rtsp_transport tcp -i rtsp://camera/stream', ...videoConfig }, api, hap, '/usr/bin/ffmpeg')
     if (prebuffer) {
       ;(delegate as any).preBuffer = { ready: true, feed: vi.fn(), stop: vi.fn() }
@@ -177,6 +178,12 @@ describe('recording', () => {
 
   it('from the camera, without audio', async () => {
     expect(await record({})).toMatchSnapshot()
+  })
+
+  it('with the user\'s video filter', async () => {
+    expect((await record({ videoFilter: 'none,hflip,vflip' })).join(' ')).toContain('-filter:v hflip,vflip,scale=')
+    // GPU filters fail in the software encoder; the recording keeps only its own scaling.
+    expect((await record({ videoFilter: 'hflip,format=nv12|vaapi,hwupload' })).join(' ')).toContain('-filter:v scale=')
   })
 
   it('from the camera, with audio and a video map', async () => {

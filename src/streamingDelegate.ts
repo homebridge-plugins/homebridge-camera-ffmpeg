@@ -17,7 +17,7 @@ import { pickPort } from 'pick-port'
 import { FfmpegProcess } from './ffmpeg.js'
 import { FfmpegRun } from './ffmpegRunner.js'
 import { RecordingDelegate } from './recordingDelegate.js'
-import { ffmpegPathString, FRAGMENTS_LENGTH, PREBUFFER_LENGTH } from './settings.js'
+import { ffmpegPathString, FRAGMENTS_LENGTH, PREBUFFER_LENGTH, softwareVideoFilters } from './settings.js'
 
 // Give up on a snapshot after this long. HomeKit stops waiting at about the same time.
 export const SNAPSHOT_TIMEOUT = 20 * 1000
@@ -35,9 +35,6 @@ export function hardwareFrames(vcodec: string): HardwareFrames | undefined {
   const match = /_(vaapi|qsv)$/.exec(vcodec)
   return match ? match[1] as HardwareFrames : undefined
 }
-
-// Filters that need frames in GPU memory, which the software snapshot pipeline cannot give them.
-const HARDWARE_FILTER = /hwupload|hwmap|hwdownload|_vaapi|_qsv|vpp_|_cuda|_npp|_opencl|_vulkan/
 
 /**
  * FFmpeg expressions for a size within width x height (0 for no limit) that keeps the aspect ratio,
@@ -228,11 +225,8 @@ export class StreamingDelegate implements CameraStreamingDelegate {
     if (noneFilter >= 0) {
       filters.splice(noneFilter, 1)
     }
-    resInfo.snapFilter = filters.join(',')
-    if (HARDWARE_FILTER.test(resInfo.snapFilter)) {
-      // Snapshots are decoded and encoded in software, where these filters fail.
-      resInfo.snapFilter = ''
-    }
+    // Snapshots are decoded and encoded in software.
+    resInfo.snapFilter = softwareVideoFilters(this.videoConfig.videoFilter)
     if (noneFilter < 0 && hardware) {
       // Hardware encoders take frames in GPU memory: upload them, which passes through frames that a
       // hardware decoder left there, then scale on the GPU. The aspect ratio is kept in the size

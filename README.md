@@ -107,7 +107,7 @@ Each camera is published as its own accessory instead of through the Homebridge 
 - `packetSize`: If audio or video is choppy try a smaller value, should be set to a multiple of 188. (Default: `1316`)
 - `mapvideo`: Selects the stream used for video. (Default: FFmpeg [automatically selects](https://ffmpeg.org/ffmpeg.html#Automatic-stream-selection) a video stream)
 - `mapaudio`: Selects the stream used for audio. (Default: FFmpeg [automatically selects](https://ffmpeg.org/ffmpeg.html#Automatic-stream-selection) an audio stream)
-- `videoFilter`: Comma-delimited list of additional video filters for FFmpeg to run on the video. If 'none' is included, the default video filters are disabled.
+- `videoFilter`: Comma-delimited list of additional video filters for FFmpeg to run on the video, such as `hflip,vflip` to turn the picture upside down. They apply to live view, snapshots and HomeKit Secure Video recordings; snapshots and recordings leave out filters that need the GPU. If 'none' is included, the default video filters are disabled for live view and snapshots.
 - `encoderOptions`: Options to be passed to the video encoder. (Default: `-preset ultrafast -tune zerolatency` if using libx264, `-bf 0` if using `h264_vaapi` or `h264_qsv`)
 - `debug`: Includes debugging output from the main FFmpeg process in the Homebridge log. (Default: `false`)
 - `recording`: Enables HomeKit Secure Video recording for this camera. HomeKit records when the camera's motion sensor or doorbell is triggered, so also enable `motion` or `doorbell` and a way to trigger it (switches, MQTT or HTTP). Requires a home hub and an iCloud+ plan. (Default: `false`)

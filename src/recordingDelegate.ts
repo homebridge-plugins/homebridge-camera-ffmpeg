@@ -11,7 +11,7 @@ import { APIEvent, AudioRecordingCodecType, H264Level, H264Profile } from 'homeb
 
 import { FfmpegRun } from './ffmpegRunner.js'
 import { PreBuffer } from './prebuffer.js'
-import { ffmpegPathString, PREBUFFER_LENGTH } from './settings.js'
+import { ffmpegPathString, PREBUFFER_LENGTH, softwareVideoFilters } from './settings.js'
 
 // FFmpeg's fragments are far smaller; a larger size means the stream is corrupt.
 export const MAX_MP4_BOX_SIZE = 50 * 1024 * 1024
@@ -330,8 +330,11 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       // As for live view: the other presets cost far more CPU, which a Raspberry Pi does not have.
       '-preset', 'ultrafast',
       '-tune', 'zerolatency',
-      // The size HomeKit asked for, never larger than the camera's picture.
-      '-filter:v', `scale='min(${width},iw)':'min(${height},ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2`,
+      // The user's filters, such as a flip, then the size HomeKit asked for, never larger than the camera's picture.
+      '-filter:v', [
+        softwareVideoFilters(this.videoConfig.videoFilter),
+        `scale='min(${width},iw)':'min(${height},ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2`,
+      ].filter(filter => filter.length > 0).join(','),
       '-b:v', `${configuration.videoCodec.parameters.bitRate}k`, // Use configured bitrate
       '-maxrate', `${Math.floor(configuration.videoCodec.parameters.bitRate * 1.2)}k`, // 20% overhead
       '-bufsize', `${configuration.videoCodec.parameters.bitRate * 2}k`, // 2x bitrate for buffer
