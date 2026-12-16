@@ -1,7 +1,7 @@
 import type { Server } from 'node:net'
 
 import type { Logger } from './logger.js'
-import type { MP4Atom } from './settings.js'
+import type { MP4Atom, Mp4Session, PrebufferFmp4 } from './settings.js'
 
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
@@ -10,14 +10,13 @@ import { createServer } from 'node:net'
 import { env } from 'node:process'
 
 import { listenServer, parseFragmentedMP4 } from './recordingDelegate.js'
-import { PrebufferFmp4, Mp4Session, defaultPrebufferDuration } from './settings.js'
-
-export let prebufferSession: Mp4Session
+import { defaultPrebufferDuration } from './settings.js'
 
 export class PreBuffer {
   prebufferFmp4: Array<PrebufferFmp4> = []
   events = new EventEmitter()
   released = false
+  private prebufferSession?: Mp4Session
   ftyp!: MP4Atom
   moov!: MP4Atom
   idrInterval = 0
@@ -37,8 +36,8 @@ export class PreBuffer {
   }
 
   async startPreBuffer(): Promise<Mp4Session> {
-    if (prebufferSession) {
-      return prebufferSession
+    if (this.prebufferSession) {
+      return this.prebufferSession
     }
     this.log.debug('start prebuffer', this.cameraName)
     // eslint-disable-next-line unused-imports/no-unused-vars
@@ -110,9 +109,9 @@ export class PreBuffer {
       cp.stderr?.on('data', data => this.log.debug(data.toString(), this.cameraName))
     }
 
-    prebufferSession = { server: fmp4OutputServer, process: cp }
+    this.prebufferSession = { server: fmp4OutputServer, process: cp }
 
-    return prebufferSession
+    return this.prebufferSession
   }
 
   async getVideo(requestedPrebuffer: number): Promise<Array<string>> {

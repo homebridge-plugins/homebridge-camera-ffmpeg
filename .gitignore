@@ -39,6 +39,9 @@ jspm_packages
 # directory
 dist
 
+# typedoc output (docs/ holds the GitHub Pages site)
+api-docs
+
 # 
 *.DS_Store
 /tmp/*

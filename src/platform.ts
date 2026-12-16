@@ -2,8 +2,7 @@ import type { Buffer } from 'node:buffer'
 
 import type { API, CharacteristicSetCallback, CharacteristicValue, DynamicPlatformPlugin, Logging, PlatformAccessory, PlatformConfig } from 'homebridge'
 
-import type { AutomationReturn } from "./settings.js"
-import type { CameraConfig, FfmpegPlatformConfig } from './settings.js'
+import type { AutomationReturn, CameraConfig, FfmpegPlatformConfig, MqttAction } from './settings.js'
 
 import http from 'node:http'
 
@@ -11,8 +10,8 @@ import { APIEvent, CharacteristicEventTypes, PlatformAccessoryEvent } from 'home
 import mqtt from 'mqtt'
 
 import { Logger } from './logger.js'
+import { getVersion, PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
 import { StreamingDelegate } from './streamingDelegate.js'
-import { PLUGIN_NAME, PLATFORM_NAME, MqttAction, getVersion } from './settings.js'
 
 const version = getVersion()
 
@@ -384,9 +383,12 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     }
     if (this.config.porthttp) {
       this.log.info(`Setting up ${this.config.localhttp ? 'localhost-only ' : ''
-        }HTTP server on port ${this.config.porthttp}...`)
+      }HTTP server on port ${this.config.porthttp}...`)
       const server = http.createServer()
       const hostname = this.config.localhttp ? 'localhost' : undefined
+      server.on('error', (error: Error) => {
+        this.log.error(`HTTP server error: ${error.message}`)
+      })
       server.listen(this.config.porthttp, hostname)
       server.on('request', (request: http.IncomingMessage, response: http.ServerResponse) => {
         let results: AutomationReturn = {
@@ -396,11 +398,21 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
         if (request.url) {
           const spliturl = request.url.split('?')
           if (spliturl.length === 2) {
-            const name = decodeURIComponent(spliturl[1]).split('=')[0]
-            results = this.httpHandler(spliturl[0], name)
+            let name: string | undefined
+            try {
+              name = decodeURIComponent(spliturl[1]).split('=')[0]
+            } catch {
+              // Bad percent-encoding throws a URIError; answer "Malformed URL." instead of crashing.
+            }
+            if (name !== undefined) {
+              results = this.httpHandler(spliturl[0], name)
+            }
           }
         }
-        response.writeHead(results.error ? 500 : 200)
+        response.writeHead(results.error ? 500 : 200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'X-Content-Type-Options': 'nosniff',
+        })
         response.write(JSON.stringify(results))
         response.end()
       })

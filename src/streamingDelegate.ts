@@ -1,11 +1,13 @@
+import type { Socket } from 'node:dgram'
+
 import type { API, AudioRecordingCodec, CameraController, CameraControllerOptions, CameraStreamingDelegate, HAP, PlatformAccessory, PrepareStreamCallback, PrepareStreamRequest, PrepareStreamResponse, SnapshotRequest, SnapshotRequestCallback, StartStreamRequest, StreamingRequest, StreamRequestCallback, VideoInfo } from 'homebridge'
 
-import { PickPortOptions, CameraConfig, ResolutionInfo, SessionInfo, VideoConfig, FRAGMENTS_LENGTH, PREBUFFER_LENGTH } from './settings.js'
 import type { Logger } from './logger.js'
+import type { CameraConfig, PickPortOptions, ResolutionInfo, SessionInfo, VideoConfig } from './settings.js'
 
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
-import { createSocket, Socket } from 'node:dgram'
+import { createSocket } from 'node:dgram'
 import { env } from 'node:process'
 
 import { defaultFfmpegPath } from '@homebridge/camera-utils'
@@ -14,6 +16,7 @@ import { pickPort } from 'pick-port'
 
 import { FfmpegProcess } from './ffmpeg.js'
 import { RecordingDelegate } from './recordingDelegate.js'
+import { FRAGMENTS_LENGTH, PREBUFFER_LENGTH } from './settings.js'
 
 export interface ActiveSession {
   mainProcess?: FfmpegProcess
@@ -114,41 +117,43 @@ export class StreamingDelegate implements CameraStreamingDelegate {
           ],
         },
       },
-      recording: !this.recording ? undefined : {
-        options: {
-          prebufferLength: PREBUFFER_LENGTH,
-          overrideEventTriggerOptions: [hap.EventTriggerOption.MOTION, hap.EventTriggerOption.DOORBELL],
-          mediaContainerConfiguration: [{
-            type: 0,
-            fragmentLength: FRAGMENTS_LENGTH,
-          }],
-          video: {
-            type: hap.VideoCodecType.H264,
-            parameters: {
-              levels: [hap.H264Level.LEVEL3_1, hap.H264Level.LEVEL3_2, hap.H264Level.LEVEL4_0],
-              profiles: [hap.H264Profile.BASELINE, hap.H264Profile.MAIN, hap.H264Profile.HIGH],
-            },
-            resolutions: [
-              [320, 180, 30],
-              [320, 240, 15], // Apple Watch requires this configuration
-              [320, 240, 30],
-              [480, 270, 30],
-              [480, 360, 30],
-              [640, 360, 30],
-              [640, 480, 30],
-              [1280, 720, 30],
-              [1280, 960, 30],
-              [1920, 1080, 30],
-              [1600, 1200, 30],
-            ],
-          },
-          audio: {
-            codecs: recordingCodecs,
+      recording: !this.recording
+        ? undefined
+        : {
+            options: {
+              prebufferLength: PREBUFFER_LENGTH,
+              overrideEventTriggerOptions: [hap.EventTriggerOption.MOTION, hap.EventTriggerOption.DOORBELL],
+              mediaContainerConfiguration: [{
+                type: 0,
+                fragmentLength: FRAGMENTS_LENGTH,
+              }],
+              video: {
+                type: hap.VideoCodecType.H264,
+                parameters: {
+                  levels: [hap.H264Level.LEVEL3_1, hap.H264Level.LEVEL3_2, hap.H264Level.LEVEL4_0],
+                  profiles: [hap.H264Profile.BASELINE, hap.H264Profile.MAIN, hap.H264Profile.HIGH],
+                },
+                resolutions: [
+                  [320, 180, 30],
+                  [320, 240, 15], // Apple Watch requires this configuration
+                  [320, 240, 30],
+                  [480, 270, 30],
+                  [480, 360, 30],
+                  [640, 360, 30],
+                  [640, 480, 30],
+                  [1280, 720, 30],
+                  [1280, 960, 30],
+                  [1920, 1080, 30],
+                  [1600, 1200, 30],
+                ],
+              },
+              audio: {
+                codecs: recordingCodecs,
 
+              },
+            },
+            delegate: this.recordingDelegate!,
           },
-        },
-        delegate: this.recordingDelegate!,
-      },
     }
     this.controller = new hap.CameraController(options)
     // if(this.prebuffer) this.recordingDelegate.startPreBuffer();

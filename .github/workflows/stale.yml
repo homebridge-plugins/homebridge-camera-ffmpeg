@@ -5,9 +5,14 @@ on:
   schedule:
     - cron: '45 11 * * *'
 
+permissions: {}
+
 jobs:
   stale:
-    uses: homebridge/.github/.github/workflows/stale.yml@latest
+    permissions:
+      issues: write
+      pull-requests: write
+    uses: homebridge/.github/.github/workflows/stale.yml@c1a4efe138a4649804881c88bb7394b8a84e912f
     secrets:
       token: ${{ secrets.GITHUB_TOKEN }}
     with:

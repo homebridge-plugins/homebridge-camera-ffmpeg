@@ -2,13 +2,15 @@ import antfu from '@antfu/eslint-config'
 
 export default antfu(
   {
-    ignores: ['dist', 'docs'],
+    ignores: ['api-docs', 'dist', 'docs'],
     jsx: false,
     typescript: true,
     formatters: {
       markdown: true,
     },
     rules: {
+      'antfu/consistent-list-newline': 'off',
+      'antfu/reasonable-newline': 'off',
       'curly': ['error', 'multi-line'],
       'import/order': 0,
       'jsdoc/check-alignment': 'error',
@@ -18,15 +20,14 @@ export default antfu(
         'error',
         {
           groups: [
-            'builtin-type',
-            'external-type',
-            'internal-type',
-            ['parent-type', 'sibling-type', 'index-type'],
+            'type-builtin',
+            'type-external',
+            'type-internal',
+            ['type-parent', 'type-sibling', 'type-index'],
             'builtin',
             'external',
             'internal',
             ['parent', 'sibling', 'index'],
-            'object',
             'unknown',
           ],
           order: 'asc',
