@@ -1,3 +1,20 @@
+# [4.2.0](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/compare/v4.0.1...v4.2.0) (2026-12-16)
+
+
+### Bug Fixes
+
+* give each camera its own prebuffer session ([7eed510](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/7eed510aa770c4f2eafabf36a55b1741edf59dc6))
+* harden the HTTP automation server and local video sockets ([17570e3](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/17570e37c33277183d77360c7610637fbd5af4f5))
+* keep HKSV recording cleanup from crashing on a null process ([5db54f1](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/5db54f139ea36c357133a0fffe6e5dbf115959a0))
+* **recording:** resolve HKSV stability and exit code 255 ([bc1f222](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/bc1f2229101dd616390c9d155d4185d7e2dff860))
+
+
+### Features
+
+* Implement HomeKit Secure Video recording support ([61ff3bc](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/61ff3bc571f6acf9664bc61817bc17803d7ce6d3))
+
+
+
 # Changelog
 
 All notable changes to this project will be documented in this file. This project uses [Semantic Versioning](https://semver.org/)
