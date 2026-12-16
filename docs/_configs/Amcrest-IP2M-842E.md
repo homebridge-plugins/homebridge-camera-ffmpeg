@@ -29,7 +29,7 @@ date: 2020-12-04
 
 **Additional Information**
 
-- Based on the [Amcrest IP4M-1026](https://sunoo.github.io/homebridge-camera-ffmpeg/configs/Amcrest-IP4M-1026.html) configuration, slightly modified for this specific camera.
+- Based on the [Amcrest IP4M-1026](https://homebridge-plugins.github.io/homebridge-camera-ffmpeg/configs/Amcrest-IP4M-1026.html) configuration, slightly modified for this specific camera.
 
 - The streaming appears to be working on iOS 14.1 and tvOS 14.3.
 

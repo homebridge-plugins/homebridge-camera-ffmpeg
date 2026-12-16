@@ -2,6 +2,20 @@ import type { Logging } from 'homebridge'
 
 import { argv } from 'node:process'
 
+// The password in a URL's user info: rtsp://user:password@host. Like FFmpeg, take the
+// last @ before the path as the end of the user info, so a password may contain @.
+const URL_PASSWORD = /(\b[a-z][\w+.-]*:\/\/[^\s:/?#]*:)[^\s/?#]+@/gi
+// Password-like query parameters some cameras use: ?user=admin&pwd=secret
+const QUERY_PASSWORD = /([?&;](?:password|passwd|pwd|pass|pw|loginpas|token)=)[^\s&;'"]+/gi
+
+/**
+ * Hides passwords in camera URLs before a message reaches the Homebridge log,
+ * because people share their logs in public issues.
+ */
+export function redactCredentials(message: string): string {
+  return message.replace(URL_PASSWORD, '$1***@').replace(QUERY_PASSWORD, '$1***')
+}
+
 export class Logger {
   private readonly log: Logging
   private readonly debugMode: boolean
@@ -17,7 +31,7 @@ export class Logger {
       formatted += `[${device}] `
     }
     formatted += message
-    return formatted
+    return redactCredentials(formatted)
   }
 
   public success(message: string, device?: string): void {

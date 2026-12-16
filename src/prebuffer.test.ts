@@ -39,4 +39,14 @@ describe('preBuffer', () => {
     expect(secondSession.server).not.toBe(firstSession.server)
     expect(await first.startPreBuffer()).toBe(firstSession)
   })
+
+  it('does not log the camera source, which can hold credentials', async () => {
+    vi.clearAllMocks()
+    const preBuffer = new PreBuffer(log, '-i rtsp://alice:secret-password@camera/private', 'Camera', execPath)
+    sessions.push(await preBuffer.startPreBuffer())
+
+    const logged = JSON.stringify(Object.values(log).flatMap(fn => vi.mocked(fn).mock.calls))
+    expect(logged).not.toContain('secret-password')
+    expect(logged).not.toContain('rtsp://')
+  })
 })

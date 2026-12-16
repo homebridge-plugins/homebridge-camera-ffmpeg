@@ -129,4 +129,19 @@ describe('streamingDelegate Timeout Logic', () => {
       new StreamingDelegate(mockLog, cameraConfig, mockAPI, mockHAP, mockAccessory)
     }).not.toThrow()
   })
+
+  it('stops every live stream when Homebridge shuts down', () => {
+    const delegate = new StreamingDelegate(mockLog, cameraConfig, mockAPI, mockHAP, mockAccessory)
+    const shutdown = vi.mocked(mockAPI.on).mock.calls.find(([event]) => event === 'shutdown')![1] as () => void
+
+    const stops = [vi.fn(), vi.fn()]
+    delegate.ongoingSessions.set('session-1', { mainProcess: { stop: stops[0] } } as any)
+    delegate.ongoingSessions.set('session-2', { mainProcess: { stop: stops[1] } } as any)
+
+    shutdown()
+
+    expect(stops[0]).toHaveBeenCalledOnce()
+    expect(stops[1]).toHaveBeenCalledOnce()
+    expect(delegate.ongoingSessions.size).toBe(0)
+  })
 })

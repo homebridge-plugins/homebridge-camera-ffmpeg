@@ -37,7 +37,7 @@ You’ll also need an MQTT broker & client:
 
 `# sudo apt-get install mosquitto mosquitto-clients`
 
-Edit /etc/mosquitto/mosquitto.conf and set “allow_anonymous true” unless you want to force authentication, in which case you’ll have to dig up that configuration magic yourself. Add your MQTT config to homebridge-camera-ffmpeg per [instructions](https://sunoo.github.io/homebridge-camera-ffmpeg/automation/mqtt.html).
+Edit /etc/mosquitto/mosquitto.conf and set “allow_anonymous true” unless you want to force authentication, in which case you’ll have to dig up that configuration magic yourself. Add your MQTT config to homebridge-camera-ffmpeg per [instructions](https://homebridge-plugins.github.io/homebridge-camera-ffmpeg/automation/mqtt.html).
 
 The lightweight video stream monitoring app is called “Motion”:
 

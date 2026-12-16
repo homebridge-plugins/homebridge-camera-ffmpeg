@@ -1,23 +1,24 @@
-# [4.2.0](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/compare/v4.0.1...v4.2.0) (2026-12-16)
-
-
-### Bug Fixes
-
-* give each camera its own prebuffer session ([7eed510](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/7eed510aa770c4f2eafabf36a55b1741edf59dc6))
-* harden the HTTP automation server and local video sockets ([17570e3](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/17570e37c33277183d77360c7610637fbd5af4f5))
-* keep HKSV recording cleanup from crashing on a null process ([5db54f1](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/5db54f139ea36c357133a0fffe6e5dbf115959a0))
-* **recording:** resolve HKSV stability and exit code 255 ([bc1f222](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/bc1f2229101dd616390c9d155d4185d7e2dff860))
-
-
-### Features
-
-* Implement HomeKit Secure Video recording support ([61ff3bc](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/61ff3bc571f6acf9664bc61817bc17803d7ce6d3))
-
-
-
 # Changelog
 
 All notable changes to this project will be documented in this file. This project uses [Semantic Versioning](https://semver.org/)
+
+## [4.2.0](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/compare/v4.1.0...v4.2.0) (2026-12-16)
+
+### Features
+
+* support Node.js 26 and update dependencies ([6ffb5db](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/6ffb5db2f1f4ee0c05ac5126c71981b63f415979)), in [#1556](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1556)
+
+### Bug Fixes
+
+* fix a memory leak in HKSV recording by cleaning up before each yield ([d94b53f](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/d94b53f6a27f5abdc520b33d3f684eea7429a95e)), in [#1550](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1550)
+* keep HKSV recording cleanup from crashing on a null process ([5db54f1](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/5db54f139ea36c357133a0fffe6e5dbf115959a0)), in [#1556](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1556)
+* give each camera its own prebuffer session ([7eed510](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/7eed510aa770c4f2eafabf36a55b1741edf59dc6)), in [#1556](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1556)
+* harden the HTTP automation server and local video sockets ([17570e3](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/17570e37c33277183d77360c7610637fbd5af4f5)), in [#1556](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1556)
+* stop logging the prebuffer FFmpeg command, which held the camera credentials ([64c86db](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/64c86db13b593d2c321b58c2eada505fc9460a0f)), in [#1562](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1562)
+* hide camera passwords in the log ([cc4b3c3](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/cc4b3c3b5d366fdb801933348ea59b2ff31068e0)), in [#1562](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1562)
+* stop live streams when Homebridge shuts down ([3b5fce7](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/3b5fce77820d35e674082c7a2e304a64787e8f9f)), in [#1562](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1562)
+* tell HomeKit when an HKSV recording ends on its own ([7bd9b88](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/7bd9b885d059d9422ec4a526cf2c66f8bf4a5739)), in [#1562](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1562)
+* name HKSV close reasons as HAP defines them ([cde81b8](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/cde81b85dbc5548219f7365801cd6d0845e94944)), in [#1562](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1562)
 
 ## [4.1.0](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/releases/tag/v4.1.0) (2025-09-18)
 

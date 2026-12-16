@@ -4,8 +4,28 @@ updates:
   directory: "/"
   schedule:
     interval: daily
+  # No version update PRs; security updates still come, as one PR.
   open-pull-requests-limit: 0
+  groups:
+    npm-security:
+      applies-to: security-updates
+      patterns:
+      - "*"
+- package-ecosystem: bundler
+  directory: "/docs"
+  schedule:
+    interval: daily
+  open-pull-requests-limit: 0
+  groups:
+    docs-security:
+      applies-to: security-updates
+      patterns:
+      - "*"
 - package-ecosystem: github-actions
   directory: "/"
   schedule:
     interval: daily
+  groups:
+    github-actions:
+      patterns:
+      - "*"

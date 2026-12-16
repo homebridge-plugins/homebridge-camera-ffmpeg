@@ -342,7 +342,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       const cachedAccessory = this.cachedAccessories.find((curAcc: PlatformAccessory) => curAcc.UUID === uuid)
       if (!cachedAccessory) {
         const accessory = new this.api.platformAccessory(name, uuid)
-        this.log.info('Configuring bridged accessory...', accessory.displayName)
+        this.log.info('Configuring unbridged accessory...', accessory.displayName)
         this.setupAccessory(accessory, cameraConfig)
         this.api.publishExternalAccessories(PLUGIN_NAME, [accessory])
         this.accessories.push(accessory)
