@@ -2,7 +2,7 @@ import antfu from '@antfu/eslint-config'
 
 export default antfu(
   {
-    ignores: ['dist', 'docs'],
+    ignores: ['api-docs', 'dist', 'docs'],
     jsx: false,
     typescript: true,
     formatters: {
