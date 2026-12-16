@@ -156,22 +156,15 @@ describe('recordingDelegate HKSV Integration', () => {
     )
   })
 
-  it('should properly close recording stream with diagnostic logging', () => {
-    // Test reason 6 specifically (STREAM FORMAT INCOMPATIBILITY)
-    recordingDelegate.closeRecordingStream(1, 6)
+  it('names the close reason as HAP defines it', () => {
+    const hap = { HDSProtocolSpecificErrorReason: { 0: 'NORMAL', 6: 'TIMEOUT', NORMAL: 0, TIMEOUT: 6 } } as unknown as HAP
+    const delegate = new RecordingDelegate(mockLogger, 'TestCamera', videoConfig, mockAPI, hap, 'ffmpeg')
 
-    expect(mockLogger.warn).toHaveBeenCalledWith(
-      expect.stringContaining('STREAM FORMAT INCOMPATIBILITY'),
-      'TestCamera',
-    )
+    delegate.closeRecordingStream(1, 6)
+    expect(mockLogger.warn).toHaveBeenCalledWith('HKSV: Recording stream 1 closed: TIMEOUT (reason 6)', 'TestCamera')
 
-    // Test normal closure (reason 0)
-    recordingDelegate.closeRecordingStream(2, 0)
-
-    expect(mockLogger.info).toHaveBeenCalledWith(
-      expect.stringContaining('Recording ended normally'),
-      'TestCamera',
-    )
+    delegate.closeRecordingStream(2, 0)
+    expect(mockLogger.info).toHaveBeenCalledWith('HKSV: Recording stream 2 closed: NORMAL (reason 0)', 'TestCamera')
   })
 })
 

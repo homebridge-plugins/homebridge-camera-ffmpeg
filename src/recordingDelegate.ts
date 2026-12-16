@@ -182,39 +182,16 @@ export class RecordingDelegate implements CameraRecordingDelegate {
   }
 
   closeRecordingStream(streamId: number, reason: HDSProtocolSpecificErrorReason | undefined): void {
-    this.log.info(`Recording stream closed for stream ID: ${streamId}, reason: ${reason}`, this.cameraName)
-
-    // Enhanced reason code diagnostics for HKSV debugging
-    switch (reason) {
-      case 0:
-        this.log.info(`✅ HKSV: Recording ended normally (reason 0)`, this.cameraName)
-        break
-      case 1:
-        this.log.warn(`⚠️ HKSV: Recording ended due to generic error (reason 1)`, this.cameraName)
-        break
-      case 2:
-        this.log.warn(`⚠️ HKSV: Recording ended due to network issues (reason 2)`, this.cameraName)
-        break
-      case 3:
-        this.log.warn(`⚠️ HKSV: Recording ended due to insufficient resources (reason 3)`, this.cameraName)
-        break
-      case 4:
-        this.log.warn(`⚠️ HKSV: Recording ended due to HomeKit busy (reason 4)`, this.cameraName)
-        break
-      case 5:
-        this.log.warn(`⚠️ HKSV: Recording ended due to insufficient buffer space (reason 5)`, this.cameraName)
-        break
-      case 6:
-        this.log.warn(`❌ HKSV: Recording ended due to STREAM FORMAT INCOMPATIBILITY (reason 6) - Check H.264 parameters!`, this.cameraName)
-        break
-      case 7:
-        this.log.warn(`⚠️ HKSV: Recording ended due to maximum recording time exceeded (reason 7)`, this.cameraName)
-        break
-      case 8:
-        this.log.warn(`⚠️ HKSV: Recording ended due to HomeKit storage full (reason 8)`, this.cameraName)
-        break
-      default:
-        this.log.warn(`❓ HKSV: Unknown reason ${reason}`, this.cameraName)
+    // HAP's close reasons: NORMAL, NOT_ALLOWED, BUSY, CANCELLED, UNSUPPORTED, UNEXPECTED_FAILURE,
+    // TIMEOUT, BAD_DATA, PROTOCOL_ERROR and INVALID_CONFIGURATION.
+    const reasonName = reason === undefined
+      ? 'no reason given'
+      : this.hap.HDSProtocolSpecificErrorReason?.[reason] ?? 'unknown reason'
+    const message = `HKSV: Recording stream ${streamId} closed: ${reasonName} (reason ${reason})`
+    if (reason === undefined || reason === 0) { // 0 is NORMAL
+      this.log.info(message, this.cameraName)
+    } else {
+      this.log.warn(message, this.cameraName)
     }
 
     // Abort the stream generator
