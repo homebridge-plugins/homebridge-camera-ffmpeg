@@ -487,7 +487,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
   }
 
   private startFFMPegFragmetedMP4Session(ffmpegPath: string, ffmpegInput: string[], videoOutputArgs: string[], silentAudio: boolean): Promise<{
-    generator: AsyncIterable<{ header: Buffer, length: number, type: string, data: Buffer }>
+    generator: AsyncIterable<MP4Atom>
     run: FfmpegRun
   }> {
     return new Promise((resolve, reject) => {
@@ -526,29 +526,13 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       this.process = run
       const cp = run.process
 
-      // Optimized MP4 generator
-      async function* generator() {
-        if (!cp.stdout) {
-          throw new Error('FFmpeg stdout unavailable')
-        }
-
-        while (true) {
-          try {
-            const header = await readLength(cp.stdout, 8)
-            const length = header.readInt32BE(0) - 8
-            const type = header.subarray(4).toString()
-
-            if (length < 0 || length > MAX_MP4_BOX_SIZE) {
-              throw new Error(`Invalid MP4 box: ${length}B for ${type}`)
-            }
-
-            const data = await readLength(cp.stdout, length)
-            yield { header, length, type, data }
-          } catch (error) {
-            if (!run.stopping) {
-              throw error
-            }
-            break
+      // The boxes of FFmpeg's output. Once the recording is being stopped, a cut-off box is its end.
+      async function* generator(): AsyncGenerator<MP4Atom> {
+        try {
+          yield* parseFragmentedMP4(cp.stdout!)
+        } catch (error) {
+          if (!run.stopping) {
+            throw error
           }
         }
       }
