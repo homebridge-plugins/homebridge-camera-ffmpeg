@@ -14,6 +14,13 @@ describe('redactCredentials', () => {
       .toBe('http://user:***@a/snap.jpg and rtsp://other:***@b/live')
   })
 
+  it('hides a password that contains @', () => {
+    expect(redactCredentials('-i rtsp://admin:P@ssw0rd@192.168.1.10/s1 -i rtsp://u:a@b@c:554/s2'))
+      .toBe('-i rtsp://admin:***@192.168.1.10/s1 -i rtsp://u:***@c:554/s2')
+    expect(redactCredentials('http://me@example.com:s3cr3t@cam/snap.jpg'))
+      .toBe('http://me@example.com:***@cam/snap.jpg')
+  })
+
   it('hides password query parameters', () => {
     expect(redactCredentials('http://cam/cgi-bin/CGIProxy.fcgi?cmd=snapPicture2&usr=admin&pwd=s3cr3t'))
       .toBe('http://cam/cgi-bin/CGIProxy.fcgi?cmd=snapPicture2&usr=admin&pwd=***')
@@ -28,6 +35,8 @@ describe('redactCredentials', () => {
       '-i rtsp://192.168.1.10:554/stream1 -map 0:0',
       'FFmpeg exited with code: 1 and signal: null (Error)',
       'tcp://127.0.0.1:5000',
+      'http://host:8080/a@b?x=c@d',
+      'rtsp://admin@cam:554/live',
     ]
     for (const message of messages) {
       expect(redactCredentials(message)).toBe(message)

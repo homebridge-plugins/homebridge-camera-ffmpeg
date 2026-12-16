@@ -2,8 +2,9 @@ import type { Logging } from 'homebridge'
 
 import { argv } from 'node:process'
 
-// The password in a URL's user info: rtsp://user:password@host
-const URL_PASSWORD = /(\b[a-z][\w+.-]*:\/\/[^\s:/@]*:)[^\s/@]+@/gi
+// The password in a URL's user info: rtsp://user:password@host. Like FFmpeg, take the
+// last @ before the path as the end of the user info, so a password may contain @.
+const URL_PASSWORD = /(\b[a-z][\w+.-]*:\/\/[^\s:/?#]*:)[^\s/?#]+@/gi
 // Password-like query parameters some cameras use: ?user=admin&pwd=secret
 const QUERY_PASSWORD = /([?&;](?:password|passwd|pwd|pass|pw|loginpas|token)=)[^\s&;'"]+/gi
 
