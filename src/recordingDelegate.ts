@@ -1,4 +1,3 @@
-import type { Server } from 'node:net'
 import type { Readable } from 'node:stream'
 
 import type { API, CameraController, CameraRecordingConfiguration, CameraRecordingDelegate, HAP, HDSProtocolSpecificErrorReason, RecordingPacket } from 'homebridge'
@@ -7,36 +6,12 @@ import type { Logger } from './logger.js'
 import type { MP4Atom, VideoConfig } from './settings.js'
 
 import { Buffer } from 'node:buffer'
-import { once } from 'node:events'
 
 import { APIEvent, AudioRecordingCodecType, H264Level, H264Profile } from 'homebridge'
 
 import { FfmpegRun } from './ffmpegRunner.js'
 import { PreBuffer } from './prebuffer.js'
 import { ffmpegPathString, PREBUFFER_LENGTH } from './settings.js'
-
-export async function listenServer(server: Server, log: Logger): Promise<number> {
-  let isListening = false
-  while (!isListening) {
-    const port = 10000 + Math.round(Math.random() * 30000)
-    // FFmpeg only ever connects through tcp://127.0.0.1, so keep these
-    // servers off the network: anyone who connects first gets the video.
-    server.listen(port, '127.0.0.1')
-    try {
-      await once(server, 'listening')
-      isListening = true
-      const address = server.address()
-      if (address && typeof address === 'object' && 'port' in address) {
-        return address.port
-      }
-      throw new Error('Failed to get server address')
-    } catch (e: any) {
-      log.error('Error while listening to the server:', e)
-    }
-  }
-  // Add a return statement to ensure the function always returns a number
-  return 0
-}
 
 // FFmpeg's fragments are far smaller; a larger size means the stream is corrupt.
 export const MAX_MP4_BOX_SIZE = 50 * 1024 * 1024
@@ -365,8 +340,8 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     const usePrebuffer = !!this.videoConfig?.prebuffer && !!this.preBuffer?.ready
     if (usePrebuffer) {
       this.log.debug(`HKSV: Using prebuffer for recording input`, this.cameraName)
-      const input: Array<string> = await this.preBuffer!.getVideo(configuration.mediaContainerConfiguration.fragmentLength ?? PREBUFFER_LENGTH)
-      ffmpegInput.push(...input)
+      // The prebuffer writes the video to FFmpeg's stdin once FFmpeg runs.
+      ffmpegInput.push('-f', 'mp4', '-i', 'pipe:0')
     } else {
       if (this.videoConfig?.prebuffer) {
         this.log.debug(`HKSV: The prebuffer is not running, so the recording reads from the camera`, this.cameraName)
@@ -407,6 +382,9 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       // Track process for cleanup
       this.activeFFmpegProcesses.set(streamId, run)
       this.log.debug(`HKSV: FFmpeg process started for stream ${streamId}, PID: ${run.process.pid}`, this.cameraName)
+      if (usePrebuffer) {
+        this.preBuffer!.feed(run.process.stdin!, configuration.mediaContainerConfiguration.fragmentLength ?? PREBUFFER_LENGTH)
+      }
     } catch (error) {
       this.log.error(`HKSV: Failed to start FFmpeg session: ${error}`, this.cameraName)
       throw new Error(`FFmpeg session startup failed: ${error}`)
@@ -445,6 +423,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     } finally {
       // Stop FFmpeg; the runner kills it if it is still running two seconds later.
       if (run) {
+        run.process.stdin?.destroy()
         run.process.stdout?.destroy()
         run.process.stderr?.destroy()
         run.stop()

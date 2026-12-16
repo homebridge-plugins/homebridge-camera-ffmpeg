@@ -4,11 +4,10 @@ import type { Logger } from './logger.js'
 import type { VideoConfig } from './settings.js'
 
 import { Buffer } from 'node:buffer'
-import { createServer } from 'node:net'
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { listenServer, RecordingDelegate } from './recordingDelegate.js'
+import { RecordingDelegate } from './recordingDelegate.js'
 
 // Mock dependencies
 const mockLogger: Logger = {
@@ -221,20 +220,6 @@ describe('recording stream end', () => {
     const packets = await collect()
 
     expect(packets.map(packet => packet.isLast)).toEqual([false, true])
-  })
-})
-
-describe('listenServer', () => {
-  it('only listens on the loopback interface', async () => {
-    const server = createServer()
-    try {
-      const port = await listenServer(server, mockLogger)
-      const address = server.address()
-      expect(typeof address === 'object' && address?.address).toBe('127.0.0.1')
-      expect(typeof address === 'object' && address?.port).toBe(port)
-    } finally {
-      server.close()
-    }
   })
 })
 

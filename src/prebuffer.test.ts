@@ -3,14 +3,15 @@ import type { Buffer } from 'node:buffer'
 import type { Logger } from './logger.js'
 
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { env, execPath } from 'node:process'
+import { PassThrough } from 'node:stream'
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { PreBuffer } from './prebuffer.js'
+import { parseFragmentedMP4 } from './recordingDelegate.js'
 
 const log = {
   debug: vi.fn(),
@@ -20,14 +21,13 @@ const log = {
   warn: vi.fn(),
 } as unknown as Logger
 
-// Stands in for FFmpeg. It ignores its arguments except the last, the tcp:// output, and acts
-// as FAKE_FFMPEG_MODE says: hang (never connects), exit (sends a header, then quits with an
-// error, like a camera that drops the stream), stream (keeps sending fragments) or slow-gop
-// (sends a header, then reports frames on stdout but no fragment, like a camera whose
-// keyframes are far apart).
+// Stands in for FFmpeg. It writes video to stdout and progress to stderr, as FFmpeg does with
+// "-progress pipe:2 ... pipe:1", and acts as FAKE_FFMPEG_MODE says: hang (sends nothing), exit
+// (sends a header, then quits with an error, like a camera that drops the stream), stream (keeps
+// sending fragments) or slow-gop (sends a header, then reports frames but no fragment, like a
+// camera whose keyframes are far apart).
 const fakeFfmpegSource = `#!${execPath}
 import { Buffer } from 'node:buffer'
-import net from 'node:net'
 const mode = process.env.FAKE_FFMPEG_MODE ?? 'hang'
 const box = (type, body = Buffer.alloc(0)) => {
   const header = Buffer.alloc(8)
@@ -38,20 +38,17 @@ const box = (type, body = Buffer.alloc(0)) => {
 if (mode === 'hang') {
   setInterval(() => {}, 1000)
 } else {
-  const url = new URL(process.argv.at(-1))
-  const socket = net.connect(Number(url.port), url.hostname, () => {
-    socket.write(Buffer.concat([box('ftyp', Buffer.from('isom')), box('moov', Buffer.from('header'))]))
-    if (mode === 'exit') {
-      process.stderr.write('Connection to the camera was lost\\n')
-      socket.end(() => process.exit(1))
-    } else if (mode === 'slow-gop') {
-      let frame = 0
-      setInterval(() => process.stdout.write(\`frame=\${++frame}\\nprogress=continue\\n\`), 50)
-    } else {
-      setInterval(() => socket.write(Buffer.concat([box('moof'), box('mdat', Buffer.alloc(16))])), 50)
-    }
-  })
-  socket.on('error', () => process.exit(1))
+  process.stdout.write(Buffer.concat([box('ftyp', Buffer.from('isom')), box('moov', Buffer.from('header'))]))
+  if (mode === 'exit') {
+    process.stderr.write('frame=1\\nbitrate=  16.0kbits/s\\nprogress=continue\\n')
+    process.stderr.write('Connection to the camera was lost\\n')
+    process.stdout.end(() => process.exit(1))
+  } else if (mode === 'slow-gop') {
+    let frame = 0
+    setInterval(() => process.stderr.write(\`frame=\${++frame}\\nprogress=continue\\n\`), 50)
+  } else {
+    setInterval(() => process.stdout.write(Buffer.concat([box('moof'), box('mdat', Buffer.alloc(16))])), 50)
+  }
 }
 `
 
@@ -112,7 +109,7 @@ describe('preBuffer', () => {
     const secondSession = await second.startPreBuffer()
 
     expect(secondSession).not.toBe(firstSession)
-    expect(secondSession.server).not.toBe(firstSession.server)
+    expect(secondSession.process).not.toBe(firstSession.process)
     expect(await first.startPreBuffer()).toBe(firstSession)
   })
 
@@ -196,18 +193,59 @@ describe('preBuffer', () => {
     await preBuffer.startPreBuffer()
     await waitFor(() => preBuffer.ready)
 
-    const input = await preBuffer.getVideo(4000)
-    const port = Number(new URL(input.at(-1)!).port)
-    const recording = connect(port, '127.0.0.1')
+    const recording = new PassThrough()
     let received = 0
     recording.on('data', (data: Buffer) => {
       received += data.length
     })
     const closed = new Promise(resolve => recording.once('close', resolve))
+    preBuffer.feed(recording, 4000)
     await waitFor(() => received > 0)
 
     preBuffer.stop()
 
     await closed
+  })
+
+  it('sends a recording the header, then the live video', async () => {
+    env.FAKE_FFMPEG_MODE = 'stream'
+    const preBuffer = create()
+    await preBuffer.startPreBuffer()
+    await waitFor(() => preBuffer.ready)
+
+    const recording = new PassThrough()
+    const types: Array<string> = []
+    ;(async () => {
+      for await (const atom of parseFragmentedMP4(recording)) {
+        types.push(atom.type)
+      }
+    })().catch(() => {})
+    preBuffer.feed(recording, 4000)
+    await waitFor(() => types.length >= 6)
+
+    expect(types.slice(0, 4)).toEqual(['ftyp', 'moov', 'moof', 'mdat'])
+    recording.destroy()
+    // The prebuffer lets go of a recording that ended.
+    await waitFor(() => preBuffer.events.listenerCount('atom') === 0)
+  })
+
+  it('ends a recording at once when it has no video to give', async () => {
+    const preBuffer = create()
+    await preBuffer.startPreBuffer()
+
+    const recording = new PassThrough()
+    preBuffer.feed(recording, 4000)
+
+    expect(recording.destroyed).toBe(true)
+  })
+
+  it('ignores the progress lines when it says why FFmpeg stopped', async () => {
+    env.FAKE_FFMPEG_MODE = 'exit'
+    const preBuffer = create()
+    await preBuffer.startPreBuffer()
+
+    await waitFor(() => warnings().length > 0)
+    expect(warnings()[0]).toContain('FFmpeg said: Connection to the camera was lost')
+    expect(JSON.stringify(vi.mocked(log.debug).mock.calls)).not.toContain('frame=')
   })
 })

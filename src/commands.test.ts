@@ -162,10 +162,10 @@ describe('recording', () => {
     mediaContainerConfiguration: { type: 0, fragmentLength: 4000 },
   } as any
 
-  async function record(videoConfig: Record<string, unknown>, prebuffer?: Array<string>): Promise<Array<string>> {
+  async function record(videoConfig: Record<string, unknown>, prebuffer = false): Promise<Array<string>> {
     const delegate = new RecordingDelegate(log, 'Cam', { source: '-rtsp_transport tcp -i rtsp://camera/stream', ...videoConfig }, api, hap, '/usr/bin/ffmpeg')
     if (prebuffer) {
-      ;(delegate as any).preBuffer = { ready: true, getVideo: vi.fn(async () => prebuffer), stop: vi.fn() }
+      ;(delegate as any).preBuffer = { ready: true, feed: vi.fn(), stop: vi.fn() }
     }
     const fragments = delegate.handleFragmentsRequests(configuration, 1)
     const next = fragments.next()
@@ -184,7 +184,7 @@ describe('recording', () => {
   })
 
   it('from the prebuffer', async () => {
-    expect(await record({ prebuffer: true }, ['-f', 'mp4', '-i', 'tcp://127.0.0.1:1234'])).toMatchSnapshot()
+    expect(await record({ prebuffer: true }, true)).toMatchSnapshot()
   })
 })
 

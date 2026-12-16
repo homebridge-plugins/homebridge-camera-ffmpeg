@@ -1,5 +1,4 @@
 import type { Buffer } from 'node:buffer'
-import type { Server } from 'node:net'
 
 import type { PlatformAccessory, PlatformIdentifier, PlatformName, SRTPCryptoSuites } from 'homebridge'
 import type { Type } from 'pick-port'
@@ -117,7 +116,6 @@ export interface PrebufferFmp4 {
 }
 
 export interface Mp4Session {
-  server: Server
   process: FfmpegRun
 }
 

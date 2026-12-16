@@ -1,15 +1,13 @@
-import type { Server, Socket } from 'node:net'
+import type { Readable, Writable } from 'node:stream'
 
 import type { Logger } from './logger.js'
 import type { MP4Atom, Mp4Session, PrebufferFmp4 } from './settings.js'
 
 import { Buffer } from 'node:buffer'
 import EventEmitter from 'node:events'
-import { createServer } from 'node:net'
-import readline from 'node:readline'
 
 import { FfmpegRun } from './ffmpegRunner.js'
-import { listenServer, parseFragmentedMP4 } from './recordingDelegate.js'
+import { parseFragmentedMP4 } from './recordingDelegate.js'
 import { defaultPrebufferDuration } from './settings.js'
 
 // Wait this long before restarting a prebuffer that stopped, doubling after each quick failure.
@@ -21,6 +19,8 @@ const PREBUFFER_HEALTHY_RUN = 60 * 1000
 export const PREBUFFER_STALL_TIMEOUT = 30 * 1000
 // Video waiting for a recording that cannot keep up with the camera. Past this, end the recording.
 export const MAX_PENDING_RECORDING_BYTES = 32 * 1024 * 1024
+// The lines FFmpeg's -progress writes, such as "frame=25", as opposed to its error messages.
+const PROGRESS_LINE = /^[a-z0-9_]+=/
 
 export class PreBuffer {
   prebufferFmp4: Array<PrebufferFmp4> = []
@@ -28,7 +28,6 @@ export class PreBuffer {
   released = false
   private prebufferSession?: Mp4Session
   private starting?: Promise<Mp4Session>
-  private socket?: Socket
   private watchdog?: NodeJS.Timeout
   private restartTimer?: NodeJS.Timeout
   private restartDelay = PREBUFFER_RESTART_DELAY
@@ -97,72 +96,47 @@ export class PreBuffer {
   private async launch(): Promise<Mp4Session> {
     this.log.debug('start prebuffer', this.cameraName)
 
-    const vcodec = [
-      '-vcodec',
-      'copy',
-    ]
-
-    let session: Mp4Session | undefined
-    const fmp4OutputServer: Server = createServer((socket) => {
-      fmp4OutputServer.close()
-      if (!session || this.prebufferSession !== session) {
-        socket.destroy()
-        return
-      }
-      this.socket = socket
-      this.readAtoms(session, socket)
-    })
-    const fmp4Port = await listenServer(fmp4OutputServer, this.log)
-
     if (this.stopped) {
-      fmp4OutputServer.close()
       throw new Error('The prebuffer was stopped while it was starting.')
     }
 
-    const ffmpegOutput = [
-      '-f',
-      'mp4',
-      ...vcodec,
-      '-movflags',
-      'frag_keyframe+empty_moov+default_base_moof',
-      `tcp://127.0.0.1:${fmp4Port}`,
-    ]
-
-    // FFmpeg reports its frame count on stdout. Fragments only arrive at each keyframe, which
-    // some cameras send less than once a minute, so the frame count tells whether video still flows.
-    const args: Array<string> = ['-hide_banner', '-loglevel', 'error', '-progress', 'pipe:1']
+    // FFmpeg sends the video on stdout, straight to this process: nothing else on the machine can
+    // read it or send video in its place. Its progress goes to stderr, between its error messages.
+    const args: Array<string> = ['-hide_banner', '-loglevel', 'error', '-progress', 'pipe:2']
     args.push(...this.ffmpegInput.split(/\s+/).filter(arg => arg.length > 0))
-    args.push(...ffmpegOutput)
+    args.push('-f', 'mp4', '-vcodec', 'copy', '-movflags', 'frag_keyframe+empty_moov+default_base_moof', 'pipe:1')
 
-    // Keep stderr, so the log can say why FFmpeg stopped.
     const run = new FfmpegRun({
       path: this.ffmpegPath,
       args,
       stdin: false,
       onStderrLine: (line: string) => {
+        // Fragments only arrive at each keyframe, which some cameras send less than once a
+        // minute, so the frame count tells whether video still flows.
+        if (PROGRESS_LINE.test(line)) {
+          if (line.startsWith('frame=')) {
+            const frame = Number.parseInt(line.slice(6), 10)
+            if (frame > this.lastFrame) {
+              this.lastFrame = frame
+              this.lastData = Date.now()
+            }
+          }
+          return
+        }
+        // Keep the last message, so the log can say why FFmpeg stopped.
         if (line.trim().length > 0) {
           this.lastFfmpegError = line.trim()
         }
         this.log.debug(line, `${this.cameraName}] [Prebuffer`)
       },
     })
-    const created: Mp4Session = { server: fmp4OutputServer, process: run }
-    session = created
+    const created: Mp4Session = { process: run }
     this.prebufferSession = created
     this.startTime = Date.now()
     this.lastData = this.startTime
     this.lastFrame = 0
     this.lastFfmpegError = undefined
-
-    readline.createInterface({ input: run.process.stdout!, terminal: false }).on('line', (line: string) => {
-      if (line.startsWith('frame=')) {
-        const frame = Number.parseInt(line.slice(6), 10)
-        if (frame > this.lastFrame) {
-          this.lastFrame = frame
-          this.lastData = Date.now()
-        }
-      }
-    })
+    this.readAtoms(created, run.process.stdout!)
     // FFmpeg has exited and stderr is read by then, so the last FFmpeg message is known.
     run.exited.then(({ code, signal, error }) => {
       this.end(created, error ? `FFmpeg could not be started: ${error.message}` : `FFmpeg exited with code ${code} and signal ${signal}`)
@@ -178,11 +152,9 @@ export class PreBuffer {
     return created
   }
 
-  private async readAtoms(session: Mp4Session, socket: Socket): Promise<void> {
-    // The parser below reports socket errors; this listener keeps them from crashing Homebridge.
-    socket.on('error', () => {})
+  private async readAtoms(session: Mp4Session, video: Readable): Promise<void> {
     try {
-      for await (const atom of parseFragmentedMP4(socket)) {
+      for await (const atom of parseFragmentedMP4(video)) {
         if (this.prebufferSession !== session) {
           return
         }
@@ -233,9 +205,6 @@ export class PreBuffer {
       clearInterval(this.watchdog)
       this.watchdog = undefined
     }
-    session.server.close()
-    this.socket?.destroy()
-    this.socket = undefined
     session.process.kill()
 
     // The next FFmpeg run sends a new stream header.
@@ -269,78 +238,66 @@ export class PreBuffer {
     this.restartTimer.unref()
   }
 
-  async getVideo(requestedPrebuffer: number): Promise<Array<string>> {
-    const server = createServer((socket) => {
-      server.close()
+  /**
+   * Sends the buffered video to a recording's FFmpeg, which reads it with "-f mp4 -i pipe:0":
+   * the stream header, the buffered fragments from the first keyframe within `requestedPrebuffer`
+   * milliseconds, then the live video until the recording or the prebuffer ends.
+   */
+  feed(recording: Writable, requestedPrebuffer: number): void {
+    if (!this.ftyp || !this.moov) {
+      // Ends the recording at once, instead of leaving FFmpeg waiting for video.
+      recording.destroy()
+      return
+    }
 
-      const writeAtom = (atom: MP4Atom): void => {
-        socket.write(Buffer.concat([atom.header, atom.data]))
-        // A recording that encodes slower than the camera sends would buffer here without limit.
-        if (socket.writableLength > MAX_PENDING_RECORDING_BYTES) {
-          this.log.warn('The recording cannot keep up with the camera. Ending this recording.', this.cameraName)
-          // eslint-disable-next-line ts/no-use-before-define
-          cleanup()
-        }
+    let cleaned = false
+    const cleanup = (): void => {
+      if (cleaned) {
+        return
       }
+      cleaned = true
+      this.log.debug('prebuffer request ended', this.cameraName)
+      // eslint-disable-next-line ts/no-use-before-define
+      this.events.removeListener('atom', writeAtom)
+      this.events.removeListener('killed', cleanup)
+      recording.removeListener('close', cleanup)
+      recording.removeListener('error', cleanup)
+      recording.destroy()
+    }
 
-      let cleaned = false
-      const cleanup = (): void => {
-        if (cleaned) {
-          return
-        }
-        cleaned = true
-        this.log.info('prebuffer request ended', this.cameraName)
-        this.events.removeListener('atom', writeAtom)
-        this.events.removeListener('killed', cleanup)
-        socket.removeAllListeners()
-        // Errors after this point have nowhere to go.
-        socket.on('error', () => {})
-        socket.destroy()
+    const writeAtom = (atom: MP4Atom): void => {
+      recording.write(Buffer.concat([atom.header, atom.data]))
+      // A recording that encodes slower than the camera sends would buffer here without limit.
+      if (recording.writableLength > MAX_PENDING_RECORDING_BYTES) {
+        this.log.warn('The recording cannot keep up with the camera. Ending this recording.', this.cameraName)
+        cleanup()
       }
+    }
 
-      this.events.once('killed', cleanup)
-      socket.once('end', cleanup)
-      socket.once('close', cleanup)
-      socket.once('error', cleanup)
+    this.events.once('killed', cleanup)
+    recording.once('close', cleanup)
+    recording.once('error', cleanup)
 
-      if (this.ftyp) {
-        writeAtom(this.ftyp)
+    writeAtom(this.ftyp)
+    writeAtom(this.moov)
+    const now = Date.now()
+    let needMoof = true
+    for (const prebuffer of this.prebufferFmp4) {
+      if (cleaned) {
+        return
       }
-      if (this.moov) {
-        writeAtom(this.moov)
+      if (prebuffer.time < now - requestedPrebuffer) {
+        continue
       }
-      const now = Date.now()
-      let needMoof = true
-      for (const prebuffer of this.prebufferFmp4) {
-        if (cleaned) {
-          return
-        }
-        if (prebuffer.time < now - requestedPrebuffer) {
-          continue
-        }
-        if (needMoof && prebuffer.atom.type !== 'moof') {
-          continue
-        }
-        needMoof = false
-        writeAtom(prebuffer.atom)
+      if (needMoof && prebuffer.atom.type !== 'moof') {
+        continue
       }
+      needMoof = false
+      writeAtom(prebuffer.atom)
+    }
 
-      if (!cleaned) {
-        this.events.on('atom', writeAtom)
-      }
-    })
-
-    setTimeout(() => server.close(), 30000).unref()
-
-    const port = await listenServer(server, this.log)
-
-    const ffmpegInput: Array<string> = [
-      '-f',
-      'mp4',
-      '-i',
-      `tcp://127.0.0.1:${port}`,
-    ]
-
-    return ffmpegInput
+    if (!cleaned) {
+      this.events.on('atom', writeAtom)
+    }
   }
 }
