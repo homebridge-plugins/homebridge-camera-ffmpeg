@@ -5,9 +5,9 @@ import type { API, CharacteristicSetCallback, CharacteristicValue, DynamicPlatfo
 
 import type { AutomationReturn, CameraConfig, FfmpegPlatformConfig, MqttAction } from './settings.js'
 
+import { spawn } from 'node:child_process'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import http from 'node:http'
-import { spawn } from 'node:child_process'
 import { env } from 'node:process'
 import readline from 'node:readline'
 
@@ -15,7 +15,7 @@ import { APIEvent, CharacteristicEventTypes, PlatformAccessoryEvent } from 'home
 import mqtt from 'mqtt'
 
 import { Logger } from './logger.js'
-import { getVersion, PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
+import { ffmpegPathString, getVersion, PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
 import { StreamingDelegate } from './streamingDelegate.js'
 
 const version = getVersion()
@@ -74,10 +74,20 @@ export function isLoopbackHost(host: string | undefined): boolean {
   return name === 'localhost' || name === '::1' || /^127(?:\.\d{1,3}){3}$/.test(name)
 }
 
+// FFmpeg motion detection: the sensitivity range offered in the settings, and how a failing
+// FFmpeg is restarted: after 10 seconds, doubling up to 5 minutes while it keeps failing.
+const MOTION_SENSITIVITY_MIN = 0.01
+const MOTION_SENSITIVITY_MAX = 0.1
+const MOTION_SENSITIVITY_DEFAULT = 0.03
+const MOTION_RESTART_DELAY = 10 * 1000
+const MOTION_MAX_RESTART_DELAY = 5 * 60 * 1000
+const MOTION_HEALTHY_RUN = 60 * 1000
+
 interface MotionDetectionInfo {
-  process: ChildProcessWithoutNullStreams
+  process?: ChildProcessWithoutNullStreams
   restartTimeout?: NodeJS.Timeout
   lastMotionTime?: number
+  restartDelay: number
 }
 
 export class FfmpegPlatform implements DynamicPlatformPlugin {
@@ -91,6 +101,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
   private readonly doorbellTimers: Map<string, NodeJS.Timeout> = new Map()
   private readonly mqttActions: Map<string, Map<string, Array<MqttAction>>> = new Map()
   private readonly motionDetectionProcesses: Map<string, MotionDetectionInfo> = new Map()
+  private shuttingDown = false
 
   constructor(log: Logging, config: PlatformConfig, api: API) {
     this.log = new Logger(log)
@@ -148,6 +159,12 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     })
 
     api.on(APIEvent.DID_FINISH_LAUNCHING, this.didFinishLaunching.bind(this))
+    api.on(APIEvent.SHUTDOWN, () => {
+      this.shuttingDown = true
+      for (const uuid of this.motionDetectionProcesses.keys()) {
+        this.stopMotionDetection(uuid)
+      }
+    })
   }
 
   addMqttAction(topic: string, message: string, details: MqttAction): void {
@@ -226,9 +243,15 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       }
 
       // Setup FFmpeg-based motion detection if enabled
-      if (cameraConfig.ffmpegMotionDetection && cameraConfig.videoConfig?.subSource) {
-        this.startMotionDetection(accessory, cameraConfig)
+      if (cameraConfig.ffmpegMotionDetection) {
+        if (cameraConfig.videoConfig?.subSource) {
+          this.startMotionDetection(accessory, cameraConfig)
+        } else {
+          this.log.warn('FFmpeg motion detection needs subSource, the camera\'s low-resolution stream. It is not started.', cameraConfig.name)
+        }
       }
+    } else if (cameraConfig.ffmpegMotionDetection) {
+      this.log.warn('FFmpeg motion detection needs the motion sensor; turn on "motion" for this camera. It is not started.', cameraConfig.name)
     }
 
     // add doorbell  after accessory.configureController. Secure Video creates it own linked doorbell service
@@ -415,35 +438,61 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
   }
 
   private startMotionDetection(accessory: PlatformAccessory, cameraConfig: CameraConfig): void {
-    if (!cameraConfig.videoConfig?.subSource) {
-      this.log.error('FFmpeg motion detection requires subSource to be configured', cameraConfig.name)
+    if (!cameraConfig.videoConfig?.subSource || this.shuttingDown) {
       return
     }
+    // setupAccessory() can run more than once; keep a single FFmpeg per camera.
+    const existing = this.motionDetectionProcesses.get(accessory.UUID)
+    if (existing?.process) {
+      return
+    }
+    const info: MotionDetectionInfo = existing ?? { restartDelay: MOTION_RESTART_DELAY }
+    info.restartTimeout = undefined
 
-    const subSourceArgs = cameraConfig.videoConfig.subSource.split(/\s+/)
+    const subSourceArgs = cameraConfig.videoConfig.subSource.split(/\s+/).filter(arg => arg.length > 0)
     const cooldownSeconds = cameraConfig.motionTimeout ?? 15
-    const sensitivityThreshold = cameraConfig.ffmpegMotionSensitivity ?? 0.03
-    const videoProcessor = this.config.videoProcessor || 'ffmpeg'
+    let sensitivityThreshold = Number(cameraConfig.ffmpegMotionSensitivity ?? MOTION_SENSITIVITY_DEFAULT)
+    if (!Number.isFinite(sensitivityThreshold)) {
+      sensitivityThreshold = MOTION_SENSITIVITY_DEFAULT
+    }
+    const clamped = Math.min(Math.max(sensitivityThreshold, MOTION_SENSITIVITY_MIN), MOTION_SENSITIVITY_MAX)
+    if (clamped !== sensitivityThreshold) {
+      this.log.warn(`ffmpegMotionSensitivity must be between ${MOTION_SENSITIVITY_MIN} and ${MOTION_SENSITIVITY_MAX}. Using ${clamped}.`, cameraConfig.name)
+      sensitivityThreshold = clamped
+    }
+    const videoProcessor = this.config.videoProcessor || ffmpegPathString || 'ffmpeg'
 
     this.log.info(
-      `Starting FFmpeg motion detection (sensitivity: ${sensitivityThreshold}, cooldown: ${cooldownSeconds}s)`,
-      cameraConfig.name
+      `Starting FFmpeg motion detection (sensitivity: ${sensitivityThreshold}, cooldown: ${cooldownSeconds}s). `
+      + 'It decodes the camera stream all the time; the camera\'s own motion events cost far less.',
+      cameraConfig.name,
     )
 
     const motionArgs = [
       '-hide_banner',
+      '-nostats',
+      // The scene scores are printed at the info level; the level tag tells them from errors.
       '-loglevel',
-      'info',
+      'level+info',
+      // Decode only the keyframes: most of the CPU saved, for a delay of up to one keyframe interval.
+      '-skip_frame',
+      'nokey',
       ...subSourceArgs,
+      '-an',
+      '-sn',
+      '-dn',
       '-vf',
       `select='gt(scene,${sensitivityThreshold})',metadata=print`,
-      '-an',
       '-f',
       'null',
       '-',
     ]
 
     const motionProcess = spawn(videoProcessor, motionArgs, { env })
+    const startTime = Date.now()
+    let lastMessage: string | undefined
+    info.process = motionProcess
+    this.motionDetectionProcesses.set(accessory.UUID, info)
 
     const stderr = readline.createInterface({
       input: motionProcess.stderr,
@@ -456,49 +505,56 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
         const score = Number.parseFloat(match[1])
         if (score > sensitivityThreshold) {
           const now = Date.now()
-          const info = this.motionDetectionProcesses.get(accessory.UUID)
-          if (info && (!info.lastMotionTime || now - info.lastMotionTime > cooldownSeconds * 1000)) {
+          if (!info.lastMotionTime || now - info.lastMotionTime > cooldownSeconds * 1000) {
             info.lastMotionTime = now
             this.log.info(`Motion detected (score: ${score.toFixed(4)})`, cameraConfig.name)
-            this.motionHandler(accessory, true)
+            // FFmpeg never reports the end of motion, so the sensor must reset itself even when motionTimeout is 0.
+            this.motionHandler(accessory, true, 1)
           }
+        }
+      } else {
+        // Keep the last warning or error, to explain why FFmpeg stopped.
+        const problem = /\[(?:warning|error|fatal|panic)\]\s*(\S.*)$/.exec(line)
+        if (problem) {
+          lastMessage = problem[1].trim()
         }
       }
     })
 
+    // Without this listener, a missing FFmpeg would crash Homebridge.
     motionProcess.on('error', (error: Error) => {
       this.log.error(`FFmpeg motion detection process error: ${error.message}`, cameraConfig.name)
     })
 
-    motionProcess.on('close', (code: number) => {
-      this.log.warn(`FFmpeg motion detection exited with code ${code}, restarting in 10 seconds...`, cameraConfig.name)
-
-      const info = this.motionDetectionProcesses.get(accessory.UUID)
-      if (info) {
-        if (info.restartTimeout) {
-          clearTimeout(info.restartTimeout)
-        }
-
-        info.restartTimeout = setTimeout(() => {
-          this.motionDetectionProcesses.delete(accessory.UUID)
-          this.startMotionDetection(accessory, cameraConfig)
-        }, 10000)
+    motionProcess.on('close', (code: number | null) => {
+      if (info.process !== motionProcess) {
+        return
       }
-    })
-
-    this.motionDetectionProcesses.set(accessory.UUID, {
-      process: motionProcess,
+      info.process = undefined
+      if (this.shuttingDown) {
+        this.motionDetectionProcesses.delete(accessory.UUID)
+        return
+      }
+      if (Date.now() - startTime > MOTION_HEALTHY_RUN) {
+        info.restartDelay = MOTION_RESTART_DELAY
+      }
+      const delay = info.restartDelay
+      info.restartDelay = Math.min(info.restartDelay * 2, MOTION_MAX_RESTART_DELAY)
+      this.log.warn(`FFmpeg motion detection exited with code ${code}${lastMessage ? ` (${lastMessage})` : ''}, restarting in ${delay / 1000} seconds...`, cameraConfig.name)
+      info.restartTimeout = setTimeout(() => {
+        this.startMotionDetection(accessory, cameraConfig)
+      }, delay)
     })
   }
 
-  private stopMotionDetection(accessory: PlatformAccessory): void {
-    const info = this.motionDetectionProcesses.get(accessory.UUID)
+  private stopMotionDetection(uuid: string): void {
+    const info = this.motionDetectionProcesses.get(uuid)
     if (info) {
       if (info.restartTimeout) {
         clearTimeout(info.restartTimeout)
       }
-      info.process.kill('SIGTERM')
-      this.motionDetectionProcesses.delete(accessory.UUID)
+      info.process?.kill('SIGTERM')
+      this.motionDetectionProcesses.delete(uuid)
     }
   }
 

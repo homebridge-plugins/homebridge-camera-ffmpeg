@@ -127,7 +127,7 @@
           "ffmpegMotionDetection": {
             "title": "FFmpeg Motion Detection",
             "type": "boolean",
-            "description": "Enables automatic motion detection by analyzing the video stream using FFmpeg scene change detection. Requires subSource to be configured in Video Configuration."
+            "description": "Detects motion by decoding the camera's video inside Homebridge, all the time. This uses CPU and network continuously and is far less efficient than the camera's own motion events sent through MQTT or HTTP; use it only for a camera that has none. Needs the motion sensor and a Sub Stream Source."
           },
           "ffmpegMotionSensitivity": {
             "title": "FFmpeg Motion Sensitivity",
@@ -152,7 +152,7 @@
                 "title": "Sub Stream Source (for Motion Detection)",
                 "type": "string",
                 "placeholder": "-rtsp_transport tcp -i rtsp://username:password@example.com:554/sub",
-                "description": "FFmpeg options for a lower resolution stream used for motion detection. Same syntax as 'source'. Using a sub stream reduces CPU usage. Required if FFmpeg Motion Detection is enabled."
+                "description": "FFmpeg options for the camera's lower resolution stream, used only by FFmpeg Motion Detection. Same syntax as 'source'."
               },
               "stillImageSource": {
                 "title": "Still Image Source",
