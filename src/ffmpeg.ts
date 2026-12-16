@@ -8,7 +8,7 @@ import type { StreamingDelegate } from './streamingDelegate.js'
 
 import { FfmpegRun } from './ffmpegRunner.js'
 
-// Error lines from one live view FFmpeg that are logged without debug.
+// Error lines from one live view FFmpeg that are logged without debug, when it fails.
 export const MAX_ERROR_LINES = 5
 
 export class FfmpegProcess {
@@ -20,8 +20,14 @@ export class FfmpegProcess {
 
     let started = false
     const startTime = Date.now()
-    let errorLines = 0
+    // FFmpeg's error messages say what went wrong, but a working stream has some too, for example
+    // while the decoder waits for the camera's first keyframe. Without debug, they are held and
+    // shown only when FFmpeg stops on its own. A bad connection can cause one per frame, so the
+    // first few are kept, and the exit message quotes the last one.
+    const heldErrors: Array<string> = []
+    let errorCount = 0
     let lastError: string | undefined
+    let spawnFailed = false
     this.run = new FfmpegRun({
       path: videoProcessor,
       args: ffmpegArgs,
@@ -30,15 +36,15 @@ export class FfmpegProcess {
           callback()
           callback = undefined
         }
-        // FFmpeg's own error messages say what went wrong, so show them without debug. A camera
-        // with a bad connection can cause one per frame, so only the first few.
         if (/\[(?:panic|fatal|error)\]/.test(line)) {
           lastError = line.replace(/^.*\[(?:panic|fatal|error)\]\s*/, '')
-          errorLines++
-          if (debug || errorLines <= MAX_ERROR_LINES) {
+          if (debug) {
             log.error(line, cameraName)
-          } else if (errorLines === MAX_ERROR_LINES + 1) {
-            log.error('FFmpeg reports more errors. Turn on debug for this camera to see them all.', cameraName)
+          } else {
+            errorCount++
+            if (heldErrors.length < MAX_ERROR_LINES) {
+              heldErrors.push(line)
+            }
           }
         } else if (debug) {
           log.debug(line, cameraName, true)
@@ -66,6 +72,7 @@ export class FfmpegProcess {
       }
     })
     process.on('error', (error: Error) => {
+      spawnFailed = true
       log.error(`FFmpeg process creation failed: ${error.message}`, cameraName)
       if (callback) {
         callback(new Error('FFmpeg process creation failed'))
@@ -73,15 +80,25 @@ export class FfmpegProcess {
       }
       delegate.stopStream(sessionId)
     })
-    process.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
+    // After stderr is closed, so that its last lines have been read.
+    process.on('close', (code: number | null, signal: NodeJS.Signals | null) => {
       const message = `FFmpeg exited with code: ${code} and signal: ${signal}`
 
+      if (spawnFailed) {
+        return
+      }
       if (this.run.stopping) {
         log.debug(`${message} (${signal === 'SIGKILL' ? 'Forced' : 'Expected'})`, cameraName, debug)
         return
       }
 
       // FFmpeg stopped on its own, so the stream is over. Tell HomeKit instead of leaving a blank stream open.
+      for (const line of heldErrors) {
+        log.error(line, cameraName)
+      }
+      if (errorCount > heldErrors.length) {
+        log.error(`FFmpeg reported ${errorCount - heldErrors.length} more errors. Turn on debug for this camera to see them all.`, cameraName)
+      }
       log.error(`${message} (${code == null || code === 255 ? 'Unexpected' : 'Error'})${lastError ? `. FFmpeg said: ${lastError}` : ''}`, cameraName)
       delegate.stopStream(sessionId)
       if (!started && callback) {

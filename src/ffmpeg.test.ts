@@ -53,6 +53,7 @@ describe('ffmpegProcess', () => {
     fake.exitCode = code
     fake.signalCode = signal
     fake.emit('exit', code, signal)
+    fake.emit('close', code, signal)
   }
 
   it('ends the HomeKit stream when FFmpeg is killed by someone else', () => {
@@ -87,7 +88,7 @@ describe('ffmpegProcess', () => {
     expect(log.error).not.toHaveBeenCalled()
   })
 
-  it('logs the first FFmpeg errors without debug, and says why FFmpeg stopped', async () => {
+  it('shows the first FFmpeg errors without debug when FFmpeg stops on its own, and says why', async () => {
     new FfmpegProcess('Camera', 'session-1', 'ffmpeg', ['-i', 'rtsp://camera'], log, false, delegate, vi.fn())
     fake.stderr.write('[info] Input #0, rtsp\n')
     for (let i = 1; i <= MAX_ERROR_LINES + 3; i++) {
@@ -95,14 +96,26 @@ describe('ffmpegProcess', () => {
     }
     fake.stderr.write('[in#0 @ 0x2] [error] Error opening input: Server returned 401 Unauthorized\n')
     await new Promise(resolve => setImmediate(resolve))
+    // Held while the stream runs.
+    expect(log.error).not.toHaveBeenCalled()
     exit(8, null)
 
     const errors = vi.mocked(log.error).mock.calls.map(([message]) => message)
     expect(errors.slice(0, MAX_ERROR_LINES)).toEqual(Array.from({ length: MAX_ERROR_LINES }, (_, i) => `[h264 @ 0x1] [error] error while decoding MB ${i + 1}`))
-    expect(errors[MAX_ERROR_LINES]).toContain('Turn on debug')
+    expect(errors[MAX_ERROR_LINES]).toBe('FFmpeg reported 4 more errors. Turn on debug for this camera to see them all.')
     expect(errors.at(-1)).toBe('FFmpeg exited with code: 8 and signal: null (Error). FFmpeg said: Error opening input: Server returned 401 Unauthorized')
     expect(errors).toHaveLength(MAX_ERROR_LINES + 2)
     expect(log.debug).not.toHaveBeenCalledWith('[info] Input #0, rtsp', 'Camera', true)
+  })
+
+  it('keeps the errors of a stream that works, such as before the first keyframe, out of the log', async () => {
+    const process = new FfmpegProcess('Camera', 'session-1', 'ffmpeg', ['-i', 'rtsp://camera'], log, false, delegate, vi.fn())
+    fake.stderr.write('[h264 @ 0x1] [error] non-existing PPS 0 referenced\n')
+    await new Promise(resolve => setImmediate(resolve))
+    process.stop()
+    exit(255, null)
+
+    expect(log.error).not.toHaveBeenCalled()
   })
 
   it('survives writing to an FFmpeg that is already gone', () => {

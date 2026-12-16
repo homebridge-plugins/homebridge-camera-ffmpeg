@@ -14,7 +14,7 @@ Each camera is its own accessory, with its own network port, and the Home app fi
 
 ### Live view does not start, or stops at once
 
-Since 4.3.0, the log shows FFmpeg's first error messages for each stream; turn on `debug` for the camera to see everything FFmpeg says. Common messages:
+Since 4.3.0, when a live view fails, the log shows FFmpeg's first error messages and quotes the last one; turn on `debug` for the camera to see everything FFmpeg says. Common messages:
 
 - `401 Unauthorized`: the user name or password in `source` is wrong. Characters such as `@`, `:` or `#` in the password must be URL-encoded, for example `%40` for `@`.
 - `Connection refused` or `Connection timed out`: wrong address or port, or the camera does not allow that many connections at once.
