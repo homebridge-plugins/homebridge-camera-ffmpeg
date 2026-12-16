@@ -15,6 +15,7 @@ import readline from 'node:readline'
 export class FfmpegProcess {
   private readonly process: ChildProcessWithoutNullStreams
   private killTimeout?: NodeJS.Timeout
+  private stopping = false
   readonly stdin: Writable
 
   constructor(cameraName: string, sessionId: string, videoProcessor: string, ffmpegArgs: string, log: Logger, debug = false, delegate: StreamingDelegate, callback?: StreamRequestCallback) {
@@ -24,6 +25,10 @@ export class FfmpegProcess {
     const startTime = Date.now()
     this.process = spawn(videoProcessor, ffmpegArgs.split(/\s+/), { env })
     this.stdin = this.process.stdin
+    // Writing to FFmpeg after it exits fails with EPIPE. Without this listener, that would crash Homebridge.
+    this.stdin.on('error', (error: Error) => {
+      log.debug(`FFmpeg input error: ${error.message}`, cameraName, debug)
+    })
 
     this.process.stdout.on('data', (data) => {
       const progress = this.parseProgress(data)
@@ -61,32 +66,30 @@ export class FfmpegProcess {
       log.error(`FFmpeg process creation failed: ${error.message}`, cameraName)
       if (callback) {
         callback(new Error('FFmpeg process creation failed'))
+        callback = undefined
       }
       delegate.stopStream(sessionId)
     })
-    this.process.on('exit', (code: number, signal: NodeJS.Signals) => {
+    this.process.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
       if (this.killTimeout) {
         clearTimeout(this.killTimeout)
       }
 
       const message = `FFmpeg exited with code: ${code} and signal: ${signal}`
 
-      if (this.killTimeout && code === 0) {
-        log.debug(`${message} (Expected)`, cameraName, debug)
-      } else if (code == null || code === 255) {
-        if (this.process.killed) {
-          log.debug(`${message} (Forced)`, cameraName, debug)
-        } else {
-          log.error(`${message} (Unexpected)`, cameraName)
-        }
+      if (this.stopping) {
+        log.debug(`${message} (${this.process.killed ? 'Forced' : 'Expected'})`, cameraName, debug)
+        return
+      }
+
+      // FFmpeg stopped on its own, so the stream is over. Tell HomeKit instead of leaving a blank stream open.
+      log.error(`${message} (${code == null || code === 255 ? 'Unexpected' : 'Error'})`, cameraName)
+      delegate.stopStream(sessionId)
+      if (!started && callback) {
+        callback(new Error(message))
+        callback = undefined
       } else {
-        log.error(`${message} (Error)`, cameraName)
-        delegate.stopStream(sessionId)
-        if (!started && callback) {
-          callback(new Error(message))
-        } else {
-          delegate.controller.forceStopStreamingSession(sessionId)
-        }
+        delegate.controller.forceStopStreamingSession(sessionId)
       }
     })
   }
@@ -124,7 +127,16 @@ export class FfmpegProcess {
   }
 
   public stop(): void {
-    this.process.stdin.write(`q${os.EOL}`)
+    if (this.stopping) {
+      return
+    }
+    this.stopping = true
+    if (this.process.exitCode !== null || this.process.signalCode !== null) {
+      return
+    }
+    if (this.stdin.writable) {
+      this.stdin.write(`q${os.EOL}`)
+    }
     this.killTimeout = setTimeout(() => {
       this.process.kill('SIGKILL')
     }, 2 * 1000)

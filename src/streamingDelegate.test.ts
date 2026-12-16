@@ -3,9 +3,43 @@ import type { API, HAP, PlatformAccessory } from 'homebridge'
 import type { Logger } from './logger.js'
 import type { CameraConfig } from './settings.js'
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { Buffer } from 'node:buffer'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 
-import { StreamingDelegate } from './streamingDelegate.js'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { isControllerAddress, SNAPSHOT_TIMEOUT, StreamingDelegate } from './streamingDelegate.js'
+
+// Stands in for FFmpeg. Each test says what the next spawned process does.
+interface FakeProcess extends EventEmitter {
+  stdin: PassThrough
+  stdout: PassThrough
+  stderr: PassThrough
+  kill: ReturnType<typeof vi.fn>
+  args: Array<string>
+}
+const spawned: Array<FakeProcess> = []
+let onSpawn: (process: FakeProcess) => void = () => {}
+
+vi.mock('node:child_process', () => ({
+  spawn: vi.fn((_command: string, args: Array<string>) => {
+    const process = new EventEmitter() as FakeProcess
+    process.stdin = new PassThrough()
+    process.stdout = new PassThrough()
+    process.stderr = new PassThrough()
+    process.args = args
+    process.kill = vi.fn(() => {
+      setImmediate(() => process.emit('close', null, 'SIGKILL'))
+      return true
+    })
+    spawned.push(process)
+    onSpawn(process)
+    return process
+  }),
+}))
+
+vi.mock('pick-port', () => ({ pickPort: vi.fn(async () => 50000) }))
 
 // Mock the dependencies
 vi.mock('@homebridge/camera-utils', () => ({
@@ -143,5 +177,119 @@ describe('streamingDelegate Timeout Logic', () => {
     expect(stops[0]).toHaveBeenCalledOnce()
     expect(stops[1]).toHaveBeenCalledOnce()
     expect(delegate.ongoingSessions.size).toBe(0)
+  })
+})
+
+describe('controller address', () => {
+  it('accepts the IP addresses HomeKit uses', () => {
+    for (const address of ['192.168.1.20', '10.0.0.5', '2001:db8::1', 'fe80::1c2b:3cff:fe4d:5e6f', 'fe80::1%en0', '::ffff:192.168.1.20']) {
+      expect(isControllerAddress(address), address).toBe(true)
+    }
+  })
+
+  it('rejects anything that is not a plain IP address', () => {
+    for (const address of ['', 'camera.local', 'rtsp://cam.local/stream', '192.168.1.20 -i x', '192.168.1.20\r\na=x', 'fe80::1%en0 -f x', 'fe80::1%a/b', undefined, 42]) {
+      expect(isControllerAddress(address), String(address)).toBe(false)
+    }
+  })
+})
+
+describe('streamingDelegate requests', () => {
+  let log: Logger
+  let api: API
+  let hap: HAP
+  let cameraConfig: CameraConfig
+
+  beforeEach(() => {
+    spawned.splice(0)
+    onSpawn = () => {}
+    log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as any
+    api = { on: vi.fn() } as any
+    hap = {
+      // A function, not an arrow: the code calls it with `new`.
+      // eslint-disable-next-line prefer-arrow-callback
+      CameraController: Object.assign(vi.fn().mockImplementation(function () {
+        return { forceStopStreamingSession: vi.fn() }
+      }), { generateSynchronisationSource: () => 12345 }),
+      SRTPCryptoSuites: { AES_CM_128_HMAC_SHA1_80: 0 },
+      H264Profile: { BASELINE: 0, MAIN: 1, HIGH: 2 },
+      H264Level: { LEVEL3_1: 0, LEVEL3_2: 1, LEVEL4_0: 2 },
+    } as any
+    cameraConfig = { name: 'Test Camera', videoConfig: { source: '-i rtsp://camera/stream' } }
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function prepareRequest(targetAddress: string): any {
+    return {
+      sessionID: 'session-1',
+      targetAddress,
+      addressVersion: 'ipv4',
+      video: { port: 50000, srtpCryptoSuite: 0, srtp_key: Buffer.alloc(16, 1), srtp_salt: Buffer.alloc(14, 2) },
+      audio: { port: 50002, srtpCryptoSuite: 0, srtp_key: Buffer.alloc(16, 3), srtp_salt: Buffer.alloc(14, 4) },
+    }
+  }
+
+  it('refuses to stream to an address that is not an IP address', async () => {
+    const delegate = new StreamingDelegate(log, cameraConfig, api, hap, {} as any)
+    const callback = vi.fn()
+
+    await delegate.prepareStream(prepareRequest('192.168.1.20 -f mp4 /tmp/x'), callback)
+
+    expect(callback).toHaveBeenCalledWith(expect.any(Error))
+    expect(delegate.pendingSessions.size).toBe(0)
+  })
+
+  it('prepares a stream to a valid address', async () => {
+    const delegate = new StreamingDelegate(log, cameraConfig, api, hap, {} as any)
+    const callback = vi.fn()
+
+    await delegate.prepareStream(prepareRequest('192.168.1.20'), callback)
+
+    expect(callback).toHaveBeenCalledWith(undefined, expect.any(Object))
+    expect(delegate.pendingSessions.get('session-1')?.address).toBe('192.168.1.20')
+  })
+
+  it('gives up on a snapshot from a camera that stops answering, and tries again next time', async () => {
+    // Fake only the timers the deadline uses; the fake FFmpeg still exits through setImmediate.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const delegate = new StreamingDelegate(log, cameraConfig, api, hap, {} as any)
+
+    const snapshot = delegate.fetchSnapshot()
+    const failed = expect(snapshot).rejects.toThrow(`within ${SNAPSHOT_TIMEOUT / 1000} seconds`)
+    await vi.advanceTimersByTimeAsync(SNAPSHOT_TIMEOUT)
+    expect(spawned[0].kill).toHaveBeenCalledWith('SIGKILL')
+    vi.useRealTimers()
+    await failed
+
+    // The failure is not cached: the next request starts a new FFmpeg.
+    onSpawn = (process) => {
+      setImmediate(() => {
+        process.stdout.end(Buffer.from('jpeg'))
+        process.emit('close', 0, null)
+      })
+    }
+    const callback = vi.fn()
+    await delegate.handleSnapshotRequest({ width: 640, height: 360 } as any, callback)
+    expect(spawned.length).toBeGreaterThan(1)
+    expect(callback).toHaveBeenCalledWith(undefined, expect.any(Buffer))
+  })
+
+  it('sends the full-size snapshot when resizing fails, without crashing', async () => {
+    const delegate = new StreamingDelegate(log, cameraConfig, api, hap, {} as any)
+    onSpawn = (process) => {
+      // FFmpeg exits before it reads its input, so writing to it fails with EPIPE.
+      process.stdin.destroy()
+      setImmediate(() => {
+        process.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }))
+        process.emit('close', 1, null)
+      })
+    }
+
+    const resized = await delegate.resizeSnapshot(Buffer.from('original'), 'scale=640:360')
+
+    expect(resized.toString()).toBe('original')
   })
 })

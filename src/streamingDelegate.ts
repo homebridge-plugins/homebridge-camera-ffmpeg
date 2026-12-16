@@ -8,7 +8,9 @@ import type { CameraConfig, PickPortOptions, ResolutionInfo, SessionInfo, VideoC
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import { createSocket } from 'node:dgram'
+import { isIP } from 'node:net'
 import { env } from 'node:process'
+import readline from 'node:readline'
 
 import { defaultFfmpegPath } from '@homebridge/camera-utils'
 import { APIEvent, AudioRecordingCodecType, AudioRecordingSamplerate, AudioStreamingCodecType, AudioStreamingSamplerate, StreamRequestTypes } from 'homebridge'
@@ -17,6 +19,23 @@ import { pickPort } from 'pick-port'
 import { FfmpegProcess } from './ffmpeg.js'
 import { RecordingDelegate } from './recordingDelegate.js'
 import { FRAGMENTS_LENGTH, PREBUFFER_LENGTH } from './settings.js'
+
+// Give up on a snapshot after this long. HomeKit stops waiting at about the same time.
+export const SNAPSHOT_TIMEOUT = 20 * 1000
+const RESIZE_TIMEOUT = 10 * 1000
+// No camera snapshot comes close to this. More means the source is a video stream, not an image.
+export const MAX_SNAPSHOT_BYTES = 20 * 1024 * 1024
+
+/**
+ * Checks the address HomeKit asks us to stream to. It goes into the FFmpeg command line and into
+ * an SDP file, so only a plain IP address is accepted.
+ */
+export function isControllerAddress(address: unknown): address is string {
+  return typeof address === 'string'
+    // eslint-disable-next-line no-control-regex
+    && !/[\s\x00-\x1F\x7F]/.test(address)
+    && isIP(address) !== 0
+}
 
 export interface ActiveSession {
   mainProcess?: FfmpegProcess
@@ -157,7 +176,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
           },
     }
     this.controller = new hap.CameraController(options)
-    // if(this.prebuffer) this.recordingDelegate.startPreBuffer();
+    this.recordingDelegate?.setController(this.controller)
   }
 
   private determineResolution(request: SnapshotRequest | VideoInfo, isSnapshot: boolean): ResolutionInfo {
@@ -197,7 +216,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
   }
 
   fetchSnapshot(snapFilter?: string): Promise<Buffer> {
-    this.snapshotPromise = new Promise((resolve, reject) => {
+    const snapshotPromise: Promise<Buffer> = new Promise((resolve, reject) => {
       const startTime = Date.now()
       const ffmpegArgs = `${this.videoConfig.stillImageSource || this.videoConfig.source! // Still
       } -frames:v 1${snapFilter ? ` -filter:v ${snapFilter}` : ''
@@ -208,30 +227,54 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       this.log.debug(`Snapshot command: ${this.videoProcessor} ${ffmpegArgs}`, this.cameraName, this.videoConfig.debug)
       const ffmpeg = spawn(this.videoProcessor, ffmpegArgs.split(/\s+/), { env })
 
-      let snapshotBuffer = Buffer.alloc(0)
-      ffmpeg.stdout.on('data', (data) => {
-        snapshotBuffer = Buffer.concat([snapshotBuffer, data])
+      let settled = false
+      let failure: string | undefined
+      const fail = (message: string): void => {
+        failure ??= message
+        ffmpeg.kill('SIGKILL')
+      }
+      // A camera that stops answering would otherwise hold every later snapshot.
+      const deadline = setTimeout(fail, SNAPSHOT_TIMEOUT, `Fetching the snapshot did not finish within ${SNAPSHOT_TIMEOUT / 1000} seconds.`)
+
+      const snapshotChunks: Array<Buffer> = []
+      let snapshotLength = 0
+      ffmpeg.stdout.on('data', (data: Buffer) => {
+        snapshotChunks.push(data)
+        snapshotLength += data.length
+        if (snapshotLength > MAX_SNAPSHOT_BYTES) {
+          fail(`The snapshot is larger than ${MAX_SNAPSHOT_BYTES / 1024 / 1024} MB. Check stillImageSource.`)
+        }
       })
+      ffmpeg.stdin.on('error', () => {})
       ffmpeg.on('error', (error: Error) => {
-        reject(new Error(`FFmpeg process creation failed: ${error.message}`))
+        clearTimeout(deadline)
+        if (!settled) {
+          settled = true
+          reject(new Error(`FFmpeg process creation failed: ${error.message}`))
+        }
       })
-      ffmpeg.stderr.on('data', (data) => {
-        data.toString().split('\n').forEach((line: string) => {
-          if (this.videoConfig.debug && line.length > 0) { // For now only write anything out when debug is set
-            this.log.error(line, `${this.cameraName}] [Snapshot`)
-          }
-        })
+      // Line by line, so that credentials in a URL are never split across two log lines.
+      readline.createInterface({ input: ffmpeg.stderr, terminal: false }).on('line', (line: string) => {
+        if (this.videoConfig.debug && line.length > 0) { // For now only write anything out when debug is set
+          this.log.error(line, `${this.cameraName}] [Snapshot`)
+        }
       })
       ffmpeg.on('close', () => {
-        if (snapshotBuffer.length > 0) {
-          resolve(snapshotBuffer)
-        } else {
-          reject(new Error('Failed to fetch snapshot.'))
+        clearTimeout(deadline)
+        if (settled) {
+          return
         }
-
-        setTimeout(() => {
-          this.snapshotPromise = undefined
-        }, 3 * 1000) // Expire cached snapshot after 3 seconds
+        settled = true
+        if (!failure && snapshotLength > 0) {
+          resolve(Buffer.concat(snapshotChunks))
+          setTimeout(() => {
+            if (this.snapshotPromise === snapshotPromise) {
+              this.snapshotPromise = undefined
+            }
+          }, 3 * 1000) // Expire cached snapshot after 3 seconds
+        } else {
+          reject(new Error(failure ?? 'Failed to fetch snapshot.'))
+        }
 
         const runtime = (Date.now() - startTime) / 1000
         let message = `Fetching snapshot took ${runtime} seconds.`
@@ -247,11 +290,19 @@ export class StreamingDelegate implements CameraStreamingDelegate {
         }
       })
     })
-    return this.snapshotPromise
+    // Keep a successful snapshot for a few seconds, but never keep a failure:
+    // the next request should try the camera again.
+    this.snapshotPromise = snapshotPromise
+    snapshotPromise.catch(() => {
+      if (this.snapshotPromise === snapshotPromise) {
+        this.snapshotPromise = undefined
+      }
+    })
+    return snapshotPromise
   }
 
   resizeSnapshot(snapshot: Buffer, resizeFilter?: string): Promise<Buffer> {
-    return new Promise<Buffer>((resolve, reject) => {
+    return new Promise<Buffer>((resolve) => {
       const ffmpegArgs = `-i pipe:` // Resize
         + ` -frames:v 1${resizeFilter ? ` -filter:v ${resizeFilter}` : ''
         } -f image2 -`
@@ -259,15 +310,38 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       this.log.debug(`Resize command: ${this.videoProcessor} ${ffmpegArgs}`, this.cameraName, this.videoConfig.debug)
       const ffmpeg = spawn(this.videoProcessor, ffmpegArgs.split(/\s+/), { env })
 
-      let resizeBuffer = Buffer.alloc(0)
-      ffmpeg.stdout.on('data', (data) => {
-        resizeBuffer = Buffer.concat([resizeBuffer, data])
+      let done = false
+      let deadline: NodeJS.Timeout | undefined
+      // If resizing fails, HomeKit still gets the full-size snapshot.
+      const finish = (resized?: Buffer, problem?: string): void => {
+        if (done) {
+          return
+        }
+        done = true
+        clearTimeout(deadline)
+        if (resized && resized.length > 0) {
+          resolve(resized)
+        } else {
+          this.log.debug(`Could not resize the snapshot (${problem ?? 'no output'}). Sending it at full size.`, this.cameraName, this.videoConfig.debug)
+          resolve(snapshot)
+        }
+      }
+      deadline = setTimeout(() => {
+        ffmpeg.kill('SIGKILL')
+        finish(undefined, 'timed out')
+      }, RESIZE_TIMEOUT)
+
+      const resizeChunks: Array<Buffer> = []
+      ffmpeg.stdout.on('data', (data: Buffer) => {
+        resizeChunks.push(data)
       })
       ffmpeg.on('error', (error: Error) => {
-        reject(new Error(`FFmpeg process creation failed: ${error.message}`))
+        finish(undefined, `FFmpeg process creation failed: ${error.message}`)
       })
+      // FFmpeg can exit before it reads all of stdin. Without this listener, the EPIPE would crash Homebridge.
+      ffmpeg.stdin.on('error', () => {})
       ffmpeg.on('close', () => {
-        resolve(resizeBuffer)
+        finish(Buffer.concat(resizeChunks))
       })
       ffmpeg.stdin.end(snapshot)
     })
@@ -295,6 +369,11 @@ export class StreamingDelegate implements CameraStreamingDelegate {
   }
 
   async prepareStream(request: PrepareStreamRequest, callback: PrepareStreamCallback): Promise<void> {
+    if (!isControllerAddress(request.targetAddress)) {
+      this.log.error('HomeKit asked for a stream to an invalid address. The stream was not started.', this.cameraName)
+      callback(new Error('Invalid stream address'))
+      return
+    }
     const ipv6 = request.addressVersion === 'ipv6'
 
     const options: PickPortOptions = {
