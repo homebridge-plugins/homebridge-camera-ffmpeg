@@ -118,6 +118,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
   private readonly motionDetectionProcesses: Map<string, MotionDetectionInfo> = new Map()
   private shuttingDown = false
   private mqttClient?: MqttClient
+  // The state last published to each streaming topic, ON or OFF.
+  private readonly streamingStates: Map<string, string> = new Map()
   private httpServer?: http.Server
 
   constructor(log: Logging, config: PlatformConfig, api: API) {
@@ -287,6 +289,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     const delegate = new StreamingDelegate(this.log, cameraConfig, this.api, this.api.hap, accessory, this.config.videoProcessor)
 
     accessory.configureController(delegate.controller)
+
+    this.publishStreaming(delegate, cameraConfig)
 
     // The prebuffer runs while recording is on in the Home app.
     delegate.recordingDelegate?.startPreBufferIfRecording()
@@ -612,6 +616,23 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
   }
 
   /**
+   * Publishes ON to the camera's streaming topic while it sends video to HomeKit, and OFF after.
+   */
+  publishStreaming(delegate: Pick<StreamingDelegate, 'onStreamingChange'>, cameraConfig: CameraConfig): void {
+    const streamTopic = this.config.mqtt ? cameraConfig.mqtt?.streamTopic : undefined
+    if (!streamTopic) {
+      return
+    }
+    this.streamingStates.set(streamTopic, 'OFF')
+    delegate.onStreamingChange = (streaming: boolean) => {
+      const state = streaming ? 'ON' : 'OFF'
+      this.streamingStates.set(streamTopic, state)
+      this.log.debug(`Publishing ${state} to MQTT topic ${streamTopic}`, cameraConfig.name)
+      this.mqttClient?.publish(streamTopic, state, { retain: true })
+    }
+  }
+
+  /**
    * Connects to the MQTT broker. The MQTT library is loaded only here, so setups without MQTT
    * never load it.
    */
@@ -638,6 +659,10 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     client.on('connect', () => {
       lastMqttError = undefined
       this.log.info('MQTT connected.')
+      // Retained, so that a subscriber learns the current state, also after a restart.
+      for (const [topic, state] of this.streamingStates) {
+        client.publish(topic, state, { retain: true })
+      }
       for (const [topic] of this.mqttActions) {
         this.log.debug(`Subscribing to MQTT topic: ${topic}`)
         client.subscribe(topic)

@@ -304,6 +304,29 @@ describe('streamingDelegate requests', () => {
     return index >= 0 ? args[index + 1] : undefined
   }
 
+  it('reports when it starts and stops sending video to HomeKit', async () => {
+    const delegate = new StreamingDelegate(log, cameraConfig, api, hap, {} as any)
+    const changes: Array<boolean> = []
+    delegate.onStreamingChange = streaming => changes.push(streaming)
+    const start = async (sessionID: string): Promise<void> => {
+      await delegate.prepareStream({ ...prepareRequest('192.168.1.20'), sessionID }, vi.fn())
+      delegate.handleStreamRequest({
+        type: 0,
+        sessionID,
+        video: { codec: 0, profile: 2, level: 2, packetizationMode: 0, width: 1280, height: 720, fps: 30, pt: 99, ssrc: 1, max_bit_rate: 299, rtcp_interval: 0.5, mtu: 1378 },
+        audio: { codec: 2, channel: 1, bit_rate: 0, sample_rate: 16, packet_time: 30, pt: 110, ssrc: 2, max_bit_rate: 24, rtcp_interval: 5, comfort_pt: 13, comfortNoiseEnabled: false },
+      } as any, vi.fn())
+    }
+
+    // Two viewers: one change when the first starts, one when the last stops.
+    await start('session-1')
+    await start('session-2')
+    delegate.stopStream('session-1')
+    delegate.stopStream('session-2')
+
+    expect(changes).toEqual([true, false])
+  })
+
   it('passes a filter with spaces to FFmpeg as one argument', async () => {
     const args = await streamArgs({ videoFilter: 'drawtext=text=\'Front door\':x=10:y=10' })
     expect(option(args, '-filter:v')).toMatch(/^drawtext=text='Front door':x=10:y=10,scale=/)

@@ -16,6 +16,16 @@ Doorbell activation is also available by publishing to topic in `doorbellTopic` 
 
 In all cases, if you have no message configured, the name of your camera will be expected as the message instead.
 
+### Knowing when the camera is in use
+
+Set `streamTopic` in the camera's `mqtt` section, and the plugin publishes `ON` to that topic while the camera sends video to HomeKit, for live view or a HomeKit Secure Video recording, and `OFF` when it stops. Use it, for example, to turn on infrared lights only while they are needed. The message is retained, so a device that connects later learns the current state, and the plugin publishes the state again each time it connects to the broker.
+
+```json
+"mqtt": {
+  "streamTopic": "nursery/camera/streaming"
+}
+```
+
 ### Matching parts of a message
 
 Many devices publish JSON or text that changes with every event, such as a time stamp, so no fixed message can match it. For these, set `motionMessageRegExp`, `motionResetMessageRegExp` or `doorbellMessageRegExp` to a regular expression. The event fires when the expression is found anywhere in the message; use `^` and `$` to match the whole message. When both are set, the regular expression is used instead of the fixed message.

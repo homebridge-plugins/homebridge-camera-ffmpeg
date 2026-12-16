@@ -213,6 +213,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       this.log.debug(`Terminating FFmpeg process for stream ${streamId}`, this.cameraName)
       run.stop()
       this.activeFFmpegProcesses.delete(streamId)
+      this.onRecordingChange?.()
     }
   }
 
@@ -230,6 +231,14 @@ export class RecordingDelegate implements CameraRecordingDelegate {
   // Add fields for recording configuration and process management
   private currentRecordingConfiguration?: CameraRecordingConfiguration
   private activeFFmpegProcesses = new Map<number, FfmpegRun>()
+  /** Called when a recording starts or ends. */
+  onRecordingChange?: () => void
+
+  /** Whether a recording is running. */
+  get recording(): boolean {
+    return this.activeFFmpegProcesses.size > 0
+  }
+
   private streamAbortControllers = new Map<number, AbortController>()
 
   constructor(log: Logger, cameraName: string, videoConfig: VideoConfig, api: API, hap: HAP, videoProcessor?: string) {
@@ -417,6 +426,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
 
       // Track process for cleanup
       this.activeFFmpegProcesses.set(streamId, run)
+      this.onRecordingChange?.()
       this.log.debug(`HKSV: FFmpeg process started for stream ${streamId}, PID: ${run.process.pid}`, this.cameraName)
       if (usePrebuffer) {
         this.preBuffer!.feed(run.process.stdin!, configuration.mediaContainerConfiguration.fragmentLength ?? PREBUFFER_LENGTH)
@@ -468,7 +478,11 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       pending = []
       moofBuffer = null
 
-      this.activeFFmpegProcesses.delete(streamId)
+      // The generator's own process only: a newer recording with the same stream ID keeps its entry.
+      if (this.activeFFmpegProcesses.get(streamId) === run) {
+        this.activeFFmpegProcesses.delete(streamId)
+        this.onRecordingChange?.()
+      }
     }
   }
 

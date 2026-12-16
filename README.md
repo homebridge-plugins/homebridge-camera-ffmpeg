@@ -194,6 +194,7 @@ HomeKit Secure Video recordings are still encoded with libx264.
 - `doorbellTopic`: The MQTT topic to watch for doorbell alerts.
 - `doorbellMessage`: The message to watch for to trigger doorbell alerts. Will use the name of the camera if blank.
 - `doorbellMessageRegExp`: A regular expression to look for instead of `doorbellMessage`.
+- `streamTopic`: The MQTT topic the plugin publishes `ON` to while the camera sends video to HomeKit, for live view or a recording, and `OFF` when it stops. The message is retained.
 
 #### Camera MQTT Example
 

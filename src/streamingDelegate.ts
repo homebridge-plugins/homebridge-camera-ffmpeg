@@ -94,6 +94,9 @@ export class StreamingDelegate implements CameraStreamingDelegate {
   // keep track of sessions
   pendingSessions: Map<string, SessionInfo> = new Map()
   ongoingSessions: Map<string, ActiveSession> = new Map()
+  /** Called when the camera starts or stops sending video to HomeKit, for live view or a recording. */
+  onStreamingChange?: (streaming: boolean) => void
+  private streaming = false
 
   constructor(log: Logger, cameraConfig: CameraConfig, api: API, hap: HAP, accessory: PlatformAccessory, videoProcessor?: string) {
     this.log = log
@@ -133,6 +136,9 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       recordingCodecs.push(entry)
     }
     this.recordingDelegate = this.recording ? new RecordingDelegate(this.log, this.cameraName, this.videoConfig, this.api, this.hap, this.videoProcessor) : null
+    if (this.recordingDelegate) {
+      this.recordingDelegate.onRecordingChange = () => this.updateStreaming()
+    }
 
     const options: CameraControllerOptions = {
       cameraStreamCount: this.videoConfig.maxStreams ?? 2, // HomeKit requires at least 2 streams, but 1 is also just fine
@@ -763,6 +769,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
 
       this.ongoingSessions.set(request.sessionID, activeSession)
       this.pendingSessions.delete(request.sessionID)
+      this.updateStreaming()
     } else {
       this.log.error('Error finding session information.', this.cameraName)
       callback(new Error('Error finding session information'))
@@ -810,5 +817,17 @@ export class StreamingDelegate implements CameraStreamingDelegate {
     this.ongoingSessions.delete(sessionId)
     this.pendingSessions.delete(sessionId)
     this.log.info('Stopped video stream.', this.cameraName)
+    this.updateStreaming()
+  }
+
+  /**
+   * Reports a change between sending video to HomeKit and not, for live view or a recording.
+   */
+  updateStreaming(): void {
+    const streaming = this.ongoingSessions.size > 0 || !!this.recordingDelegate?.recording
+    if (streaming !== this.streaming) {
+      this.streaming = streaming
+      this.onStreamingChange?.(streaming)
+    }
   }
 }

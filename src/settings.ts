@@ -107,6 +107,7 @@ export interface MqttCameraConfig {
   doorbellTopic?: string
   doorbellMessage?: string
   doorbellMessageRegExp?: string
+  streamTopic?: string
 }
 export interface FfmpegProgress {
   frame: number
