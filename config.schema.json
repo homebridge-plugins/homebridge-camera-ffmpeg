@@ -220,10 +220,12 @@
                     "libx264",
                     "h264_omx",
                     "h264_videotoolbox",
+                    "h264_vaapi",
+                    "h264_qsv",
                     "copy"
                   ]
                 },
-                "description": "Set the codec used for encoding video sent to HomeKit, must be H.264-based. You can change to a hardware accelerated video codec with this option, if one is available."
+                "description": "Set the codec used for encoding video sent to HomeKit, must be H.264-based. You can change to a hardware accelerated video codec with this option, if one is available. For h264_vaapi and h264_qsv, also name the GPU in the video source; see the README."
               },
               "packetSize": {
                 "title": "Packet Size",

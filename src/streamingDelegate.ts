@@ -28,6 +28,35 @@ const RESIZE_TIMEOUT = 10 * 1000
 // No camera snapshot comes close to this. More means the source is a video stream, not an image.
 export const MAX_SNAPSHOT_BYTES = 20 * 1024 * 1024
 
+export type HardwareFrames = 'vaapi' | 'qsv'
+
+/**
+ * The kind of GPU frames a hardware encoder takes, such as vaapi for h264_vaapi, or undefined for an
+ * encoder that takes frames in system memory.
+ */
+export function hardwareFrames(vcodec: string): HardwareFrames | undefined {
+  const match = /_(vaapi|qsv)$/.exec(vcodec)
+  return match ? match[1] as HardwareFrames : undefined
+}
+
+// Filters that need frames in GPU memory, which the software snapshot pipeline cannot give them.
+const HARDWARE_FILTER = /hwupload|hwmap|hwdownload|_vaapi|_qsv|vpp_|_cuda|_npp|_opencl|_vulkan/
+
+/**
+ * FFmpeg expressions for a size within width x height (0 for no limit) that keeps the aspect ratio,
+ * never enlarges, and is even, as H.264 needs.
+ */
+export function boundedSizeExpressions(width: number, height: number): { width: string, height: string } {
+  let factor = '1'
+  if (width > 0) {
+    factor = `min(${factor},${width}/iw)`
+  }
+  if (height > 0) {
+    factor = `min(${factor},${height}/ih)`
+  }
+  return { width: `trunc(iw*${factor}/2)*2`, height: `trunc(ih*${factor}/2)*2` }
+}
+
 /**
  * Checks the address HomeKit asks us to stream to. It goes into the FFmpeg command line and into
  * an SDP file, so only a plain IP address is accepted.
@@ -181,7 +210,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
     this.recordingDelegate?.setController(this.controller)
   }
 
-  private determineResolution(request: SnapshotRequest | VideoInfo, isSnapshot: boolean): ResolutionInfo {
+  private determineResolution(request: SnapshotRequest | VideoInfo, isSnapshot: boolean, hardware?: HardwareFrames): ResolutionInfo {
     const resInfo: ResolutionInfo = {
       width: request.width,
       height: request.height,
@@ -203,7 +232,20 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       filters.splice(noneFilter, 1)
     }
     resInfo.snapFilter = filters.join(',')
-    if ((noneFilter < 0) && (resInfo.width > 0 || resInfo.height > 0)) {
+    if (HARDWARE_FILTER.test(resInfo.snapFilter)) {
+      // Snapshots are decoded and encoded in software, where these filters fail.
+      resInfo.snapFilter = ''
+    }
+    if (noneFilter < 0 && hardware) {
+      // Hardware encoders take frames in GPU memory: upload them, which passes through frames that a
+      // hardware decoder left there, then scale on the GPU. The aspect ratio is kept in the size
+      // expressions, since not every FFmpeg version has force_original_aspect_ratio for these filters.
+      filters.push(`format=nv12|${hardware}`, hardware === 'qsv' ? 'hwupload=extra_hw_frames=64' : 'hwupload')
+      if (resInfo.width > 0 || resInfo.height > 0) {
+        const size = boundedSizeExpressions(resInfo.width, resInfo.height)
+        filters.push(`scale_${hardware}=w='${size.width}':h='${size.height}'`)
+      }
+    } else if ((noneFilter < 0) && (resInfo.width > 0 || resInfo.height > 0)) {
       resInfo.resizeFilter = `scale=${resInfo.width > 0 ? `'min(${resInfo.width},iw)'` : 'iw'}:${resInfo.height > 0 ? `'min(${resInfo.height},ih)'` : 'ih'
       }:force_original_aspect_ratio=decrease`
       filters.push(resInfo.resizeFilter)
@@ -525,13 +567,17 @@ export class StreamingDelegate implements CameraStreamingDelegate {
     const sessionInfo = this.pendingSessions.get(request.sessionID)
     if (sessionInfo) {
       const vcodec = this.videoConfig.vcodec || 'libx264'
+      const hardware = hardwareFrames(vcodec)
       const mtu = this.videoConfig.packetSize || 1316 // request.video.mtu is not used
       let encoderOptions = this.videoConfig.encoderOptions
       if (!encoderOptions && vcodec === 'libx264') {
         encoderOptions = '-preset ultrafast -tune zerolatency'
+      } else if (!encoderOptions && hardware) {
+        // No B-frames, like libx264 with the options above: they only add delay to a live view.
+        encoderOptions = '-bf 0'
       }
 
-      const resolution = this.determineResolution(request.video, false)
+      const resolution = this.determineResolution(request.video, false, hardware)
 
       let fps = (this.videoConfig.maxFPS !== undefined
         && (this.videoConfig.forceMax || request.video.fps > this.videoConfig.maxFPS))
@@ -559,9 +605,11 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       ffmpegArgs // Video
         += `${this.videoConfig.mapvideo ? ` -map ${this.videoConfig.mapvideo}` : ' -an -sn -dn'
         } -codec:v ${vcodec
-        } -pix_fmt yuv420p`
-        + ` -color_range mpeg${fps > 0 ? ` -r ${fps}` : ''
-        } -f rawvideo${encoderOptions ? ` ${encoderOptions}` : ''
+        }${hardware
+          // The filters hand the encoder frames in GPU memory; a software pixel format would undo that.
+          ? `${fps > 0 ? ` -r ${fps}` : ''}`
+          : ` -pix_fmt yuv420p -color_range mpeg${fps > 0 ? ` -r ${fps}` : ''} -f rawvideo`
+        }${encoderOptions ? ` ${encoderOptions}` : ''
         }${resolution.videoFilter ? ` -filter:v ${resolution.videoFilter}` : ''
         }${videoBitrate > 0 ? ` -b:v ${videoBitrate}k` : ''
         } -payload_type ${request.video.pt}`

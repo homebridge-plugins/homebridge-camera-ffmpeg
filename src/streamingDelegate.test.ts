@@ -12,7 +12,7 @@ import { PassThrough } from 'node:stream'
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { isControllerAddress, SNAPSHOT_TIMEOUT, StreamingDelegate } from './streamingDelegate.js'
+import { boundedSizeExpressions, hardwareFrames, isControllerAddress, SNAPSHOT_TIMEOUT, StreamingDelegate } from './streamingDelegate.js'
 
 // Stands in for FFmpeg. Each test says what the next spawned process does.
 interface FakeProcess extends EventEmitter {
@@ -183,6 +183,21 @@ describe('streamingDelegate Timeout Logic', () => {
   })
 })
 
+describe('hardware encoders', () => {
+  it('knows which encoders take GPU frames', () => {
+    expect(hardwareFrames('h264_vaapi')).toBe('vaapi')
+    expect(hardwareFrames('h264_qsv')).toBe('qsv')
+    for (const vcodec of ['libx264', 'copy', 'h264_videotoolbox', 'h264_v4l2m2m', 'h264_omx', 'h264_nvenc']) {
+      expect(hardwareFrames(vcodec), vcodec).toBeUndefined()
+    }
+  })
+
+  it('writes size limits as FFmpeg expressions', () => {
+    expect(boundedSizeExpressions(1280, 720)).toEqual({ width: 'trunc(iw*min(min(1,1280/iw),720/ih)/2)*2', height: 'trunc(ih*min(min(1,1280/iw),720/ih)/2)*2' })
+    expect(boundedSizeExpressions(0, 480)).toEqual({ width: 'trunc(iw*min(1,480/ih)/2)*2', height: 'trunc(ih*min(1,480/ih)/2)*2' })
+  })
+})
+
 describe('controller address', () => {
   it('accepts the IP addresses HomeKit uses', () => {
     for (const address of ['192.168.1.20', '10.0.0.5', '2001:db8::1', 'fe80::1c2b:3cff:fe4d:5e6f', 'fe80::1%en0', '::ffff:192.168.1.20']) {
@@ -253,6 +268,60 @@ describe('streamingDelegate requests', () => {
 
     expect(callback).toHaveBeenCalledWith(undefined, expect.any(Object))
     expect(delegate.pendingSessions.get('session-1')?.address).toBe('192.168.1.20')
+  })
+
+  async function streamArgs(videoConfig: Record<string, unknown>): Promise<Array<string>> {
+    const delegate = new StreamingDelegate(log, { name: 'Test Camera', videoConfig: { source: '-i rtsp://camera/stream', ...videoConfig } }, api, hap, {} as any)
+    await delegate.prepareStream(prepareRequest('192.168.1.20'), vi.fn())
+    delegate.handleStreamRequest({
+      type: 0,
+      sessionID: 'session-1',
+      video: { codec: 0, profile: 2, level: 2, packetizationMode: 0, width: 1280, height: 720, fps: 30, pt: 99, ssrc: 1, max_bit_rate: 299, rtcp_interval: 0.5, mtu: 1378 },
+      audio: { codec: 2, channel: 1, bit_rate: 0, sample_rate: 16, packet_time: 30, pt: 110, ssrc: 2, max_bit_rate: 24, rtcp_interval: 5, comfort_pt: 13, comfortNoiseEnabled: false },
+    } as any, vi.fn())
+    return spawned.at(-1)!.args
+  }
+
+  function option(args: Array<string>, name: string): string | undefined {
+    const index = args.indexOf(name)
+    return index >= 0 ? args[index + 1] : undefined
+  }
+
+  it('streams with libx264 in system memory, as before', async () => {
+    const args = await streamArgs({})
+
+    expect(option(args, '-codec:v')).toBe('libx264')
+    expect(option(args, '-pix_fmt')).toBe('yuv420p')
+    expect(option(args, '-filter:v')).toBe(`scale='min(1280,iw)':'min(720,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2`)
+  })
+
+  it('hands VAAPI and QSV encoders frames in GPU memory', async () => {
+    const vaapi = await streamArgs({ vcodec: 'h264_vaapi', source: '-vaapi_device /dev/dri/renderD128 -i rtsp://camera/stream' })
+
+    expect(vaapi).not.toContain('-pix_fmt')
+    expect(vaapi).not.toContain('-color_range')
+    expect(option(vaapi, '-bf')).toBe('0')
+    expect(option(vaapi, '-filter:v')).toBe(`format=nv12|vaapi,hwupload,scale_vaapi=w='trunc(iw*min(min(1,1280/iw),720/ih)/2)*2':h='trunc(ih*min(min(1,1280/iw),720/ih)/2)*2'`)
+
+    const qsv = await streamArgs({ vcodec: 'h264_qsv', videoFilter: 'transpose=1', encoderOptions: '-preset veryfast' })
+    expect(qsv).not.toContain('-pix_fmt')
+    expect(option(qsv, '-preset')).toBe('veryfast')
+    expect(qsv).not.toContain('-bf')
+    expect(option(qsv, '-filter:v')).toBe(`transpose=1,format=nv12|qsv,hwupload=extra_hw_frames=64,scale_qsv=w='trunc(iw*min(min(1,1280/iw),720/ih)/2)*2':h='trunc(ih*min(min(1,1280/iw),720/ih)/2)*2'`)
+  })
+
+  it('leaves the whole filter chain to videoFilter with none', async () => {
+    const args = await streamArgs({ vcodec: 'h264_vaapi', videoFilter: 'none,format=nv12|vaapi,hwupload,scale_vaapi=w=1280:h=720' })
+
+    expect(option(args, '-filter:v')).toBe('format=nv12|vaapi,hwupload,scale_vaapi=w=1280:h=720')
+  })
+
+  it('takes snapshots without GPU filters', () => {
+    const delegate = new StreamingDelegate(log, { name: 'Test Camera', videoConfig: { source: '-i rtsp://camera/stream', vcodec: 'h264_vaapi', videoFilter: 'none,format=nv12|vaapi,hwupload' } }, api, hap, {} as any)
+    const rotated = new StreamingDelegate(log, { name: 'Test Camera', videoConfig: { source: '-i rtsp://camera/stream', vcodec: 'h264_vaapi', videoFilter: 'transpose=1' } }, api, hap, {} as any)
+
+    expect((delegate as any).determineResolution({ width: 640, height: 360 }, true).snapFilter).toBe('')
+    expect((rotated as any).determineResolution({ width: 640, height: 360 }, true).snapFilter).toBe('transpose=1')
   })
 
   it('gives up on a snapshot from a camera that stops answering, and tries again next time', async () => {

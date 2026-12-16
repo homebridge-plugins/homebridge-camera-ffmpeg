@@ -102,13 +102,13 @@ Each camera is published as its own accessory instead of through the Homebridge 
 - `maxFPS`: The maximum frame rate used for video streamed to HomeKit. If set to 0, the framerate of the source is used. If not set, will use any frame rate HomeKit requests.
 - `maxBitrate`: The maximum bitrate used for video streamed to HomeKit, in kbit/s. If not set, will use any bitrate HomeKit requests.
 - `forceMax`: If set, the settings requested by HomeKit will be overridden with any 'maximum' values defined in this config. (Default: `false`)
-- `vcodec`: Set the codec used for encoding video sent to HomeKit, must be H.264-based. You can change to a hardware accelerated video codec with this option, if one is available. (Default: `libx264`)
+- `vcodec`: Set the codec used for encoding video sent to HomeKit, must be H.264-based. You can change to a hardware accelerated video codec with this option, if one is available. For Intel GPUs, see [hardware encoding with VAAPI or QSV](#hardware-encoding-with-vaapi-or-qsv). (Default: `libx264`)
 - `audio`: Enables audio streaming from camera. (Default: `false`)
 - `packetSize`: If audio or video is choppy try a smaller value, should be set to a multiple of 188. (Default: `1316`)
 - `mapvideo`: Selects the stream used for video. (Default: FFmpeg [automatically selects](https://ffmpeg.org/ffmpeg.html#Automatic-stream-selection) a video stream)
 - `mapaudio`: Selects the stream used for audio. (Default: FFmpeg [automatically selects](https://ffmpeg.org/ffmpeg.html#Automatic-stream-selection) an audio stream)
 - `videoFilter`: Comma-delimited list of additional video filters for FFmpeg to run on the video. If 'none' is included, the default video filters are disabled.
-- `encoderOptions`: Options to be passed to the video encoder. (Default: `-preset ultrafast -tune zerolatency` if using libx264)
+- `encoderOptions`: Options to be passed to the video encoder. (Default: `-preset ultrafast -tune zerolatency` if using libx264, `-bf 0` if using `h264_vaapi` or `h264_qsv`)
 - `debug`: Includes debugging output from the main FFmpeg process in the Homebridge log. (Default: `false`)
 - `recording`: Enables HomeKit Secure Video recording for this camera. HomeKit records when the camera's motion sensor or doorbell is triggered, so also enable `motion` or `doorbell` and a way to trigger it (switches, MQTT or HTTP). Requires a home hub and an iCloud+ plan. (Default: `false`)
 - `prebuffer`: Keeps reading the camera stream in the background, so recordings start a few seconds before the motion or doorbell event. This runs one extra FFmpeg process per camera all the time. Only used with `recording`. (Default: `false`)
@@ -136,6 +136,47 @@ Each camera is published as its own accessory instead of through the Homebridge 
         "hflip": true,
         "additionalCommandline": "-x264-params intra-refresh=1:bframes=0",
         "debug": true
+      }
+    }
+  ]
+}
+```
+
+### Hardware Encoding with VAAPI or QSV
+
+Intel GPUs can encode the live view with `h264_vaapi` (Linux) or `h264_qsv` (Windows, or Linux with an FFmpeg that has QSV). Set `vcodec` to one of them, and the plugin:
+
+- Leaves out the software pixel format (`-pix_fmt yuv420p`), which would move the frames back out of GPU memory.
+- Adds `format=nv12|vaapi,hwupload` (QSV: `format=nv12|qsv,hwupload=extra_hw_frames=64`) after your own `videoFilter`, then scales on the GPU with `scale_vaapi` (QSV: `scale_qsv`), keeping the aspect ratio.
+- Turns off B-frames (`-bf 0`) unless `encoderOptions` is set, as libx264 does with its default options.
+- Takes snapshots without the filters that need the GPU.
+
+FFmpeg also needs to know which GPU to use. Add it to `source`, before `-i`:
+
+- VAAPI: `-vaapi_device /dev/dri/renderD128 -i rtsp://camera.local/stream`
+- QSV: `-init_hw_device qsv=hw -filter_hw_device hw -i rtsp://camera.local/stream`
+
+The included FFmpeg has QSV on Windows only, and no VAAPI. On Linux, set `videoProcessor` to an FFmpeg built with VAAPI or QSV, such as [Jellyfin's](https://repo.jellyfin.org/?path=/ffmpeg). In Docker, pass `/dev/dri` into the container.
+
+To decode on the GPU as well, add `-hwaccel vaapi -hwaccel_output_format vaapi` (QSV: `-hwaccel qsv -hwaccel_output_format qsv`) before `-i`. Snapshots and HomeKit Secure Video recordings cannot use frames left in GPU memory, so then also set `stillImageSource`, to the same stream without these options or to the camera's snapshot URL, and turn on `prebuffer` if the camera records: recordings then read the prebuffer instead of `source`.
+
+For full control, start `videoFilter` with `none`. The plugin then adds no filters, and yours must upload the frames themselves, for example `none,format=nv12|vaapi,hwupload,scale_vaapi=w=1280:h=720`.
+
+HomeKit Secure Video recordings are still encoded with libx264.
+
+```json
+{
+  "platform": "Camera-ffmpeg",
+  "videoProcessor": "/usr/lib/jellyfin-ffmpeg/ffmpeg",
+  "cameras": [
+    {
+      "name": "Camera Name",
+      "videoConfig": {
+        "source": "-vaapi_device /dev/dri/renderD128 -rtsp_transport tcp -i rtsp://username:password@camera.local:554/stream",
+        "stillImageSource": "http://camera.local/snapshot.jpg",
+        "vcodec": "h264_vaapi",
+        "maxWidth": 1280,
+        "maxHeight": 720
       }
     }
   ]
