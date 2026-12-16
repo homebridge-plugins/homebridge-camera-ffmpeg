@@ -9,6 +9,7 @@ import http from 'node:http'
 
 import { APIEvent, CharacteristicEventTypes, PlatformAccessoryEvent } from 'homebridge'
 import mqtt from 'mqtt'
+import { RE2JS } from 're2js'
 
 import { Logger } from './logger.js'
 import { getVersion, PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
@@ -48,6 +49,19 @@ export function parseAutomationUrl(url: string): { path: string, name: string, t
 }
 
 /**
+ * Compiles a regular expression for MQTT messages. RE2 syntax runs in time linear in the message,
+ * so no message, whoever publishes it, can make a pattern take long. Returns the parse error for
+ * an invalid pattern.
+ */
+export function compileMessagePattern(pattern: string): RE2JS | Error {
+  try {
+    return RE2JS.compile(pattern)
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error))
+  }
+}
+
+/**
  * Compares tokens in constant time, so the time an answer takes says nothing about the token.
  */
 export function tokenMatches(expected: string, given: string | undefined): boolean {
@@ -81,7 +95,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
   private readonly doorbellTimers: Map<string, NodeJS.Timeout> = new Map()
   private readonly mqttActions: Map<string, {
     messageMap: Map<string, Array<MqttAction>> | undefined
-    reMap: Map<RegExp, Array<MqttAction>> | undefined
+    reMap: Map<RE2JS, Array<MqttAction>> | undefined
   }> = new Map()
 
   constructor(log: Logging, config: PlatformConfig, api: API) {
@@ -135,7 +149,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     api.on(APIEvent.DID_FINISH_LAUNCHING, this.didFinishLaunching.bind(this))
   }
 
-  addMqttAction(topic: string, message: string | RegExp, details: MqttAction): void {
+  addMqttAction(topic: string, message: string | RE2JS, details: MqttAction): void {
     let { messageMap, reMap } = this.mqttActions.get(topic) || { messageMap: undefined, reMap: undefined }
     let actionArray
 
@@ -144,13 +158,51 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       messageMap = messageMap || new Map()
       actionArray.push(details)
       messageMap.set(message, actionArray)
-    } else { // RegExp
+    } else { // Regular expression
       actionArray = reMap?.get(message) || []
       reMap = reMap || new Map()
       actionArray.push(details)
       reMap.set(message, actionArray)
     }
     this.mqttActions.set(topic, { messageMap, reMap })
+  }
+
+  handleMqttMessage(topic: string, message: string): void {
+    const { messageMap, reMap } = this.mqttActions.get(topic) || { messageMap: undefined, reMap: undefined }
+    const actions = [...(messageMap?.get(message) ?? [])]
+    for (const [pattern, actionArray] of reMap ?? []) {
+      if (pattern.matcher(message).find()) {
+        actions.push(...actionArray)
+      }
+    }
+    for (const action of actions) {
+      if (action.doorbell) {
+        this.doorbellHandler(action.accessory, action.active)
+      } else {
+        this.motionHandler(action.accessory, action.active)
+      }
+    }
+  }
+
+  addMqttActions(accessory: PlatformAccessory, cameraConfig: CameraConfig): void {
+    const mqttConfig = cameraConfig.mqtt ?? {}
+    const add = (topic: string | undefined, message: string | undefined, pattern: string | undefined, setting: string, details: MqttAction): void => {
+      if (!topic) {
+        return
+      }
+      if (pattern) {
+        const compiled = compileMessagePattern(pattern)
+        if (!(compiled instanceof Error)) {
+          this.addMqttAction(topic, compiled, details)
+          return
+        }
+        this.log.warn(`${setting} is not a valid regular expression (${compiled.message}). Matching the ${message ? 'exact message' : 'camera name'} instead.`, cameraConfig.name)
+      }
+      this.addMqttAction(topic, message || cameraConfig.name!, details)
+    }
+    add(mqttConfig.motionTopic, mqttConfig.motionMessage, mqttConfig.motionMessageRegExp, 'motionMessageRegExp', { accessory, active: true, doorbell: false })
+    add(mqttConfig.motionResetTopic, mqttConfig.motionResetMessage, mqttConfig.motionResetMessageRegExp, 'motionResetMessageRegExp', { accessory, active: false, doorbell: false })
+    add(mqttConfig.doorbellTopic, mqttConfig.doorbellMessage, mqttConfig.doorbellMessageRegExp, 'doorbellMessageRegExp', { accessory, active: true, doorbell: true })
   }
 
   setupAccessory(accessory: PlatformAccessory, cameraConfig: CameraConfig): void {
@@ -246,30 +298,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     }
     this.log.debug("recMngt:"+ accessory.getService(this.api.hap.Service.CameraRecordingManagement).getCharacteristic(this.api.hap.Characteristic.Active).value.toString());
 */
-    if (this.config.mqtt) {
-      if (cameraConfig.mqtt) {
-        if (cameraConfig.mqtt.motionTopic) {
-          if (cameraConfig.mqtt.motionMessageRegExp) {
-            this.addMqttAction(cameraConfig.mqtt.motionTopic, new RegExp(cameraConfig.mqtt.motionMessageRegExp), { accessory, active: true, doorbell: false })
-          } else {
-            this.addMqttAction(cameraConfig.mqtt.motionTopic, cameraConfig.mqtt.motionMessage || cameraConfig.name!, { accessory, active: true, doorbell: false })
-          }
-        }
-        if (cameraConfig.mqtt.motionResetTopic) {
-          if (cameraConfig.mqtt.motionResetMessageRegExp) {
-            this.addMqttAction(cameraConfig.mqtt.motionResetTopic, new RegExp(cameraConfig.mqtt.motionResetMessageRegExp), { accessory, active: false, doorbell: false })
-          } else {
-            this.addMqttAction(cameraConfig.mqtt.motionResetTopic, cameraConfig.mqtt.motionResetMessage || cameraConfig.name!, { accessory, active: false, doorbell: false })
-          }
-        }
-        if (cameraConfig.mqtt.doorbellTopic) {
-          if (cameraConfig.mqtt.doorbellMessageRegExp) {
-            this.addMqttAction(cameraConfig.mqtt.doorbellTopic, new RegExp(cameraConfig.mqtt.doorbellMessageRegExp), { accessory, active: true, doorbell: true })
-          } else {
-            this.addMqttAction(cameraConfig.mqtt.doorbellTopic, cameraConfig.mqtt.doorbellMessage || cameraConfig.name!, { accessory, active: true, doorbell: true })
-          }
-        }
-      }
+    if (this.config.mqtt && cameraConfig.mqtt) {
+      this.addMqttActions(accessory, cameraConfig)
     }
   }
 
@@ -454,33 +484,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
           client.subscribe(topic)
         }
       })
-      client.on('message', (topic: string, message: Buffer) => {
-        const { messageMap, reMap } = this.mqttActions.get(topic) || { messageMap: undefined, reMap: undefined }
-        if (messageMap) {
-          const actionArray = messageMap.get(message.toString())
-          if (actionArray) {
-            for (const action of actionArray) {
-              if (action.doorbell) {
-                this.doorbellHandler(action.accessory, action.active)
-              } else {
-                this.motionHandler(action.accessory, action.active)
-              }
-            }
-          }
-        }
-        if (reMap) {
-          for (const [re, actionArray] of reMap) {
-            if (re.test(message.toString())) {
-              for (const action of actionArray) {
-                if (action.doorbell) {
-                  this.doorbellHandler(action.accessory, action.active)
-                } else {
-                  this.motionHandler(action.accessory, action.active)
-                }
-              }
-            }
-          }
-        }
+      client.on('message', (topic: string, payload: Buffer) => {
+        this.handleMqttMessage(topic, payload.toString())
       })
     }
     if (this.config.porthttp) {

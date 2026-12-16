@@ -141,10 +141,13 @@ Each camera is published as its own accessory instead of through the Homebridge 
 
 - `motionTopic`: The MQTT topic to watch for motion alerts.
 - `motionMessage`: The message to watch for to trigger motion alerts. Will use the name of the camera if blank.
+- `motionMessageRegExp`: A regular expression to look for in the message instead of `motionMessage`, for devices that send JSON or changing text. See [matching parts of a message](https://homebridge-plugins.github.io/homebridge-camera-ffmpeg/automation/mqtt.html#matching-parts-of-a-message).
 - `motionResetTopic`: The MQTT topic to watch for motion resets.
 - `motionResetMessage`: The message to watch for to trigger motion resets. Will use the name of the camera if blank.
+- `motionResetMessageRegExp`: A regular expression to look for instead of `motionResetMessage`.
 - `doorbellTopic`: The MQTT topic to watch for doorbell alerts.
 - `doorbellMessage`: The message to watch for to trigger doorbell alerts. Will use the name of the camera if blank.
+- `doorbellMessageRegExp`: A regular expression to look for instead of `doorbellMessage`.
 
 #### Camera MQTT Example
 

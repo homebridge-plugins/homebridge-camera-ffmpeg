@@ -281,6 +281,11 @@
                 "type": "string",
                 "description": "The message to watch for to trigger motion alerts. Will use the name of the camera if blank."
               },
+              "motionMessageRegExp": {
+                "title": "Motion Message Pattern",
+                "type": "string",
+                "description": "A regular expression (RE2 syntax) to look for in the message instead, such as \"Action\"\\s*:\\s*\"Start\" for JSON events. Used instead of the Motion Message when set."
+              },
               "motionResetTopic": {
                 "title": "Motion Reset Topic",
                 "type": "string",
@@ -292,6 +297,11 @@
                 "type": "string",
                 "description": "The message to watch for to trigger motion resets. Will use the name of the camera if blank."
               },
+              "motionResetMessageRegExp": {
+                "title": "Motion Reset Message Pattern",
+                "type": "string",
+                "description": "A regular expression (RE2 syntax) to look for in the message instead, such as \"Action\"\\s*:\\s*\"Start\" for JSON events. Used instead of the Motion Reset Message when set."
+              },
               "doorbellTopic": {
                 "title": "Doorbell Topic",
                 "type": "string",
@@ -302,6 +312,11 @@
                 "title": "Doorbell Message",
                 "type": "string",
                 "description": "The message to watch for to trigger doorbell alerts. Will use the name of the camera if blank."
+              },
+              "doorbellMessageRegExp": {
+                "title": "Doorbell Message Pattern",
+                "type": "string",
+                "description": "A regular expression (RE2 syntax) to look for in the message instead, such as \"Action\"\\s*:\\s*\"Start\" for JSON events. Used instead of the Doorbell Message when set."
               }
             }
           }
@@ -408,10 +423,13 @@
                   "items": [
                     "cameras[].mqtt.motionTopic",
                     "cameras[].mqtt.motionMessage",
+                    "cameras[].mqtt.motionMessageRegExp",
                     "cameras[].mqtt.motionResetTopic",
                     "cameras[].mqtt.motionResetMessage",
+                    "cameras[].mqtt.motionResetMessageRegExp",
                     "cameras[].mqtt.doorbellTopic",
-                    "cameras[].mqtt.doorbellMessage"
+                    "cameras[].mqtt.doorbellMessage",
+                    "cameras[].mqtt.doorbellMessageRegExp"
                   ]
                 }
               ]
