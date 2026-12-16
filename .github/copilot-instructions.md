@@ -190,10 +190,11 @@ All scripts from package.json with validated timing:
 - **Unbridged by Default**: v4.0+ forces all cameras to be unbridged accessories
 
 ### CI/CD Pipeline
-The workflows call the shared `homebridge/.github` workflows, pinned to a commit:
-- `release.yml` runs on every push to `latest` and publishes to npm. The version bump comes from the merged PR's `major`/`minor`/`patch` label (default patch); do not edit `version` or `CHANGELOG.md` by hand.
-- `beta-release.yml` and `alpha-release.yml` run on `beta-*`/`alpha-*` branches: build and test on Node.js 22, 24 and 26, ESLint, then publish a prerelease.
-- The beta and alpha workflows publish only through npm trusted publishing (OIDC). `release.yml` tries OIDC first and falls back to the `NPM_TOKEN` secret.
+`release.yml` is the only workflow that publishes to npm, so npm's trusted publisher names that one file:
+- A published GitHub release (tag `vX.Y.Z`) publishes the `version` in `package.json` under the `latest` tag. Set `version` before you create the release. A manual run on `latest` does the same.
+- A push to a `beta-X.Y.Z` or `alpha-X.Y.Z` branch publishes a prerelease under the `beta` or `alpha` tag.
+- Every run builds and tests on Node.js 22, 24 and 26 and runs ESLint before it publishes. It publishes only through npm trusted publishing (OIDC); there is no `NPM_TOKEN`.
+- A beta or alpha publish then creates a GitHub pre-release. Every publish posts to Discord.
 
 Ensure all local validation passes before pushing changes.
 
