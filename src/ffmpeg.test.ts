@@ -6,7 +6,7 @@ import { PassThrough } from 'node:stream'
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { FfmpegProcess } from './ffmpeg.js'
+import { FfmpegProcess, MAX_ERROR_LINES } from './ffmpeg.js'
 
 interface FakeProcess extends EventEmitter {
   stdin: PassThrough
@@ -85,6 +85,24 @@ describe('ffmpegProcess', () => {
 
     expect(delegate.stopStream).not.toHaveBeenCalled()
     expect(log.error).not.toHaveBeenCalled()
+  })
+
+  it('logs the first FFmpeg errors without debug, and says why FFmpeg stopped', async () => {
+    new FfmpegProcess('Camera', 'session-1', 'ffmpeg', ['-i', 'rtsp://camera'], log, false, delegate, vi.fn())
+    fake.stderr.write('[info] Input #0, rtsp\n')
+    for (let i = 1; i <= MAX_ERROR_LINES + 3; i++) {
+      fake.stderr.write(`[h264 @ 0x1] [error] error while decoding MB ${i}\n`)
+    }
+    fake.stderr.write('[in#0 @ 0x2] [error] Error opening input: Server returned 401 Unauthorized\n')
+    await new Promise(resolve => setImmediate(resolve))
+    exit(8, null)
+
+    const errors = vi.mocked(log.error).mock.calls.map(([message]) => message)
+    expect(errors.slice(0, MAX_ERROR_LINES)).toEqual(Array.from({ length: MAX_ERROR_LINES }, (_, i) => `[h264 @ 0x1] [error] error while decoding MB ${i + 1}`))
+    expect(errors[MAX_ERROR_LINES]).toContain('Turn on debug')
+    expect(errors.at(-1)).toBe('FFmpeg exited with code: 8 and signal: null (Error). FFmpeg said: Error opening input: Server returned 401 Unauthorized')
+    expect(errors).toHaveLength(MAX_ERROR_LINES + 2)
+    expect(log.debug).not.toHaveBeenCalledWith('[info] Input #0, rtsp', 'Camera', true)
   })
 
   it('survives writing to an FFmpeg that is already gone', () => {

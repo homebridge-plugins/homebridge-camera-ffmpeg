@@ -8,6 +8,9 @@ import type { StreamingDelegate } from './streamingDelegate.js'
 
 import { FfmpegRun } from './ffmpegRunner.js'
 
+// Error lines from one live view FFmpeg that are logged without debug.
+export const MAX_ERROR_LINES = 5
+
 export class FfmpegProcess {
   private readonly run: FfmpegRun
   readonly stdin: Writable
@@ -17,6 +20,8 @@ export class FfmpegProcess {
 
     let started = false
     const startTime = Date.now()
+    let errorLines = 0
+    let lastError: string | undefined
     this.run = new FfmpegRun({
       path: videoProcessor,
       args: ffmpegArgs,
@@ -25,8 +30,16 @@ export class FfmpegProcess {
           callback()
           callback = undefined
         }
-        if (debug && /\[(?:panic|fatal|error)\]/.test(line)) { // For now only write anything out when debug is set
-          log.error(line, cameraName)
+        // FFmpeg's own error messages say what went wrong, so show them without debug. A camera
+        // with a bad connection can cause one per frame, so only the first few.
+        if (/\[(?:panic|fatal|error)\]/.test(line)) {
+          lastError = line.replace(/^.*\[(?:panic|fatal|error)\]\s*/, '')
+          errorLines++
+          if (debug || errorLines <= MAX_ERROR_LINES) {
+            log.error(line, cameraName)
+          } else if (errorLines === MAX_ERROR_LINES + 1) {
+            log.error('FFmpeg reports more errors. Turn on debug for this camera to see them all.', cameraName)
+          }
         } else if (debug) {
           log.debug(line, cameraName, true)
         }
@@ -69,7 +82,7 @@ export class FfmpegProcess {
       }
 
       // FFmpeg stopped on its own, so the stream is over. Tell HomeKit instead of leaving a blank stream open.
-      log.error(`${message} (${code == null || code === 255 ? 'Unexpected' : 'Error'})`, cameraName)
+      log.error(`${message} (${code == null || code === 255 ? 'Unexpected' : 'Error'})${lastError ? `. FFmpeg said: ${lastError}` : ''}`, cameraName)
       delegate.stopStream(sessionId)
       if (!started && callback) {
         callback(new Error(message))
