@@ -307,7 +307,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     this.log.debug(`Starting the prebuffer.`, this.cameraName)
     // setupAccessory() can run more than once during startup, so keep a single prebuffer.
     if (!this.preBuffer) {
-      this.preBuffer = new PreBuffer(this.log, this.videoConfig.source ?? '', this.cameraName, this.videoProcessor)
+      this.preBuffer = new PreBuffer(this.log, this.videoConfig.source ?? '', this.cameraName, this.videoProcessor, !!this.videoConfig.audio)
     }
     try {
       await this.preBuffer.startPreBuffer()

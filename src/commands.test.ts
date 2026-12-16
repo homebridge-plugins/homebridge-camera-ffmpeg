@@ -203,6 +203,13 @@ describe('background processes', () => {
     expect(stable(spawned[0].args)).toMatchSnapshot()
   })
 
+  it('prebuffer without audio', async () => {
+    const preBuffer = new PreBuffer(log, '-rtsp_transport tcp -i rtsp://camera/stream', 'Cam', '/usr/bin/ffmpeg', false)
+    await preBuffer.startPreBuffer()
+    preBuffer.stop()
+    expect(spawned[0].args.join(' ')).toContain('-vcodec copy -an -movflags')
+  })
+
   it('motion detection', () => {
     const platform = new FfmpegPlatform(log, { platform: 'Camera-ffmpeg', videoProcessor: '/usr/bin/ffmpeg', cameras: [] } as any, { on: vi.fn(), hap } as any)
     ;(platform as any).startMotionDetection({ UUID: 'uuid' }, { name: 'Cam', motion: true, ffmpegMotionDetection: true, videoConfig: { source: '-i rtsp://camera/main', subSource: '-rtsp_transport tcp -i rtsp://camera/sub' } })

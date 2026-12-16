@@ -56,12 +56,16 @@ export class PreBuffer {
   private readonly ffmpegInput: string
   private readonly cameraName: string
   private readonly ffmpegPath: string
+  private readonly audio: boolean
 
-  constructor(log: Logger, ffmpegInput: string, cameraName: string, videoProcessor: string) {
+  // `audio` says whether recordings may carry the camera's audio. Without it, the prebuffer leaves
+  // the audio out instead of encoding it all the time for nothing.
+  constructor(log: Logger, ffmpegInput: string, cameraName: string, videoProcessor: string, audio = true) {
     this.log = log
     this.ffmpegInput = ffmpegInput
     this.cameraName = cameraName
     this.ffmpegPath = videoProcessor
+    this.audio = audio
   }
 
   /**
@@ -114,7 +118,7 @@ export class PreBuffer {
     // read it or send video in its place. Its progress goes to stderr, between its error messages.
     const args: Array<string> = ['-hide_banner', '-loglevel', 'error', '-progress', 'pipe:2']
     args.push(...this.ffmpegInput.split(/\s+/).filter(arg => arg.length > 0))
-    args.push('-f', 'mp4', '-vcodec', 'copy', '-movflags', 'frag_keyframe+empty_moov+default_base_moof', 'pipe:1')
+    args.push('-f', 'mp4', '-vcodec', 'copy', ...(this.audio ? [] : ['-an']), '-movflags', 'frag_keyframe+empty_moov+default_base_moof', 'pipe:1')
 
     const run = new FfmpegRun({
       path: this.ffmpegPath,
