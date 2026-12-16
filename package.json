@@ -62,6 +62,7 @@
     "README.md",
     "config.schema.json",
     "dist/**/*",
+    "!dist/**/*.test.*",
     "package.json"
   ],
   "engines": {
