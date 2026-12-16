@@ -5,12 +5,13 @@ import type { Readable } from 'node:stream'
 import type { API, CameraController, CameraRecordingConfiguration, CameraRecordingDelegate, HAP, HDSProtocolSpecificErrorReason, RecordingPacket } from 'homebridge'
 
 import type { Logger } from './logger.js'
-import type { MP4Atom, Mp4Session, VideoConfig } from './settings.js'
+import type { MP4Atom, VideoConfig } from './settings.js'
 
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { env } from 'node:process'
+import readline from 'node:readline'
 
 import { APIEvent, AudioRecordingCodecType, H264Level, H264Profile } from 'homebridge'
 
@@ -40,41 +41,63 @@ export async function listenServer(server: Server, log: Logger): Promise<number>
   return 0
 }
 
+// FFmpeg's fragments are far smaller; a larger size means the stream is corrupt.
+export const MAX_MP4_BOX_SIZE = 50 * 1024 * 1024
+
 export async function readLength(readable: Readable, length: number): Promise<Buffer> {
   if (!length) {
     return Buffer.alloc(0)
   }
 
+  const ended = (): Error => new Error(`stream ended during read for minimum ${length} bytes`)
+
   {
-    const ret = readable.read(length)
+    const ret: Buffer | null = readable.read(length)
     if (ret) {
+      // At the end of a stream, read() returns whatever is left, even if it is short.
+      if (ret.length < length) {
+        throw ended()
+      }
       return ret
     }
   }
 
+  if (readable.readableEnded || readable.destroyed) {
+    throw ended()
+  }
+
   return new Promise((resolve, reject) => {
     const r = (): void => {
-      const ret = readable.read(length)
+      const ret: Buffer | null = readable.read(length)
       if (ret) {
         // eslint-disable-next-line ts/no-use-before-define
         cleanup()
-        resolve(ret)
+        if (ret.length < length) {
+          reject(ended())
+        } else {
+          resolve(ret)
+        }
       }
     }
 
+    // A socket can close or fail without ever emitting 'end'.
     const e = (): void => {
       // eslint-disable-next-line ts/no-use-before-define
       cleanup()
-      reject(new Error(`stream ended during read for minimum ${length} bytes`))
+      reject(ended())
     }
 
     const cleanup = (): void => {
       readable.removeListener('readable', r)
       readable.removeListener('end', e)
+      readable.removeListener('close', e)
+      readable.removeListener('error', e)
     }
 
     readable.on('readable', r)
     readable.on('end', e)
+    readable.on('close', e)
+    readable.on('error', e)
   })
 }
 
@@ -83,6 +106,9 @@ export async function* parseFragmentedMP4(readable: Readable): AsyncGenerator<MP
     const header = await readLength(readable, 8)
     const length = header.readInt32BE(0) - 8
     const type = header.subarray(4).toString()
+    if (length < 0 || length > MAX_MP4_BOX_SIZE) {
+      throw new Error(`Invalid MP4 box: ${length + 8} bytes for ${type}`)
+    }
     const data = await readLength(readable, length)
 
     yield {
@@ -217,9 +243,9 @@ export class RecordingDelegate implements CameraRecordingDelegate {
   private process!: ChildProcess
 
   private readonly videoProcessor: string
-  readonly controller?: CameraController
-  private preBufferSession?: Mp4Session
+  private controller?: CameraController
   private preBuffer?: PreBuffer
+  private shuttingDown = false
 
   // Add fields for recording configuration and process management
   private currentRecordingConfiguration?: CameraRecordingConfiguration
@@ -234,10 +260,8 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     this.videoProcessor = videoProcessor || ffmpegPathString || 'ffmpeg'
 
     api.on(APIEvent.SHUTDOWN, () => {
-      if (this.preBufferSession) {
-        this.preBufferSession.process?.kill()
-        this.preBufferSession.server?.close()
-      }
+      this.shuttingDown = true
+      this.preBuffer?.stop()
 
       // Cleanup active streams on shutdown
       this.activeFFmpegProcesses.forEach((process, streamId) => {
@@ -251,16 +275,45 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     })
   }
 
+  /**
+   * The camera controller is created after this delegate, so it is passed in afterwards.
+   */
+  setController(controller: CameraController): void {
+    this.controller = controller
+  }
+
+  /**
+   * Whether recordings should carry the camera's audio. That needs both the camera's audio setting
+   * and the "Record Audio" switch in the Home app; HomeKit forbids audio in clips while it is off.
+   */
+  recordAudio(): boolean {
+    if (!this.videoConfig.audio) {
+      return false
+    }
+    const characteristic = this.hap.Characteristic?.RecordingAudioActive
+    const service = this.controller?.recordingManagement?.recordingManagementService
+    if (!characteristic || !service) {
+      return true
+    }
+    return !!service.getCharacteristic(characteristic).value
+  }
+
+  /**
+   * Starts the prebuffer if it is enabled. Never rejects: a recording can still use the camera directly.
+   */
   async startPreBuffer(): Promise<void> {
-    this.log.info(`start prebuffer ${this.cameraName}, prebuffer: ${this.videoConfig?.prebuffer}`)
-    if (this.videoConfig?.prebuffer) {
-      // looks like the setupAcessory() is called multiple times during startup. Ensure that Prebuffer runs only once
-      if (!this.preBuffer) {
-        this.preBuffer = new PreBuffer(this.log, this.videoConfig.source ?? '', this.cameraName, this.videoProcessor)
-        if (!this.preBufferSession) {
-          this.preBufferSession = await this.preBuffer.startPreBuffer()
-        }
-      }
+    if (!this.videoConfig?.prebuffer || this.shuttingDown) {
+      return
+    }
+    this.log.debug(`Starting the prebuffer.`, this.cameraName)
+    // setupAccessory() can run more than once during startup, so keep a single prebuffer.
+    if (!this.preBuffer) {
+      this.preBuffer = new PreBuffer(this.log, this.videoConfig.source ?? '', this.cameraName, this.videoProcessor)
+    }
+    try {
+      await this.preBuffer.startPreBuffer()
+    } catch (error) {
+      this.log.error(`Could not start the prebuffer: ${(error as Error).message}`, this.cameraName)
     }
   }
 
@@ -293,7 +346,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
 
     // HKSV-compatible H.264 parameters for recording
     const videoArgs: Array<string> = [
-      '-an', '-sn', '-dn', // Disable audio/subtitles/data (audio handled separately)
+      '-sn', '-dn',
       '-vcodec', 'libx264',
       '-pix_fmt', 'yuv420p',
       '-profile:v', profile, // Use configuration profile
@@ -310,25 +363,17 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       '-r', configuration.videoCodec.resolution[2].toString(), // Use configured framerate
     ]
 
-    if (configuration?.audioCodec) {
-      // Replace the '-an' flag with audio parameters for HKSV recording
-      const anIndex = videoArgs.indexOf('-an')
-      if (anIndex !== -1) {
-        // Replace -an with audio codec parameters
-        videoArgs.splice(anIndex, 1, ...audioArgs)
-        this.log.debug(`HKSV: Enabled audio recording with codec parameters`, this.cameraName)
-      }
-    } else {
-      this.log.debug(`HKSV: Audio disabled for recording`, this.cameraName)
-    }
-
     // Get input configuration
     const ffmpegInput: Array<string> = []
-    if (this.videoConfig?.prebuffer && this.preBuffer) {
+    const usePrebuffer = !!this.videoConfig?.prebuffer && !!this.preBuffer?.ready
+    if (usePrebuffer) {
       this.log.debug(`HKSV: Using prebuffer for recording input`, this.cameraName)
-      const input: Array<string> = await this.preBuffer.getVideo(configuration.mediaContainerConfiguration.fragmentLength ?? PREBUFFER_LENGTH)
+      const input: Array<string> = await this.preBuffer!.getVideo(configuration.mediaContainerConfiguration.fragmentLength ?? PREBUFFER_LENGTH)
       ffmpegInput.push(...input)
     } else {
+      if (this.videoConfig?.prebuffer) {
+        this.log.debug(`HKSV: The prebuffer is not running, so the recording reads from the camera`, this.cameraName)
+      }
       if (!this.videoConfig?.source) {
         throw new Error('No video source configured')
       }
@@ -340,10 +385,25 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       throw new Error('No video source configured for recording')
     }
 
+    // HomeKit selected an audio codec, so clips keep an audio track. Without audio, that track is
+    // silence from an extra input, and the camera's audio must be left out on purpose: FFmpeg's
+    // automatic stream selection would otherwise pick it.
+    const recordAudio = this.recordAudio()
+    const silenceInput = recordAudio ? undefined : ffmpegInput.filter(arg => arg === '-i').length
+    const mapArgs: Array<string> = []
+    if (silenceInput !== undefined) {
+      const video = (!usePrebuffer && this.videoConfig.mapvideo) || '0:v:0'
+      mapArgs.push('-map', video, '-map', `${silenceInput}:a:0`)
+      this.log.debug(`HKSV: Recording without the camera's audio`, this.cameraName)
+    } else {
+      this.log.debug(`HKSV: Recording with audio`, this.cameraName)
+    }
+    videoArgs.unshift(...mapArgs, ...audioArgs)
+
     // Start FFmpeg session with enhanced error handling
     let session, cp, generator
     try {
-      session = await this.startFFMPegFragmetedMP4Session(this.videoProcessor, ffmpegInput, videoArgs)
+      session = await this.startFFMPegFragmetedMP4Session(this.videoProcessor, ffmpegInput, videoArgs, silenceInput !== undefined)
       cp = session.cp
       generator = session.generator
 
@@ -405,15 +465,15 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     }
   }
 
-  private startFFMPegFragmetedMP4Session(ffmpegPath: string, ffmpegInput: string[], videoOutputArgs: string[]): Promise<{
+  private startFFMPegFragmetedMP4Session(ffmpegPath: string, ffmpegInput: string[], videoOutputArgs: string[], silentAudio: boolean): Promise<{
     generator: AsyncIterable<{ header: Buffer, length: number, type: string, data: Buffer }>
     cp: import('node:child_process').ChildProcess
   }> {
     return new Promise((resolve, reject) => {
       const args: string[] = ['-hide_banner', ...ffmpegInput]
 
-      // Add dummy audio for HKSV compatibility if needed
-      if (this.videoConfig?.audio === false) {
+      // Silence for the audio track when the camera's audio is not recorded
+      if (silentAudio) {
         args.push(
           '-f', 'lavfi', '-i', 'anullsrc=cl=mono:r=32000',
         )
@@ -422,6 +482,8 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       args.push(
         '-f', 'mp4',
         ...videoOutputArgs,
+        // The silence never ends on its own: stop when the video does.
+        ...(silentAudio ? ['-shortest'] : []),
         '-movflags', 'frag_keyframe+empty_moov+default_base_moof+omit_tfhd_offset',
         'pipe:1',
       )
@@ -451,7 +513,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
             const length = header.readInt32BE(0) - 8
             const type = header.subarray(4).toString()
 
-            if (length < 0 || length > 50 * 1024 * 1024) { // Max 50MB
+            if (length < 0 || length > MAX_MP4_BOX_SIZE) {
               throw new Error(`Invalid MP4 box: ${length}B for ${type}`)
             }
 
@@ -466,12 +528,11 @@ export class RecordingDelegate implements CameraRecordingDelegate {
         }
       }
 
-      // Minimal stderr handling
+      // Minimal stderr handling, line by line so that credentials in a URL are never split
       if (cp.stderr) {
-        cp.stderr.on('data', (data) => {
-          const output = data.toString()
-          if (output.includes('error') || output.includes('Error')) {
-            this.log.error(`FFmpeg: ${output.trim()}`, this.cameraName)
+        readline.createInterface({ input: cp.stderr, terminal: false }).on('line', (line: string) => {
+          if (line.includes('error') || line.includes('Error')) {
+            this.log.error(`FFmpeg: ${line.trim()}`, this.cameraName)
           }
         })
       }
@@ -482,22 +543,11 @@ export class RecordingDelegate implements CameraRecordingDelegate {
 
       cp.on('error', reject)
 
-      cp.on('exit', (code) => {
+      cp.on('exit', (code, signal) => {
+        this.log.debug(`HKSV: FFmpeg process ${cp.pid} exited with code ${code}, signal ${signal}`, this.cameraName)
         if (code !== 0 && !processKilledIntentionally && code !== 255) {
           this.log.warn(`FFmpeg exited with code ${code}`, this.cameraName)
         }
-
-        // Enhanced process cleanup and error handling
-        cp.on('exit', (code, signal) => {
-          this.log.debug(`DEBUG: FFmpeg process ${cp.pid} exited with code ${code}, signal ${signal}`, this.cameraName)
-          if (code !== 0 && code !== null) {
-            this.log.warn(`HKSV: FFmpeg exited with non-zero code ${code}, this may indicate stream issues`, this.cameraName)
-          }
-        })
-
-        cp.on('error', (error) => {
-          this.log.error(`DEBUG: FFmpeg process error: ${error}`, this.cameraName)
-        })
       })
 
       // Fast cleanup

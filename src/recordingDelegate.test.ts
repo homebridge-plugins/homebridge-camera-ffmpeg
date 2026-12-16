@@ -237,3 +237,81 @@ describe('listenServer', () => {
     }
   })
 })
+
+describe('recording audio', () => {
+  const recordingConfiguration = {
+    audioCodec: { type: 0, samplerate: 32, bitrate: 64, audioChannels: 1 },
+    videoCodec: { parameters: { profile: 0, level: 0, bitRate: 1000 }, resolution: [1280, 720, 15] },
+    mediaContainerConfiguration: { fragmentLength: 4000 },
+  } as unknown as CameraRecordingConfiguration
+
+  // The Home app's "Record Audio" switch
+  function hapWithRecordAudio(): { hap: HAP, controller: any, setRecordAudio: (on: boolean) => void } {
+    const RecordingAudioActive = 'RecordingAudioActive'
+    let recordAudio = true
+    const controller = {
+      recordingManagement: {
+        recordingManagementService: {
+          getCharacteristic: (characteristic: string) => ({ value: characteristic === RecordingAudioActive ? recordAudio : undefined }),
+        },
+      },
+    }
+    return {
+      hap: { Characteristic: { RecordingAudioActive } } as unknown as HAP,
+      controller,
+      setRecordAudio: (on: boolean) => {
+        recordAudio = on
+      },
+    }
+  }
+
+  // Returns the FFmpeg arguments a recording would use, without starting FFmpeg.
+  async function recordingArgs(delegate: RecordingDelegate): Promise<Array<string>> {
+    let captured: Array<string> = []
+    vi.spyOn(delegate as any, 'startFFMPegFragmetedMP4Session').mockImplementation(async (...args: any[]) => {
+      const [, input, output, silentAudio] = args
+      captured = [...input, ...(silentAudio ? ['-f', 'lavfi', '-i', 'anullsrc=cl=mono:r=32000'] : []), ...output]
+      return { cp: { pid: 1, killed: true, kill: vi.fn() }, generator: (async function* () {})() }
+    })
+    const fragments = delegate.handleFragmentsRequests(recordingConfiguration, 1)
+    while (!(await fragments.next()).done) {
+      // No fragments
+    }
+    return captured
+  }
+
+  function create(videoConfig: VideoConfig, hap: HAP = {} as HAP): RecordingDelegate {
+    return new RecordingDelegate(mockLogger, 'TestCamera', videoConfig, mockAPI, hap, 'ffmpeg')
+  }
+
+  it('records silence instead of the camera audio when audio is off', async () => {
+    for (const audio of [false, undefined]) {
+      const args = await recordingArgs(create({ source: '-i rtsp://camera', audio }))
+
+      expect(args).toContain('anullsrc=cl=mono:r=32000')
+      expect(args.join(' ')).toContain('-map 0:v:0 -map 1:a:0')
+    }
+  })
+
+  it('respects the Home app switch that turns off audio in recordings', async () => {
+    const { hap, controller, setRecordAudio } = hapWithRecordAudio()
+    const delegate = create({ source: '-i rtsp://camera', audio: true }, hap)
+    delegate.setController(controller)
+
+    setRecordAudio(false)
+    expect(delegate.recordAudio()).toBe(false)
+    expect((await recordingArgs(delegate)).join(' ')).toContain('-map 0:v:0 -map 1:a:0')
+
+    setRecordAudio(true)
+    expect(delegate.recordAudio()).toBe(true)
+    const args = await recordingArgs(delegate)
+    expect(args).not.toContain('anullsrc=cl=mono:r=32000')
+    expect(args).not.toContain('-map')
+  })
+
+  it('maps the silence after every input of the source', async () => {
+    const args = await recordingArgs(create({ source: '-i rtsp://camera/video -i rtsp://camera/audio', mapvideo: '0:0' }))
+
+    expect(args.join(' ')).toContain('-map 0:0 -map 2:a:0')
+  })
+})
