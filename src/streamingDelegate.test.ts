@@ -12,7 +12,7 @@ import { PassThrough } from 'node:stream'
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { boundedSizeExpressions, hardwareFrames, isControllerAddress, SNAPSHOT_TIMEOUT, StreamingDelegate } from './streamingDelegate.js'
+import { boundedSizeExpressions, hardwareFrames, isControllerAddress, PENDING_SESSION_TIMEOUT, SNAPSHOT_TIMEOUT, StreamingDelegate } from './streamingDelegate.js'
 
 // Stands in for FFmpeg. Each test says what the next spawned process does.
 interface FakeProcess extends EventEmitter {
@@ -266,6 +266,25 @@ describe('streamingDelegate requests', () => {
 
     expect(callback).toHaveBeenCalledWith(undefined, expect.any(Object))
     expect(delegate.pendingSessions.get('session-1')?.address).toBe('192.168.1.20')
+  })
+
+  it('forgets a prepared stream that never starts', async () => {
+    vi.useFakeTimers()
+    try {
+      const delegate = new StreamingDelegate(log, cameraConfig, api, hap, {} as any)
+      await delegate.prepareStream(prepareRequest('192.168.1.20'), vi.fn())
+      expect(delegate.pendingSessions.size).toBe(1)
+
+      vi.advanceTimersByTime(PENDING_SESSION_TIMEOUT)
+      expect(delegate.pendingSessions.size).toBe(0)
+
+      // Or that HomeKit stops before it starts.
+      await delegate.prepareStream(prepareRequest('192.168.1.20'), vi.fn())
+      delegate.handleStreamRequest({ type: 2, sessionID: 'session-1' } as any, vi.fn())
+      expect(delegate.pendingSessions.size).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   async function streamArgs(videoConfig: Record<string, unknown>): Promise<Array<string>> {

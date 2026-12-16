@@ -24,6 +24,8 @@ export const SNAPSHOT_TIMEOUT = 20 * 1000
 const RESIZE_TIMEOUT = 10 * 1000
 // No camera snapshot comes close to this. More means the source is a video stream, not an image.
 export const MAX_SNAPSHOT_BYTES = 20 * 1024 * 1024
+// How long a stream HomeKit prepared may wait for its start.
+export const PENDING_SESSION_TIMEOUT = 60 * 1000
 
 export type HardwareFrames = 'vaapi' | 'qsv'
 
@@ -87,7 +89,6 @@ export class StreamingDelegate implements CameraStreamingDelegate {
   // keep track of sessions
   pendingSessions: Map<string, SessionInfo> = new Map()
   ongoingSessions: Map<string, ActiveSession> = new Map()
-  timeouts: Map<string, NodeJS.Timeout> = new Map()
 
   constructor(log: Logger, cameraConfig: CameraConfig, api: API, hap: HAP, accessory: PlatformAccessory, videoProcessor?: string) {
     this.log = log
@@ -560,6 +561,8 @@ export class StreamingDelegate implements CameraStreamingDelegate {
     }
 
     this.pendingSessions.set(request.sessionID, sessionInfo)
+    // HomeKit does not always start or stop a stream it prepared; forget such a session.
+    setTimeout(() => this.pendingSessions.delete(request.sessionID), PENDING_SESSION_TIMEOUT).unref()
     callback(undefined, response)
   }
 
@@ -765,6 +768,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       }
     }
     this.ongoingSessions.delete(sessionId)
+    this.pendingSessions.delete(sessionId)
     this.log.info('Stopped video stream.', this.cameraName)
   }
 }
