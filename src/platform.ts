@@ -1,6 +1,7 @@
 import type { Buffer } from 'node:buffer'
 
 import type { API, CharacteristicSetCallback, CharacteristicValue, DynamicPlatformPlugin, Logging, PlatformAccessory, PlatformConfig } from 'homebridge'
+import type { MqttClient } from 'mqtt'
 
 import type { AutomationReturn, CameraConfig, FfmpegPlatformConfig, MqttAction } from './settings.js'
 
@@ -116,6 +117,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
 
   private readonly motionDetectionProcesses: Map<string, MotionDetectionInfo> = new Map()
   private shuttingDown = false
+  private mqttClient?: MqttClient
+  private httpServer?: http.Server
 
   constructor(log: Logging, config: PlatformConfig, api: API) {
     this.log = new Logger(log)
@@ -180,6 +183,13 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       }
       // Whatever else is still running, such as a snapshot being fetched.
       stopAllFfmpeg()
+      // Without this, Homebridge waits for the open connections before it can exit.
+      this.mqttClient?.end(true)
+      this.httpServer?.close()
+      this.httpServer?.closeAllConnections()
+      for (const timer of [...this.motionTimers.values(), ...this.doorbellTimers.values()]) {
+        clearTimeout(timer)
+      }
     })
   }
 
@@ -616,6 +626,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       username: this.config.usermqtt,
       password: this.config.passmqtt,
     })
+    this.mqttClient = client
     // The client retries every second; log each new problem once instead of every retry.
     let lastMqttError: string | undefined
     client.on('error', (error: Error) => {
@@ -665,6 +676,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
           + '(tokenhttp) to require it in each request, or turn on HTTP Localhost Only if only this computer sends requests.')
       }
       const server = http.createServer()
+      this.httpServer = server
       const hostname = this.config.localhttp ? 'localhost' : undefined
       server.on('error', (error: Error) => {
         this.log.error(`HTTP server error: ${error.message}`)

@@ -104,7 +104,7 @@ function send(port: number, path: string, options: { method?: string, headers?: 
   })
 }
 
-async function startPlatform(config: Record<string, unknown>): Promise<{ port: number, log: any }> {
+async function startPlatform(config: Record<string, unknown>): Promise<{ port: number, log: any, shutdown: () => void }> {
   const port = await freePort()
   const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
   const api: any = {
@@ -120,7 +120,8 @@ async function startPlatform(config: Record<string, unknown>): Promise<{ port: n
   const before = servers.length
   platform.didFinishLaunching()
   await new Promise(resolve => servers[before].once('listening', resolve))
-  return { port, log }
+  const shutdown = (): void => api.on.mock.calls.find(([event]: [string]) => event === 'shutdown')[1]()
+  return { port, log, shutdown }
 }
 
 afterAll(() => {
@@ -178,6 +179,19 @@ describe('http automation server without a token', () => {
     const { port, log } = await startPlatform({})
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('tokenhttp'))
     expect((await send(port, '/motion?Front%20Door')).status).toBe(200)
+  })
+})
+
+describe('http automation server at shutdown', () => {
+  it('closes, so that Homebridge can exit at once', async () => {
+    const { port, shutdown } = await startPlatform({})
+    const server = servers.at(-1)!
+    expect((await send(port, '/motion?Front%20Door')).status).toBe(200)
+
+    shutdown()
+
+    await new Promise(resolve => server.once('close', resolve))
+    expect(server.listening).toBe(false)
   })
 })
 
