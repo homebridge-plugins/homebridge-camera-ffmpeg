@@ -171,6 +171,14 @@ describe('snapshots', () => {
   it('with the default filters turned off', async () => {
     expect(await snapshot({ videoFilter: 'none' })).toMatchSnapshot()
   })
+
+  // A videoProcessor script, as in the Raspberry Pi libcamera example, picks its source by its first argument.
+  it('keeps the source first, for a videoProcessor script', async () => {
+    expect((await snapshot({ stillImageSource: 'still' }))[0].args.slice(0, 2)).toEqual(['still', '-frames:v'])
+    spawned.length = 0
+    expect((await snapshot({ stillImageSource: '-rtsp_transport tcp -i rtsp://camera/stream' }))[0].args.slice(0, 6))
+      .toEqual(['-rtsp_transport', 'tcp', '-threads', '1', '-i', 'rtsp://camera/stream'])
+  })
 })
 
 describe('recording', () => {

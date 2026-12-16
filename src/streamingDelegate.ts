@@ -17,7 +17,7 @@ import { pickPort } from 'pick-port'
 import { FfmpegProcess } from './ffmpeg.js'
 import { FfmpegRun } from './ffmpegRunner.js'
 import { RecordingDelegate } from './recordingDelegate.js'
-import { ffmpegPathString, FRAGMENTS_LENGTH, PREBUFFER_LENGTH, softwareVideoFilters } from './settings.js'
+import { ffmpegPathString, FRAGMENTS_LENGTH, PREBUFFER_LENGTH, softwareVideoFilters, withInputOptions } from './settings.js'
 
 // Give up on a snapshot after this long. HomeKit stops waiting at about the same time.
 export const SNAPSHOT_TIMEOUT = 20 * 1000
@@ -414,9 +414,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
     return new Promise((resolve, reject) => {
       // One decoder thread: FFmpeg would otherwise decode several frames to deliver one.
       const ffmpegArgs = [
-        '-threads',
-        '1',
-        ...splitArgs(input),
+        ...withInputOptions(splitArgs(input), ['-threads', '1']),
         '-frames:v',
         '1',
         ...(snapFilter ? ['-filter:v', snapFilter] : []),

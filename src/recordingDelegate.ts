@@ -491,7 +491,8 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     run: FfmpegRun
   }> {
     return new Promise((resolve, reject) => {
-      const args: string[] = ['-hide_banner', ...ffmpegInput]
+      // The input first, for a videoProcessor script that reads its first argument.
+      const args: string[] = [...ffmpegInput, '-hide_banner']
 
       // Silence for the audio track when the camera's audio is not recorded
       if (silentAudio) {

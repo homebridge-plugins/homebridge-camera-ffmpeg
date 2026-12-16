@@ -14,7 +14,7 @@ import { RE2JS } from 're2js'
 import { FfmpegRun, stopAllFfmpeg } from './ffmpegRunner.js'
 import { Logger } from './logger.js'
 import { mayCarryImage, postedJpeg, readBody } from './postedImage.js'
-import { ffmpegPathString, getVersion, PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
+import { ffmpegPathString, getVersion, PLATFORM_NAME, PLUGIN_NAME, withInputOptions } from './settings.js'
 import { StreamingDelegate } from './streamingDelegate.js'
 
 const version = getVersion()
@@ -543,15 +543,13 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     )
 
     const motionArgs = [
+      // Decode only the keyframes: most of the CPU saved, for a delay of up to one keyframe interval.
+      ...withInputOptions(subSourceArgs, ['-skip_frame', 'nokey']),
       '-hide_banner',
       '-nostats',
       // The scene scores are printed at the info level; the level tag tells them from errors.
       '-loglevel',
       'level+info',
-      // Decode only the keyframes: most of the CPU saved, for a delay of up to one keyframe interval.
-      '-skip_frame',
-      'nokey',
-      ...subSourceArgs,
       '-an',
       '-sn',
       '-dn',

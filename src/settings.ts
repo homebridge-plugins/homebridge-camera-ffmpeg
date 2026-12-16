@@ -20,6 +20,16 @@ export const ffmpegPathString: string = ffmpegForHomebridge || 'ffmpeg'
 const HARDWARE_FILTER = /hwupload|hwmap|hwdownload|_vaapi|_qsv|vpp_|_cuda|_npp|_opencl|_vulkan/
 
 /**
+ * The user's source with options for its first input placed before that input's -i. The source
+ * stays at the start of the command line, because a videoProcessor script may read its first
+ * argument, as the Raspberry Pi libcamera example does. A source without -i gets none of them.
+ */
+export function withInputOptions(sourceArgs: Array<string>, options: Array<string>): Array<string> {
+  const input = sourceArgs.indexOf('-i')
+  return input < 0 ? sourceArgs : [...sourceArgs.slice(0, input), ...options, ...sourceArgs.slice(input)]
+}
+
+/**
  * The user's videoFilter for a picture decoded and encoded in software, as for snapshots and
  * recordings: without 'none', and empty when it holds GPU filters, which would fail there.
  */

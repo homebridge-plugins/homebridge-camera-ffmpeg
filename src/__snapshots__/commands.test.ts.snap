@@ -2,16 +2,16 @@
 
 exports[`background processes > motion detection 1`] = `
 [
+  "-rtsp_transport",
+  "tcp",
+  "-skip_frame",
+  "nokey",
+  "-i",
+  "rtsp://camera/sub",
   "-hide_banner",
   "-nostats",
   "-loglevel",
   "level+info",
-  "-skip_frame",
-  "nokey",
-  "-rtsp_transport",
-  "tcp",
-  "-i",
-  "rtsp://camera/sub",
   "-an",
   "-sn",
   "-dn",
@@ -25,15 +25,15 @@ exports[`background processes > motion detection 1`] = `
 
 exports[`background processes > prebuffer 1`] = `
 [
+  "-rtsp_transport",
+  "tcp",
+  "-i",
+  "rtsp://camera/stream",
   "-hide_banner",
   "-loglevel",
   "error",
   "-progress",
   "pipe:2",
-  "-rtsp_transport",
-  "tcp",
-  "-i",
-  "rtsp://camera/stream",
   "-f",
   "mp4",
   "-vcodec",
@@ -503,11 +503,11 @@ a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:AwMDAwMDAwMDAwMDAwMDAwQEBAQEBAQEBAQEBA
 
 exports[`recording > from the camera, with audio and a video map 1`] = `
 [
-  "-hide_banner",
   "-rtsp_transport",
   "tcp",
   "-i",
   "rtsp://camera/stream",
+  "-hide_banner",
   "-f",
   "mp4",
   "-acodec",
@@ -558,11 +558,11 @@ exports[`recording > from the camera, with audio and a video map 1`] = `
 
 exports[`recording > from the camera, without audio 1`] = `
 [
-  "-hide_banner",
   "-rtsp_transport",
   "tcp",
   "-i",
   "rtsp://camera/stream",
+  "-hide_banner",
   "-f",
   "lavfi",
   "-i",
@@ -622,11 +622,11 @@ exports[`recording > from the camera, without audio 1`] = `
 
 exports[`recording > from the prebuffer 1`] = `
 [
-  "-hide_banner",
   "-f",
   "mp4",
   "-i",
   "pipe:0",
+  "-hide_banner",
   "-f",
   "lavfi",
   "-i",

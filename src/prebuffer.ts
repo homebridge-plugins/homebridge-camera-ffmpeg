@@ -116,8 +116,9 @@ export class PreBuffer {
 
     // FFmpeg sends the video on stdout, straight to this process: nothing else on the machine can
     // read it or send video in its place. Its progress goes to stderr, between its error messages.
-    const args: Array<string> = ['-hide_banner', '-loglevel', 'error', '-progress', 'pipe:2']
-    args.push(...this.ffmpegInput.split(/\s+/).filter(arg => arg.length > 0))
+    // The source first, for a videoProcessor script that reads its first argument.
+    const args: Array<string> = this.ffmpegInput.split(/\s+/).filter(arg => arg.length > 0)
+    args.push('-hide_banner', '-loglevel', 'error', '-progress', 'pipe:2')
     args.push('-f', 'mp4', '-vcodec', 'copy', ...(this.audio ? [] : ['-an']), '-movflags', 'frag_keyframe+empty_moov+default_base_moof', 'pipe:1')
 
     const run = new FfmpegRun({
