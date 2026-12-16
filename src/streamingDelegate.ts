@@ -11,14 +11,13 @@ import http from 'node:http'
 import https from 'node:https'
 import { isIP } from 'node:net'
 
-import { defaultFfmpegPath } from '@homebridge/camera-utils'
 import { APIEvent, AudioRecordingCodecType, AudioRecordingSamplerate, AudioStreamingCodecType, AudioStreamingSamplerate, StreamRequestTypes } from 'homebridge'
 import { pickPort } from 'pick-port'
 
 import { FfmpegProcess } from './ffmpeg.js'
 import { FfmpegRun } from './ffmpegRunner.js'
 import { RecordingDelegate } from './recordingDelegate.js'
-import { FRAGMENTS_LENGTH, PREBUFFER_LENGTH } from './settings.js'
+import { ffmpegPathString, FRAGMENTS_LENGTH, PREBUFFER_LENGTH } from './settings.js'
 
 // Give up on a snapshot after this long. HomeKit stops waiting at about the same time.
 export const SNAPSHOT_TIMEOUT = 20 * 1000
@@ -98,7 +97,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
 
     this.cameraName = cameraConfig.name!
     this.videoConfig = cameraConfig.videoConfig ?? {}
-    this.videoProcessor = videoProcessor || defaultFfmpegPath as unknown as string || 'ffmpeg'
+    this.videoProcessor = videoProcessor || ffmpegPathString
     this.recording = cameraConfig.videoConfig?.recording ?? false
     this.prebuffer = this.recording && (cameraConfig.videoConfig?.prebuffer ?? false)
 

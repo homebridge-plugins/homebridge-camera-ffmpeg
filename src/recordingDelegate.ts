@@ -229,7 +229,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     this.hap = hap
     this.cameraName = cameraName
     this.videoConfig = videoConfig
-    this.videoProcessor = videoProcessor || ffmpegPathString || 'ffmpeg'
+    this.videoProcessor = videoProcessor || ffmpegPathString
 
     api.on(APIEvent.SHUTDOWN, () => {
       this.shuttingDown = true

@@ -21,7 +21,7 @@ vi.mock('node:http', async (importOriginal) => {
   }
   return { ...real, createServer, default: { ...real.default, createServer } }
 })
-vi.mock('@homebridge/camera-utils', () => ({ defaultFfmpegPath: '/usr/bin/ffmpeg' }))
+vi.mock('ffmpeg-for-homebridge', () => ({ default: '/usr/bin/ffmpeg' }))
 vi.mock('homebridge', () => ({
   APIEvent: { DID_FINISH_LAUNCHING: 'didFinishLaunching', SHUTDOWN: 'shutdown' },
   CharacteristicEventTypes: { SET: 'set' },

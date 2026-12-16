@@ -45,9 +45,7 @@ vi.mock('node:child_process', () => ({
 vi.mock('pick-port', () => ({ pickPort: vi.fn(async () => 50000) }))
 
 // Mock the dependencies
-vi.mock('@homebridge/camera-utils', () => ({
-  defaultFfmpegPath: '/usr/bin/ffmpeg',
-}))
+vi.mock('ffmpeg-for-homebridge', () => ({ default: '/usr/bin/ffmpeg' }))
 
 vi.mock('homebridge', () => ({
   APIEvent: {

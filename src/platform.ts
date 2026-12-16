@@ -8,7 +8,6 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import http from 'node:http'
 
 import { APIEvent, CharacteristicEventTypes, PlatformAccessoryEvent } from 'homebridge'
-import mqtt from 'mqtt'
 import { RE2JS } from 're2js'
 
 import { FfmpegRun, stopAllFfmpeg } from './ffmpegRunner.js'
@@ -515,7 +514,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       this.log.warn(`ffmpegMotionSensitivity must be between ${MOTION_SENSITIVITY_MIN} and ${MOTION_SENSITIVITY_MAX}. Using ${clamped}.`, cameraConfig.name)
       sensitivityThreshold = clamped
     }
-    const videoProcessor = this.config.videoProcessor || ffmpegPathString || 'ffmpeg'
+    const videoProcessor = this.config.videoProcessor || ffmpegPathString
 
     this.log.info(
       `Starting FFmpeg motion detection (sensitivity: ${sensitivityThreshold}, cooldown: ${cooldownSeconds}s). `
@@ -606,6 +605,42 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     }
   }
 
+  /**
+   * Connects to the MQTT broker. The MQTT library is loaded only here, so setups without MQTT
+   * never load it.
+   */
+  private async connectMqtt(): Promise<void> {
+    const { default: mqtt } = await import('mqtt')
+    if (this.shuttingDown) {
+      return
+    }
+    const portmqtt = this.config.portmqtt || '1883'
+    this.log.info('Setting up MQTT connection...')
+    const client = mqtt.connect(`${(this.config.tlsmqtt ? 'mqtts://' : 'mqtt://') + this.config.mqtt}:${portmqtt}`, {
+      username: this.config.usermqtt,
+      password: this.config.passmqtt,
+    })
+    // The client retries every second; log each new problem once instead of every retry.
+    let lastMqttError: string | undefined
+    client.on('error', (error: Error) => {
+      if (error.message !== lastMqttError) {
+        lastMqttError = error.message
+        this.log.error(`MQTT error: ${error.message}`)
+      }
+    })
+    client.on('connect', () => {
+      lastMqttError = undefined
+      this.log.info('MQTT connected.')
+      for (const [topic] of this.mqttActions) {
+        this.log.debug(`Subscribing to MQTT topic: ${topic}`)
+        client.subscribe(topic)
+      }
+    })
+    client.on('message', (topic: string, payload: Buffer) => {
+      this.handleMqttMessage(topic, payload.toString())
+    })
+  }
+
   didFinishLaunching(): void {
     for (const [uuid, cameraConfig] of this.cameraConfigs) {
       const name = cameraConfig.name || `Camera ${this.cameraConfigs.size + 1}`
@@ -622,30 +657,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     }
 
     if (this.config.mqtt) {
-      const portmqtt = this.config.portmqtt || '1883'
-      this.log.info('Setting up MQTT connection...')
-      const client = mqtt.connect(`${(this.config.tlsmqtt ? 'mqtts://' : 'mqtt://') + this.config.mqtt}:${portmqtt}`, {
-        username: this.config.usermqtt,
-        password: this.config.passmqtt,
-      })
-      // The client retries every second; log each new problem once instead of every retry.
-      let lastMqttError: string | undefined
-      client.on('error', (error: Error) => {
-        if (error.message !== lastMqttError) {
-          lastMqttError = error.message
-          this.log.error(`MQTT error: ${error.message}`)
-        }
-      })
-      client.on('connect', () => {
-        lastMqttError = undefined
-        this.log.info('MQTT connected.')
-        for (const [topic] of this.mqttActions) {
-          this.log.debug(`Subscribing to MQTT topic: ${topic}`)
-          client.subscribe(topic)
-        }
-      })
-      client.on('message', (topic: string, payload: Buffer) => {
-        this.handleMqttMessage(topic, payload.toString())
+      this.connectMqtt().catch((error: Error) => {
+        this.log.error(`MQTT error: ${error.message}`)
       })
     }
     if (this.config.porthttp) {

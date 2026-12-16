@@ -7,13 +7,14 @@ import type { FfmpegRun } from './ffmpegRunner.js'
 
 import { readFileSync } from 'node:fs'
 
-import { defaultFfmpegPath } from '@homebridge/camera-utils'
+import ffmpegForHomebridge from 'ffmpeg-for-homebridge'
 
 export const PLUGIN_NAME = '@homebridge-plugins/homebridge-camera-ffmpeg'
 
 export const PLATFORM_NAME = 'Camera-ffmpeg'
 
-export const ffmpegPathString = defaultFfmpegPath as unknown as string
+// The FFmpeg that ffmpeg-for-homebridge installed, or the one on the PATH where it has none.
+export const ffmpegPathString: string = ffmpegForHomebridge || 'ffmpeg'
 
 export const defaultPrebufferDuration = 15000
 
