@@ -483,6 +483,11 @@ describe('configuration checks', () => {
     expect(warnings({ name: 'Cam', doorbell: true, videoConfig: { source: '-i rtsp://camera', recording: true, prebuffer: true } })).toEqual([])
   })
 
+  it('warns about an audio codec HomeKit cannot take', () => {
+    expect(warnings({ name: 'Cam', videoConfig: { source: '-i rtsp://camera', acodec: 'copy' } })).toEqual([expect.stringContaining('acodec "copy" is not supported')])
+    expect(warnings({ name: 'Cam', videoConfig: { source: '-i rtsp://camera', acodec: 'libopus' } })).toEqual([])
+  })
+
   it('warns about a prebuffer without recording', () => {
     expect(warnings({ name: 'Cam', videoConfig: { source: '-i rtsp://camera', prebuffer: true } })).toEqual([expect.stringContaining('prebuffer only works with recording')])
   })

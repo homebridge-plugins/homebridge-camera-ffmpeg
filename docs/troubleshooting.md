@@ -9,7 +9,7 @@ Each camera is its own accessory, with its own network port, and the Home app fi
 
 - Add each camera separately, with the setup code that Homebridge shows in its log for that camera.
 - In Docker, run the container with host networking (`network_mode: host`). With a bridge network, as on a QNAP or Synology NAS by default, the Home app cannot find or reach the camera.
-- With a firewall, give Homebridge a fixed range of ports in its settings (`"ports": { "start": 52100, "end": 52150 }` in the `bridge` section of `config.json`), and allow that range.
+- With a firewall, give Homebridge a fixed range of ports in its settings (`"ports": { "start": 52100, "end": 52150 }` at the top level of `config.json`, next to `bridge`), and allow that range.
 - If cameras still do not appear, try another mDNS advertiser in the Homebridge settings.
 
 ### Live view does not start, or stops at once

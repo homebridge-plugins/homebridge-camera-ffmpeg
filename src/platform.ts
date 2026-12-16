@@ -166,6 +166,10 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
         if (cameraConfig.videoConfig.vcodec === 'copy' && cameraConfig.videoConfig.videoFilter) {
           this.log.warn('A videoFilter is defined, but the copy vcodec is being used. This will be ignored.', cameraConfig.name)
         }
+        const acodec = cameraConfig.videoConfig.acodec
+        if (acodec && !['libfdk_aac', 'libopus', 'opus'].includes(acodec)) {
+          this.log.warn(`acodec "${acodec}" is not supported. Live audio uses libfdk_aac; set libopus for Opus.`, cameraConfig.name)
+        }
         if (cameraConfig.videoConfig.recording && !cameraConfig.motion && !cameraConfig.doorbell) {
           this.log.warn('HomeKit Secure Video records only when the motion sensor or the doorbell is triggered. '
             + 'Turn on motion or doorbell for this camera, and a way to trigger it, such as MQTT, HTTP or FFmpeg motion detection.', cameraConfig.name)
