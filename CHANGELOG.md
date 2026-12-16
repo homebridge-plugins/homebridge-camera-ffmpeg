@@ -34,6 +34,7 @@ All notable changes to this project will be documented in this file. This projec
 * apply `videoFilter` to HomeKit Secure Video recordings ([32aefec](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/32aefec8009a0246b1ded343f4a9b1d8b56a4dff)), in [#1567](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1567)
 * forget live view sessions that HomeKit prepared but never started ([b0fd137](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/b0fd137363861086b21b8e151625a6f42b2142ec)), in [#1567](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1567)
 * close the MQTT connection and the HTTP server at shutdown ([88556c7](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/88556c7951bf010c0f2b5ebb29b3bfa3353754b7)), in [#1567](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1567)
+* keep the camera source first on FFmpeg's command line, for `videoProcessor` scripts that read their first argument ([fec2c4b](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/fec2c4be223952b35ecfe19290d8009cd5a66659)), in [#1569](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1569)
 
 ### Performance
 
@@ -51,6 +52,10 @@ All notable changes to this project will be documented in this file. This projec
 
 * a troubleshooting page, audio from a USB microphone, Hikvision motion events, and the scoped package in the install instructions ([4d5ed43](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/4d5ed435f8e90f5fb4df082bf2063672373365ce), [ee7246e](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/ee7246ea46e90f1d97cd53eaea5b9bc76e166f39), [270da4b](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/270da4bab9bffd2d67dd0e28639664b5dfdcebcf)), in [#1568](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1568)
 * drop settings the plugin no longer reads from the camera examples ([ad14956](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/ad149567053e59595483d1542a845b0a254824d3)), in [#1568](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1568)
+
+### Build
+
+* leave the compiled tests out of the package ([22646a5](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/22646a5f1e7c31758f0db07c57deac39dabe5926)), in [#1569](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1569)
 
 ## [4.2.0](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/compare/v4.1.0...v4.2.0) (2026-12-16)
 
