@@ -1,9 +1,13 @@
-import { createServer } from 'node:net'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { listenServer, RecordingDelegate } from './recordingDelegate.js'
+import type { API, AudioRecordingCodecType, CameraRecordingConfiguration, H264Level, H264Profile, HAP } from 'homebridge'
+
 import type { Logger } from './logger.js'
 import type { VideoConfig } from './settings.js'
-import type { API, HAP, CameraRecordingConfiguration, AudioRecordingCodecType, H264Profile, H264Level } from 'homebridge'
+
+import { createServer } from 'node:net'
+
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { listenServer, RecordingDelegate } from './recordingDelegate.js'
 
 // Mock dependencies
 const mockLogger: Logger = {
@@ -23,18 +27,18 @@ const mockAPI: API = {
 
 const mockHAP: HAP = {} as any
 
-describe('RecordingDelegate HKSV Integration', () => {
+describe('recordingDelegate HKSV Integration', () => {
   let recordingDelegate: RecordingDelegate
   let videoConfig: VideoConfig
 
   beforeEach(() => {
     vi.clearAllMocks()
-    
+
     videoConfig = {
       source: '-f lavfi -i testsrc2=size=320x240:rate=1',
       recording: true,
       prebuffer: true,
-      audio: false
+      audio: false,
     }
 
     recordingDelegate = new RecordingDelegate(
@@ -43,7 +47,7 @@ describe('RecordingDelegate HKSV Integration', () => {
       videoConfig,
       mockAPI,
       mockHAP,
-      'ffmpeg'
+      'ffmpeg',
     )
   })
 
@@ -54,19 +58,19 @@ describe('RecordingDelegate HKSV Integration', () => {
         type: 0 as AudioRecordingCodecType,
         samplerate: 32,
         bitrate: 64,
-        audioChannels: 1
+        audioChannels: 1,
       },
       videoCodec: {
         parameters: {
           profile: 0 as H264Profile, // BASELINE
-          level: 0 as H264Level,     // LEVEL3_1
-          bitRate: 1000
+          level: 0 as H264Level, // LEVEL3_1
+          bitRate: 1000,
         },
-        resolution: [1280, 720, 15]
+        resolution: [1280, 720, 15],
       },
       mediaContainerConfiguration: {
-        fragmentLength: 4000
-      }
+        fragmentLength: 4000,
+      },
     } as any
 
     // Update configuration
@@ -77,36 +81,36 @@ describe('RecordingDelegate HKSV Integration', () => {
 
     // Test the recording stream request
     const streamGenerator = recordingDelegate.handleRecordingStreamRequest(1)
-    
+
     // Get the first value to trigger the function execution
     try {
-      const { value } = await streamGenerator.next()
+      await streamGenerator.next()
       // We expect this to throw because we don't have actual FFmpeg
     } catch (error) {
       // Expected to fail due to missing FFmpeg setup
     }
-    
+
     // Should not throw error during initialization
     expect(streamGenerator).toBeDefined()
-    
+
     // Verify logging occurred
     expect(mockLogger.info).toHaveBeenCalledWith(
       'Recording stream request received for stream ID: 1',
-      'TestCamera'
+      'TestCamera',
     )
   })
 
   it('should handle recording stream request without prebuffer', async () => {
     // Disable prebuffer
     videoConfig.prebuffer = false
-    
+
     recordingDelegate = new RecordingDelegate(
       mockLogger,
       'TestCamera',
       videoConfig,
       mockAPI,
       mockHAP,
-      'ffmpeg'
+      'ffmpeg',
     )
 
     const mockConfig: CameraRecordingConfiguration = {
@@ -114,58 +118,58 @@ describe('RecordingDelegate HKSV Integration', () => {
         type: 0 as AudioRecordingCodecType,
         samplerate: 32,
         bitrate: 64,
-        audioChannels: 1
+        audioChannels: 1,
       },
       videoCodec: {
         parameters: {
           profile: 0 as H264Profile,
           level: 0 as H264Level,
-          bitRate: 1000
+          bitRate: 1000,
         },
-        resolution: [1280, 720, 15]
+        resolution: [1280, 720, 15],
       },
       mediaContainerConfiguration: {
-        fragmentLength: 4000
-      }
+        fragmentLength: 4000,
+      },
     } as any
 
     await recordingDelegate.updateRecordingConfiguration(mockConfig)
 
     const streamGenerator = recordingDelegate.handleRecordingStreamRequest(1)
-    
+
     // Try to get the first value to trigger execution
     try {
-      const { value } = await streamGenerator.next()
+      await streamGenerator.next()
       // We expect this to throw because we don't have actual FFmpeg
     } catch (error) {
       // Expected to fail due to missing FFmpeg setup
     }
-    
+
     // Should not throw error during initialization
     expect(streamGenerator).toBeDefined()
-    
+
     // Should log recording stream request
     expect(mockLogger.info).toHaveBeenCalledWith(
       'Recording stream request received for stream ID: 1',
-      'TestCamera'
+      'TestCamera',
     )
   })
 
   it('should properly close recording stream with diagnostic logging', () => {
     // Test reason 6 specifically (STREAM FORMAT INCOMPATIBILITY)
     recordingDelegate.closeRecordingStream(1, 6)
-    
+
     expect(mockLogger.warn).toHaveBeenCalledWith(
       expect.stringContaining('STREAM FORMAT INCOMPATIBILITY'),
-      'TestCamera'
+      'TestCamera',
     )
-    
+
     // Test normal closure (reason 0)
     recordingDelegate.closeRecordingStream(2, 0)
-    
+
     expect(mockLogger.info).toHaveBeenCalledWith(
       expect.stringContaining('Recording ended normally'),
-      'TestCamera'
+      'TestCamera',
     )
   })
 })

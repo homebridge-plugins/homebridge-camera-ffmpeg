@@ -4,13 +4,13 @@ import type { Writable } from 'node:stream'
 import type { StreamRequestCallback } from 'homebridge'
 
 import type { Logger } from './logger.js'
+import type { FfmpegProgress } from './settings.js'
 import type { StreamingDelegate } from './streamingDelegate.js'
 
 import { spawn } from 'node:child_process'
 import os from 'node:os'
 import { env } from 'node:process'
 import readline from 'node:readline'
-import { FfmpegProgress } from './settings.js'
 
 export class FfmpegProcess {
   private readonly process: ChildProcessWithoutNullStreams
@@ -51,7 +51,7 @@ export class FfmpegProcess {
         callback()
         callback = undefined
       }
-      if (debug && line.match(/\[(panic|fatal|error)\]/)) { // For now only write anything out when debug is set
+      if (debug && /\[(?:panic|fatal|error)\]/.test(line)) { // For now only write anything out when debug is set
         log.error(line, cameraName)
       } else if (debug) {
         log.debug(line, cameraName, true)

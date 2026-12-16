@@ -9,6 +9,8 @@ export default antfu(
       markdown: true,
     },
     rules: {
+      'antfu/consistent-list-newline': 'off',
+      'antfu/reasonable-newline': 'off',
       'curly': ['error', 'multi-line'],
       'import/order': 0,
       'jsdoc/check-alignment': 'error',

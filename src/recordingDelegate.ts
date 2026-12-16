@@ -4,21 +4,18 @@ import type { Readable } from 'node:stream'
 
 import type { API, CameraController, CameraRecordingConfiguration, CameraRecordingDelegate, HAP, HDSProtocolSpecificErrorReason, RecordingPacket } from 'homebridge'
 
-import type { VideoConfig } from './settings.js'
 import type { Logger } from './logger.js'
-import type { Mp4Session } from './settings.js'
+import type { MP4Atom, Mp4Session, VideoConfig } from './settings.js'
 
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { createServer } from 'node:net'
 import { env } from 'node:process'
 
 import { APIEvent, AudioRecordingCodecType, H264Level, H264Profile } from 'homebridge'
 
 import { PreBuffer } from './prebuffer.js'
-
-import { MP4Atom, FFMpegFragmentedMP4Session, PREBUFFER_LENGTH, ffmpegPathString } from './settings.js'
+import { ffmpegPathString, PREBUFFER_LENGTH } from './settings.js'
 
 export async function listenServer(server: Server, log: Logger): Promise<number> {
   let isListening = false
@@ -109,7 +106,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     return Promise.resolve()
   }
 
-  async *handleRecordingStreamRequest(streamId: number): AsyncGenerator<RecordingPacket, any, any> {
+  async* handleRecordingStreamRequest(streamId: number): AsyncGenerator<RecordingPacket, any, any> {
     this.log.info(`Recording stream request received for stream ID: ${streamId}`, this.cameraName)
 
     if (!this.currentRecordingConfiguration) {
@@ -155,19 +152,18 @@ export class RecordingDelegate implements CameraRecordingDelegate {
 
         yield {
           data: fragmentBuffer,
-          isLast: false // We'll handle the last fragment properly when the stream ends
+          isLast: false, // We'll handle the last fragment properly when the stream ends
         }
       }
 
       // Send final packet to indicate end of stream
       this.log.info(`HKSV: Recording stream ${streamId} completed. Total fragments: ${fragmentCount}, total bytes: ${totalBytes}`, this.cameraName)
-
     } catch (error) {
       this.log.error(`Recording stream error: ${error}`, this.cameraName)
       // Send error indication
       yield {
         data: Buffer.alloc(0),
-        isLast: true
+        isLast: true,
       }
     } finally {
       // Cleanup
@@ -282,7 +278,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     }
   }
 
-  async * handleFragmentsRequests(configuration: CameraRecordingConfiguration, streamId: number): AsyncGenerator<Buffer, void, unknown> {
+  async* handleFragmentsRequests(configuration: CameraRecordingConfiguration, streamId: number): AsyncGenerator<Buffer, void, unknown> {
     let moofBuffer: Buffer | null = null
     let fragmentCount = 0
 
@@ -294,7 +290,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
         ? ['-profile:a', 'aac_low']
         : ['-profile:a', 'aac_eld']),
       '-ar', '32000',
-      //`${configuration.audioCodec.samplerate * 1000}`, // i see 3k here before, 3000 also will not work
+      // `${configuration.audioCodec.samplerate * 1000}`, // i see 3k here before, 3000 also will not work
       '-b:a',
       `${configuration.audioCodec.bitrate}k`,
       '-ac',
@@ -311,21 +307,21 @@ export class RecordingDelegate implements CameraRecordingDelegate {
 
     // HKSV-compatible H.264 parameters for recording
     const videoArgs: Array<string> = [
-      '-an', '-sn', '-dn',            // Disable audio/subtitles/data (audio handled separately)
+      '-an', '-sn', '-dn', // Disable audio/subtitles/data (audio handled separately)
       '-vcodec', 'libx264',
       '-pix_fmt', 'yuv420p',
-      '-profile:v', profile,          // Use configuration profile
-      '-level:v', level,              // Use configuration level
-      '-preset', 'veryfast',          // Faster than ultrafast for stability
+      '-profile:v', profile, // Use configuration profile
+      '-level:v', level, // Use configuration level
+      '-preset', 'veryfast', // Faster than ultrafast for stability
       '-tune', 'zerolatency',
       '-b:v', `${configuration.videoCodec.parameters.bitRate}k`, // Use configured bitrate
       '-maxrate', `${Math.floor(configuration.videoCodec.parameters.bitRate * 1.2)}k`, // 20% overhead
-      '-bufsize', `${configuration.videoCodec.parameters.bitRate * 2}k`,              // 2x bitrate for buffer
-      '-g', '30',                     // GOP size
-      '-keyint_min', '15',            // Minimum keyframe interval  
-      '-sc_threshold', '0',           // Disable scene change detection
+      '-bufsize', `${configuration.videoCodec.parameters.bitRate * 2}k`, // 2x bitrate for buffer
+      '-g', '30', // GOP size
+      '-keyint_min', '15', // Minimum keyframe interval
+      '-sc_threshold', '0', // Disable scene change detection
       '-force_key_frames', 'expr:gte(t,n_forced*1)', // Force keyframes every second
-      '-r', configuration.videoCodec.resolution[2].toString() // Use configured framerate
+      '-r', configuration.videoCodec.resolution[2].toString(), // Use configured framerate
     ]
 
     if (configuration?.audioCodec) {
@@ -424,8 +420,8 @@ export class RecordingDelegate implements CameraRecordingDelegate {
   }
 
   private startFFMPegFragmetedMP4Session(ffmpegPath: string, ffmpegInput: string[], videoOutputArgs: string[]): Promise<{
-    generator: AsyncIterable<{ header: Buffer; length: number; type: string; data: Buffer }>;
-    cp: import('node:child_process').ChildProcess;
+    generator: AsyncIterable<{ header: Buffer, length: number, type: string, data: Buffer }>
+    cp: import('node:child_process').ChildProcess
   }> {
     return new Promise((resolve, reject) => {
       const args: string[] = ['-hide_banner', ...ffmpegInput]
@@ -441,7 +437,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
         '-f', 'mp4',
         ...videoOutputArgs,
         '-movflags', 'frag_keyframe+empty_moov+default_base_moof+omit_tfhd_offset',
-        'pipe:1'
+        'pipe:1',
       )
 
       // Terminate any previous process quickly
@@ -451,7 +447,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
 
       this.process = spawn(ffmpegPath, args, {
         env,
-        stdio: ['pipe', 'pipe', 'pipe']
+        stdio: ['pipe', 'pipe', 'pipe'],
       })
 
       const cp = this.process
@@ -459,7 +455,9 @@ export class RecordingDelegate implements CameraRecordingDelegate {
 
       // Optimized MP4 generator
       async function* generator() {
-        if (!cp.stdout) throw new Error('FFmpeg stdout unavailable')
+        if (!cp.stdout) {
+          throw new Error('FFmpeg stdout unavailable')
+        }
 
         while (true) {
           try {
@@ -474,7 +472,9 @@ export class RecordingDelegate implements CameraRecordingDelegate {
             const data = await readLength(cp.stdout, length)
             yield { header, length, type, data }
           } catch (error) {
-            if (!processKilledIntentionally) throw error
+            if (!processKilledIntentionally) {
+              throw error
+            }
             break
           }
         }
@@ -496,7 +496,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
 
       cp.on('error', reject)
 
-      cp.on('exit', (code, signal) => {
+      cp.on('exit', (code) => {
         if (code !== 0 && !processKilledIntentionally && code !== 255) {
           this.log.warn(`FFmpeg exited with code ${code}`, this.cameraName)
         }
