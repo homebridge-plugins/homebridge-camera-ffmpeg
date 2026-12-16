@@ -13,6 +13,7 @@ import { RE2JS } from 're2js'
 
 import { FfmpegRun, stopAllFfmpeg } from './ffmpegRunner.js'
 import { Logger } from './logger.js'
+import { mayCarryImage, postedJpeg, readBody } from './postedImage.js'
 import { ffmpegPathString, getVersion, PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
 import { StreamingDelegate } from './streamingDelegate.js'
 
@@ -120,6 +121,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
   private mqttClient?: MqttClient
   // The state last published to each streaming topic, ON or OFF.
   private readonly streamingStates: Map<string, string> = new Map()
+  private readonly delegates: Map<string, StreamingDelegate> = new Map()
+  private warnedAboutPostedImages = false
   private httpServer?: http.Server
 
   constructor(log: Logging, config: PlatformConfig, api: API) {
@@ -289,6 +292,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     const delegate = new StreamingDelegate(this.log, cameraConfig, this.api, this.api.hap, accessory, this.config.videoProcessor)
 
     accessory.configureController(delegate.controller)
+    this.delegates.set(accessory.UUID, delegate)
 
     this.publishStreaming(delegate, cameraConfig)
 
@@ -717,14 +721,6 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
           response.end(JSON.stringify(results))
         }
 
-        // Read and drop any body, up to a limit.
-        let bodyBytes = 0
-        request.on('data', (chunk: Buffer) => {
-          bodyBytes += chunk.length
-          if (bodyBytes > MAX_HTTP_BODY_BYTES) {
-            request.destroy()
-          }
-        })
         request.on('error', () => {})
 
         if (request.method !== 'GET' && request.method !== 'POST') {
@@ -746,6 +742,41 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
             return
           }
         }
+
+        // An image posted with a motion or doorbell event becomes the camera's snapshot. Only with a
+        // token or on localhost: anyone else on the network could otherwise put pictures in HomeKit.
+        if (parsed && request.method === 'POST' && mayCarryImage(request.headers['content-type']) && /^\/?(?:motion|doorbell)\/?$/.test(parsed.path)) {
+          if (this.config.tokenhttp || this.config.localhttp) {
+            readBody(request).then((body) => {
+              const image = postedJpeg(body, request.headers['content-type'])
+              const accessory = this.accessories.find(candidate => candidate.displayName === parsed.name)
+              const delegate = accessory && this.delegates.get(accessory.UUID)
+              if (image && delegate) {
+                delegate.useSnapshot(image)
+              } else if (!image) {
+                this.log.warn('The request carried no JPEG image, so the snapshot comes from the camera.', parsed.name)
+              }
+              const results = this.httpHandler(parsed.path, parsed.name)
+              send(results.error ? 500 : 200, results)
+            }, (error: Error) => {
+              send(413, { error: true, message: error.message })
+            })
+            return
+          }
+          if (!this.warnedAboutPostedImages) {
+            this.warnedAboutPostedImages = true
+            this.log.warn('Ignoring an image posted to the HTTP server. Set an HTTP token (tokenhttp) or turn on HTTP Localhost Only to use posted images as snapshots.')
+          }
+        }
+
+        // Read and drop any body, up to a limit.
+        let bodyBytes = 0
+        request.on('data', (chunk: Buffer) => {
+          bodyBytes += chunk.length
+          if (bodyBytes > MAX_HTTP_BODY_BYTES) {
+            request.destroy()
+          }
+        })
 
         const results: AutomationReturn = parsed
           ? this.httpHandler(parsed.path, parsed.name)

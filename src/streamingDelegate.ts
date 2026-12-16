@@ -24,6 +24,8 @@ export const SNAPSHOT_TIMEOUT = 20 * 1000
 const RESIZE_TIMEOUT = 10 * 1000
 // No camera snapshot comes close to this. More means the source is a video stream, not an image.
 export const MAX_SNAPSHOT_BYTES = 20 * 1024 * 1024
+// How long an image posted with a motion or doorbell event stays the camera's snapshot.
+export const POSTED_SNAPSHOT_LIFETIME = 30 * 1000
 // How long a stream HomeKit prepared may wait for its start.
 export const PENDING_SESSION_TIMEOUT = 60 * 1000
 
@@ -318,6 +320,20 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       setTimeout(forget, 3 * 1000) // Expire cached snapshot after 3 seconds
     }, forget)
     return snapshotPromise
+  }
+
+  /**
+   * Answers snapshot requests with an image sent to the plugin, such as the picture an AI detector
+   * posts with its motion event, for a short while instead of a fresh one from the camera.
+   */
+  useSnapshot(image: Buffer, lifetime = POSTED_SNAPSHOT_LIFETIME): void {
+    const snapshotPromise = Promise.resolve(image)
+    this.snapshotPromise = snapshotPromise
+    setTimeout(() => {
+      if (this.snapshotPromise === snapshotPromise) {
+        this.snapshotPromise = undefined
+      }
+    }, lifetime).unref()
   }
 
   private fetchHttpSnapshot(url: string): Promise<Buffer> {

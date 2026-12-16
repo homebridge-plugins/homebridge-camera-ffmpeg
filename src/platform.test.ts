@@ -1,5 +1,6 @@
 import type { Server } from 'node:http'
 
+import { Buffer } from 'node:buffer'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { createServer as netServer } from 'node:net'
@@ -90,7 +91,7 @@ async function freePort(): Promise<number> {
   })
 }
 
-function send(port: number, path: string, options: { method?: string, headers?: Record<string, string>, body?: string, host?: string } = {}): Promise<{ status: number, body: any }> {
+function send(port: number, path: string, options: { method?: string, headers?: Record<string, string>, body?: string | Buffer, host?: string } = {}): Promise<{ status: number, body: any }> {
   return new Promise((resolve, reject) => {
     const request = httpRequest({ host: options.host ?? '127.0.0.1', port, path, method: options.method ?? 'GET', headers: options.headers }, (response) => {
       let body = ''
@@ -104,7 +105,7 @@ function send(port: number, path: string, options: { method?: string, headers?: 
   })
 }
 
-async function startPlatform(config: Record<string, unknown>): Promise<{ port: number, log: any, shutdown: () => void }> {
+async function startPlatform(config: Record<string, unknown>): Promise<{ port: number, log: any, shutdown: () => void, platform: FfmpegPlatform }> {
   const port = await freePort()
   const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
   const api: any = {
@@ -121,7 +122,22 @@ async function startPlatform(config: Record<string, unknown>): Promise<{ port: n
   platform.didFinishLaunching()
   await new Promise(resolve => servers[before].once('listening', resolve))
   const shutdown = (): void => api.on.mock.calls.find(([event]: [string]) => event === 'shutdown')[1]()
-  return { port, log, shutdown }
+  return { port, log, shutdown, platform }
+}
+
+const jpeg = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 0xFF, 0xD9])
+// A form as SynoAI posts it: the image part has a file name but no Content-Type.
+function imageForm(): { headers: Record<string, string>, body: Buffer } {
+  const boundary = 'b7c3d2'
+  return {
+    headers: { 'Content-Type': `multipart/form-data; boundary="${boundary}"` },
+    body: Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name=message\r\n\r\nPerson detected\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name=image; filename=Front.jpeg\r\n\r\n`),
+      jpeg,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]),
+  }
 }
 
 afterAll(() => {
@@ -133,9 +149,10 @@ afterAll(() => {
 describe('http automation server with a token', () => {
   let port: number
   let log: any
+  let platform: FfmpegPlatform
 
   beforeAll(async () => {
-    ({ port, log } = await startPlatform({ tokenhttp: 'correct horse' }))
+    ({ port, log, platform } = await startPlatform({ tokenhttp: 'correct horse' }))
   })
 
   beforeEach(() => {
@@ -167,6 +184,27 @@ describe('http automation server with a token', () => {
     expect(motion.updateCharacteristic).toHaveBeenLastCalledWith('MotionDetected', false)
   })
 
+  it('uses a JPEG posted with the event as the snapshot', async () => {
+    const useSnapshot = vi.fn()
+    ;(platform as any).delegates.set(accessory.UUID, { useSnapshot })
+
+    const response = await send(port, '/motion?Front%20Door&token=correct%20horse', { method: 'POST', ...imageForm() })
+
+    expect(response.status).toBe(200)
+    expect(useSnapshot).toHaveBeenCalledWith(jpeg)
+    expect(motion.updateCharacteristic).toHaveBeenLastCalledWith('MotionDetected', true)
+    expect((await send(port, '/doorbell?Front%20Door&token=correct%20horse', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg })).status).toBe(200)
+    expect(useSnapshot).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not read a posted image before the token is checked', async () => {
+    const useSnapshot = vi.fn()
+    ;(platform as any).delegates.set(accessory.UUID, { useSnapshot })
+
+    expect((await send(port, '/motion?Front%20Door', { method: 'POST', ...imageForm() })).status).toBe(401)
+    expect(useSnapshot).not.toHaveBeenCalled()
+  })
+
   it('refuses other methods', async () => {
     const response = await send(port, '/motion?Front%20Door&token=correct%20horse', { method: 'DELETE' })
     expect(response.status).toBe(405)
@@ -179,6 +217,16 @@ describe('http automation server without a token', () => {
     const { port, log } = await startPlatform({})
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('tokenhttp'))
     expect((await send(port, '/motion?Front%20Door')).status).toBe(200)
+  })
+
+  it('ignores posted images, which anyone on the network could send', async () => {
+    const { port, log, platform } = await startPlatform({})
+    const useSnapshot = vi.fn()
+    ;(platform as any).delegates.set(accessory.UUID, { useSnapshot })
+
+    expect((await send(port, '/motion?Front%20Door', { method: 'POST', ...imageForm() })).status).toBe(200)
+    expect(useSnapshot).not.toHaveBeenCalled()
+    expect(log.warn).toHaveBeenLastCalledWith(expect.stringContaining('Ignoring an image'))
   })
 })
 

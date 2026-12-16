@@ -14,7 +14,17 @@ If you make an HTTP call to `http://hostname:port/motion/reset?Camera%20Name` it
 
 Doorbell activation is also available by making a call to `http://hostname:port/doorbell?Camera%20Name`.
 
-Both GET and POST requests work. Anything a camera sends in the body of a POST is ignored.
+Both GET and POST requests work. Anything a camera sends in the body of a POST is ignored, except an image, as described below.
+
+### Sending the picture with the event
+
+A detector that confirms motion a few seconds later, such as SynoAI or another AI pipeline, can send the picture it analysed along with the event. HomeKit then shows that picture in the notification, instead of a fresh snapshot in which the person or car may already be gone.
+
+POST the JPEG image to `/motion?Camera%20Name` or `/doorbell?Camera%20Name`, either as the body with `Content-Type: image/jpeg`, or as a file in a `multipart/form-data` form. The image is the camera's snapshot for the next 30 seconds; after that, snapshots come from the camera again. Only JPEG images are used, up to 10 MB.
+
+This needs `tokenhttp` or `localhttp` (see below), so that nobody else on your network can put pictures in your notifications. Without either, the image is ignored and the event still triggers.
+
+For SynoAI, add a `Webhook` notifier with a `Url` such as `http://hostname:port/motion?Camera%20Name&token=YOUR_TOKEN`. Its defaults, the `POST` method with the image sent, are what the plugin needs.
 
 ### Security
 
