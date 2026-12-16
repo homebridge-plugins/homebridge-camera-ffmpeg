@@ -2,6 +2,56 @@
 
 All notable changes to this project will be documented in this file. This project uses [Semantic Versioning](https://semver.org/)
 
+## [4.3.0](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/compare/v4.2.0...v4.3.0) (unreleased)
+
+### Changes in behaviour
+
+* HomeKit Secure Video recordings carry the camera's audio only when `audio` is on for the camera and Record Audio is on in the Home app; otherwise the audio track is silent.
+* The prebuffer runs only while recording is on in the Home app.
+* Recordings use the x264 ultrafast preset, which produces the Constrained Baseline profile, at the size HomeKit asks for, and `videoFilter` applies to them.
+* The HTTP automation server answers GET and POST only.
+* `@homebridge/camera-utils` is no longer a dependency; the plugin uses `ffmpeg-for-homebridge` directly.
+
+### Features
+
+* publish to MQTT while the camera streams to HomeKit, with the new `streamTopic` setting ([3ee82d5](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/3ee82d5a6b5d4919ea935a61256239a10c8fcdee)), in [#1568](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1568)
+* use a JPEG posted with an HTTP motion or doorbell event as the snapshot ([2defbd7](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/2defbd79c770c60ccc566d1896d1f6ca110f7b7b)), in [#1568](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1568)
+* `acodec` setting, to send live audio as Opus with FFmpeg builds that have no libfdk_aac ([270da4b](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/270da4bab9bffd2d67dd0e28639664b5dfdcebcf)), in [#1568](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1568)
+* VAAPI and QSV hardware encoding for live video ([3cb0510](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/3cb0510bff98963267c7ac864fed894b88c87ecf)), in [#1566](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1566)
+* match MQTT messages with patterns ([bd9243c](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/bd9243ccc864cdceadcb8de1d0a8d5e5624dd652), [a0fe575](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/a0fe5754a3cf28b83317f6ae82ee121c4aa9ffb6)), in [#1371](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1371) by @tjmehta
+* FFmpeg-based motion detection, for cameras that cannot send their own motion events ([3756628](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/3756628412363473f578c194d40389eae08ca357), [d0b3cd3](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/d0b3cd356355bd0ca7efc247e18be61faab166f7), [c7e98f5](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/c7e98f58c05d2bd3831e92a0750c1ccb056614c1), [0d16fd3](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/0d16fd3873e5f459e00f982d416e2798dfef5ba7), [cfd15dc](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/cfd15dcf93c3080a2ade6ce56c09b4346503ed4d)), in [#1536](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1536) by @italomoraes
+* fetch `http://` and `https://` snapshot sources directly, without FFmpeg ([761b90c](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/761b90c529d9619f3979c3c1c509d4096b20f4dc), [ad51954](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/ad519545172189144402ca2e7368a84cb30c9278), [c9533c2](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/c9533c2f5c4e1be632d93293c751de16b5c86ee2)), in [#1535](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1535) by @italomoraes
+* optional token for the HTTP automation server ([c7a4382](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/c7a4382a1151b52a9885469b63db7e7e1da35320)), in [#1564](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1564)
+* show FFmpeg's error messages in the log without debug ([7cff897](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/7cff8978fec12e930ef9743cf116a7eeb1b981ba)), in [#1568](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1568)
+* HomeKit Secure Video settings in their own section, and a warning when nothing can trigger a recording ([027eee5](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/027eee54143efbbadb26f4e2714b6e8225d78e47)), in [#1568](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1568)
+
+### Bug Fixes
+
+* restart the prebuffer instead of stopping Homebridge when the camera stream ends ([e04222d](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/e04222d856daefab5aec5cffb6c884c583bfb94b)), in [#1564](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1564)
+* leave the camera's audio out of recordings unless audio is enabled ([4ed0838](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/4ed08380fc7c834b7ae9cecb0de97664055affe0)), in [#1564](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1564)
+* snapshot time limits, stream address check and FFmpeg exits ([6606896](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/6606896d7067ed5687d823209ee6c2c5777c80b1)), in [#1564](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1564)
+* hide stream keys and more password parameters in the log ([7ccafb1](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/7ccafb104262684c84319ace8e921aea81918e92)), in [#1564](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1564)
+* apply `videoFilter` to HomeKit Secure Video recordings ([32aefec](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/32aefec8009a0246b1ded343f4a9b1d8b56a4dff)), in [#1567](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1567)
+* forget live view sessions that HomeKit prepared but never started ([b0fd137](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/b0fd137363861086b21b8e151625a6f42b2142ec)), in [#1567](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1567)
+* close the MQTT connection and the HTTP server at shutdown ([88556c7](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/88556c7951bf010c0f2b5ebb29b3bfa3353754b7)), in [#1567](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1567)
+
+### Performance
+
+* encode HomeKit Secure Video recordings with less CPU ([7cef6af](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/7cef6afd72e7ced44f5855d12ee658f9af151066)), in [#1567](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1567)
+* run the prebuffer only while recording is on, keep only as much as a recording can use, and leave audio out of it when audio is off ([159efbe](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/159efbee4828df8e67f31c217b73f62befb9a057), [6ca1b4f](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/6ca1b4f9e1d7384af612c538aaf240c68bf35d7a), [2375e98](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/2375e98cf83e3d2f2212b682c8164937af85eddc)), in [#1567](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1567)
+* spend less on each snapshot ([61ce66f](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/61ce66fa0ee40078414a66cd811e2718128cb9ed)), in [#1567](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1567)
+* load less at startup ([0fe1a99](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/0fe1a99f221d9ba3ec9453387065c9363c44ffdd)), in [#1567](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1567)
+
+### Refactoring
+
+* start every FFmpeg through one runner, and pass the prebuffer's video through pipes instead of TCP ports ([c100448](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/c100448a2010a614de3f00f65bdf65a3514c462f), [6bf6aa4](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/6bf6aa4665448bee8fe7356c747353d14d75a1a8)), in [#1567](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1567)
+* build the FFmpeg commands as argument lists, with tests that record every command ([e2def7c](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/e2def7c631f5a630e8123166dc40c2f24030bd8d), [d4dc37b](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/d4dc37b31ac890702cf770b0d031b8df6310d4c3), [87b4659](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/87b46591898908e9b629437c480c5f22482633ef)), in [#1567](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1567), [#1568](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1568)
+
+### Documentation
+
+* a troubleshooting page, audio from a USB microphone, Hikvision motion events, and the scoped package in the install instructions ([4d5ed43](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/4d5ed435f8e90f5fb4df082bf2063672373365ce), [ee7246e](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/ee7246ea46e90f1d97cd53eaea5b9bc76e166f39), [270da4b](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/270da4bab9bffd2d67dd0e28639664b5dfdcebcf)), in [#1568](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1568)
+* drop settings the plugin no longer reads from the camera examples ([ad14956](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/commit/ad149567053e59595483d1542a845b0a254824d3)), in [#1568](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1568)
+
 ## [4.2.0](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/compare/v4.1.0...v4.2.0) (2026-12-16)
 
 ### Features
