@@ -1,4 +1,3 @@
-import type { ChildProcess } from 'node:child_process'
 import type { Server } from 'node:net'
 import type { Readable } from 'node:stream'
 
@@ -8,13 +7,11 @@ import type { Logger } from './logger.js'
 import type { MP4Atom, VideoConfig } from './settings.js'
 
 import { Buffer } from 'node:buffer'
-import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { env } from 'node:process'
-import readline from 'node:readline'
 
 import { APIEvent, AudioRecordingCodecType, H264Level, H264Profile } from 'homebridge'
 
+import { FfmpegRun } from './ffmpegRunner.js'
 import { PreBuffer } from './prebuffer.js'
 import { ffmpegPathString, PREBUFFER_LENGTH } from './settings.js'
 
@@ -228,10 +225,10 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     }
 
     // Kill any active FFmpeg processes for this stream
-    const process = this.activeFFmpegProcesses.get(streamId)
-    if (process && !process.killed) {
+    const run = this.activeFFmpegProcesses.get(streamId)
+    if (run?.running) {
       this.log.debug(`Terminating FFmpeg process for stream ${streamId}`, this.cameraName)
-      process.kill('SIGTERM')
+      run.stop()
       this.activeFFmpegProcesses.delete(streamId)
     }
   }
@@ -240,7 +237,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
   private readonly log: Logger
   private readonly cameraName: string
   private readonly videoConfig: VideoConfig
-  private process!: ChildProcess
+  private process?: FfmpegRun
 
   private readonly videoProcessor: string
   private controller?: CameraController
@@ -249,7 +246,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
 
   // Add fields for recording configuration and process management
   private currentRecordingConfiguration?: CameraRecordingConfiguration
-  private activeFFmpegProcesses = new Map<number, ChildProcess>()
+  private activeFFmpegProcesses = new Map<number, FfmpegRun>()
   private streamAbortControllers = new Map<number, AbortController>()
 
   constructor(log: Logger, cameraName: string, videoConfig: VideoConfig, api: API, hap: HAP, videoProcessor?: string) {
@@ -264,10 +261,10 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       this.preBuffer?.stop()
 
       // Cleanup active streams on shutdown
-      this.activeFFmpegProcesses.forEach((process, streamId) => {
-        if (!process.killed) {
+      this.activeFFmpegProcesses.forEach((run, streamId) => {
+        if (run.running) {
           this.log.debug(`Shutdown: Terminating FFmpeg process for stream ${streamId}`, this.cameraName)
-          process.kill('SIGTERM')
+          run.stop()
         }
       })
       this.activeFFmpegProcesses.clear()
@@ -401,15 +398,15 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     videoArgs.unshift(...mapArgs, ...audioArgs)
 
     // Start FFmpeg session with enhanced error handling
-    let session, cp, generator
+    let session, run, generator
     try {
       session = await this.startFFMPegFragmetedMP4Session(this.videoProcessor, ffmpegInput, videoArgs, silenceInput !== undefined)
-      cp = session.cp
+      run = session.run
       generator = session.generator
 
       // Track process for cleanup
-      this.activeFFmpegProcesses.set(streamId, cp)
-      this.log.debug(`HKSV: FFmpeg process started for stream ${streamId}, PID: ${cp.pid}`, this.cameraName)
+      this.activeFFmpegProcesses.set(streamId, run)
+      this.log.debug(`HKSV: FFmpeg process started for stream ${streamId}, PID: ${run.process.pid}`, this.cameraName)
     } catch (error) {
       this.log.error(`HKSV: Failed to start FFmpeg session: ${error}`, this.cameraName)
       throw new Error(`FFmpeg session startup failed: ${error}`)
@@ -446,16 +443,11 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     } catch (e) {
       this.log.debug(`Recording completed: ${e}`, this.cameraName)
     } finally {
-      // Fast cleanup. Keep the process in a const so the SIGKILL timer below
-      // never sees a reassigned variable.
-      const proc = cp
-      if (proc) {
-        proc.stdout?.destroy()
-        proc.stderr?.destroy()
-        if (!proc.killed) {
-          proc.kill('SIGTERM')
-          setTimeout(() => proc.killed || proc.kill('SIGKILL'), 2000)
-        }
+      // Stop FFmpeg; the runner kills it if it is still running two seconds later.
+      if (run) {
+        run.process.stdout?.destroy()
+        run.process.stderr?.destroy()
+        run.stop()
       }
 
       pending = []
@@ -467,7 +459,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
 
   private startFFMPegFragmetedMP4Session(ffmpegPath: string, ffmpegInput: string[], videoOutputArgs: string[], silentAudio: boolean): Promise<{
     generator: AsyncIterable<{ header: Buffer, length: number, type: string, data: Buffer }>
-    cp: import('node:child_process').ChildProcess
+    run: FfmpegRun
   }> {
     return new Promise((resolve, reject) => {
       const args: string[] = ['-hide_banner', ...ffmpegInput]
@@ -489,17 +481,21 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       )
 
       // Terminate any previous process quickly
-      if (this.process && !this.process.killed) {
-        this.process.kill('SIGKILL')
-      }
+      this.process?.kill()
 
-      this.process = spawn(ffmpegPath, args, {
-        env,
-        stdio: ['pipe', 'pipe', 'pipe'],
+      const run = new FfmpegRun({
+        path: ffmpegPath,
+        args,
+        quitOnStdin: false,
+        // Minimal stderr handling, line by line so that credentials in a URL are never split
+        onStderrLine: (line: string) => {
+          if (line.includes('error') || line.includes('Error')) {
+            this.log.error(`FFmpeg: ${line.trim()}`, this.cameraName)
+          }
+        },
       })
-
-      const cp = this.process
-      let processKilledIntentionally = false
+      this.process = run
+      const cp = run.process
 
       // Optimized MP4 generator
       async function* generator() {
@@ -520,7 +516,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
             const data = await readLength(cp.stdout, length)
             yield { header, length, type, data }
           } catch (error) {
-            if (!processKilledIntentionally) {
+            if (!run.stopping) {
               throw error
             }
             break
@@ -528,38 +524,18 @@ export class RecordingDelegate implements CameraRecordingDelegate {
         }
       }
 
-      // Minimal stderr handling, line by line so that credentials in a URL are never split
-      if (cp.stderr) {
-        readline.createInterface({ input: cp.stderr, terminal: false }).on('line', (line: string) => {
-          if (line.includes('error') || line.includes('Error')) {
-            this.log.error(`FFmpeg: ${line.trim()}`, this.cameraName)
-          }
-        })
-      }
-
       cp.on('spawn', () => {
-        resolve({ generator: generator(), cp })
+        resolve({ generator: generator(), run })
       })
 
       cp.on('error', reject)
 
       cp.on('exit', (code, signal) => {
         this.log.debug(`HKSV: FFmpeg process ${cp.pid} exited with code ${code}, signal ${signal}`, this.cameraName)
-        if (code !== 0 && !processKilledIntentionally && code !== 255) {
+        if (code !== 0 && !run.stopping && code !== 255) {
           this.log.warn(`FFmpeg exited with code ${code}`, this.cameraName)
         }
       })
-
-      // Fast cleanup
-      const cleanup = () => {
-        processKilledIntentionally = true
-        if (cp && !cp.killed) {
-          cp.kill('SIGTERM')
-          setTimeout(() => cp.killed || cp.kill('SIGKILL'), 2000)
-        }
-      }
-
-      ;(cp as any).cleanup = cleanup
     })
   }
 }

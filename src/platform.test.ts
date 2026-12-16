@@ -209,6 +209,8 @@ process.stderr.write('[info]       vendor_id       : [0][0][0][0]\\n')
 process.stderr.write('[Parsed_metadata_1 @ 0x1] [info] frame:0    pts:0       pts_time:0\\n')
 process.stderr.write('[Parsed_metadata_1 @ 0x1] [info] lavfi.scene_score=0.512000\\n')
 process.stderr.write('[Parsed_metadata_1 @ 0x1] [info] lavfi.scene_score=0.420000\\n')
+// Like FFmpeg, quit on "q".
+process.stdin.on('data', data => String(data).includes('q') && process.exit(0))
 setInterval(() => {}, 1000)
 `
 
@@ -316,10 +318,9 @@ describe('motion detection with FFmpeg', () => {
   it('stops its FFmpeg at shutdown', async () => {
     start('-i hang')
     const { process } = processes().get(accessory.UUID)
-    const exited = new Promise(resolve => process.once('close', resolve))
 
     shutdown()
-    await exited
+    expect(await process.exited).toMatchObject({ code: 0, signal: null })
     expect(processes().size).toBe(0)
   })
 })

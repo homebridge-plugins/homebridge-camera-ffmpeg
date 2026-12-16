@@ -170,7 +170,7 @@ describe('recording', () => {
     const fragments = delegate.handleFragmentsRequests(configuration, 1)
     const next = fragments.next()
     await vi.waitFor(() => expect(spawned).toHaveLength(1))
-    ;(delegate as any).process.stdout.end()
+    ;(delegate as any).process.process.stdout.end()
     await next.catch(() => {})
     return stable(spawned[0].args)
   }

@@ -6,19 +6,17 @@ import type { Logger } from './logger.js'
 import type { CameraConfig, PickPortOptions, ResolutionInfo, SessionInfo, VideoConfig } from './settings.js'
 
 import { Buffer } from 'node:buffer'
-import { spawn } from 'node:child_process'
 import { createSocket } from 'node:dgram'
 import http from 'node:http'
 import https from 'node:https'
 import { isIP } from 'node:net'
-import { env } from 'node:process'
-import readline from 'node:readline'
 
 import { defaultFfmpegPath } from '@homebridge/camera-utils'
 import { APIEvent, AudioRecordingCodecType, AudioRecordingSamplerate, AudioStreamingCodecType, AudioStreamingSamplerate, StreamRequestTypes } from 'homebridge'
 import { pickPort } from 'pick-port'
 
 import { FfmpegProcess } from './ffmpeg.js'
+import { FfmpegRun } from './ffmpegRunner.js'
 import { RecordingDelegate } from './recordingDelegate.js'
 import { FRAGMENTS_LENGTH, PREBUFFER_LENGTH } from './settings.js'
 
@@ -391,47 +389,39 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       + ` -loglevel error`
 
       this.log.debug(`Snapshot command: ${this.videoProcessor} ${ffmpegArgs}`, this.cameraName, this.videoConfig.debug)
-      const ffmpeg = spawn(this.videoProcessor, ffmpegArgs.split(/\s+/), { env })
+      const run = new FfmpegRun({
+        path: this.videoProcessor,
+        args: ffmpegArgs.split(/\s+/),
+        onStderrLine: (line: string) => {
+          if (this.videoConfig.debug && line.length > 0) { // For now only write anything out when debug is set
+            this.log.error(line, `${this.cameraName}] [Snapshot`)
+          }
+        },
+      })
+      const ffmpeg = run.process
 
-      let settled = false
       let failure: string | undefined
       const fail = (message: string): void => {
         failure ??= message
-        ffmpeg.kill('SIGKILL')
+        run.kill()
       }
       // A camera that stops answering would otherwise hold every later snapshot.
       const deadline = setTimeout(fail, SNAPSHOT_TIMEOUT, `Fetching the snapshot did not finish within ${SNAPSHOT_TIMEOUT / 1000} seconds.`)
 
       const snapshotChunks: Array<Buffer> = []
       let snapshotLength = 0
-      ffmpeg.stdout.on('data', (data: Buffer) => {
+      ffmpeg.stdout!.on('data', (data: Buffer) => {
         snapshotChunks.push(data)
         snapshotLength += data.length
         if (snapshotLength > MAX_SNAPSHOT_BYTES) {
           fail(`The snapshot is larger than ${MAX_SNAPSHOT_BYTES / 1024 / 1024} MB. Check stillImageSource.`)
         }
       })
-      ffmpeg.stdin.on('error', () => {})
-      ffmpeg.on('error', (error: Error) => {
+      run.exited.then(({ error }) => {
         clearTimeout(deadline)
-        if (!settled) {
-          settled = true
+        if (error) {
           reject(new Error(`FFmpeg process creation failed: ${error.message}`))
-        }
-      })
-      // Line by line, so that credentials in a URL are never split across two log lines.
-      readline.createInterface({ input: ffmpeg.stderr, terminal: false }).on('line', (line: string) => {
-        if (this.videoConfig.debug && line.length > 0) { // For now only write anything out when debug is set
-          this.log.error(line, `${this.cameraName}] [Snapshot`)
-        }
-      })
-      ffmpeg.on('close', () => {
-        clearTimeout(deadline)
-        if (settled) {
-          return
-        }
-        settled = true
-        if (!failure && snapshotLength > 0) {
+        } else if (!failure && snapshotLength > 0) {
           resolve(Buffer.concat(snapshotChunks))
         } else {
           reject(new Error(failure ?? 'Failed to fetch snapshot.'))
@@ -447,7 +437,8 @@ export class StreamingDelegate implements CameraStreamingDelegate {
         } -f image2 -`
 
       this.log.debug(`Resize command: ${this.videoProcessor} ${ffmpegArgs}`, this.cameraName, this.videoConfig.debug)
-      const ffmpeg = spawn(this.videoProcessor, ffmpegArgs.split(/\s+/), { env })
+      const run = new FfmpegRun({ path: this.videoProcessor, args: ffmpegArgs.split(/\s+/) })
+      const ffmpeg = run.process
 
       let done = false
       let deadline: NodeJS.Timeout | undefined
@@ -466,23 +457,19 @@ export class StreamingDelegate implements CameraStreamingDelegate {
         }
       }
       deadline = setTimeout(() => {
-        ffmpeg.kill('SIGKILL')
+        run.kill()
         finish(undefined, 'timed out')
       }, RESIZE_TIMEOUT)
 
       const resizeChunks: Array<Buffer> = []
-      ffmpeg.stdout.on('data', (data: Buffer) => {
+      ffmpeg.stdout!.on('data', (data: Buffer) => {
         resizeChunks.push(data)
       })
-      ffmpeg.on('error', (error: Error) => {
-        finish(undefined, `FFmpeg process creation failed: ${error.message}`)
+      run.exited.then(({ error }) => {
+        finish(error ? undefined : Buffer.concat(resizeChunks), error && `FFmpeg process creation failed: ${error.message}`)
       })
-      // FFmpeg can exit before it reads all of stdin. Without this listener, the EPIPE would crash Homebridge.
-      ffmpeg.stdin.on('error', () => {})
-      ffmpeg.on('close', () => {
-        finish(Buffer.concat(resizeChunks))
-      })
-      ffmpeg.stdin.end(snapshot)
+      // FFmpeg can exit before it reads all of stdin; the runner keeps that EPIPE from crashing Homebridge.
+      ffmpeg.stdin!.end(snapshot)
     })
   }
 

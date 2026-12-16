@@ -185,7 +185,7 @@ describe('preBuffer', () => {
 
     preBuffer.stop()
 
-    await waitFor(() => session.process.exitCode !== null || session.process.signalCode !== null)
+    await session.process.exited
     expect(warnings()).toEqual([])
     expect(preBuffer.ready).toBe(false)
   })

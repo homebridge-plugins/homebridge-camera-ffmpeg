@@ -271,7 +271,7 @@ describe('recording audio', () => {
     vi.spyOn(delegate as any, 'startFFMPegFragmetedMP4Session').mockImplementation(async (...args: any[]) => {
       const [, input, output, silentAudio] = args
       captured = [...input, ...(silentAudio ? ['-f', 'lavfi', '-i', 'anullsrc=cl=mono:r=32000'] : []), ...output]
-      return { cp: { pid: 1, killed: true, kill: vi.fn() }, generator: (async function* () {})() }
+      return { run: { process: { pid: 1 }, running: false, stop: vi.fn(), kill: vi.fn() }, generator: (async function* () {})() }
     })
     const fragments = delegate.handleFragmentsRequests(recordingConfiguration, 1)
     while (!(await fragments.next()).done) {

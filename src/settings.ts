@@ -1,9 +1,10 @@
 import type { Buffer } from 'node:buffer'
-import type { ChildProcess } from 'node:child_process'
-import type { Server, Socket } from 'node:net'
+import type { Server } from 'node:net'
 
 import type { PlatformAccessory, PlatformIdentifier, PlatformName, SRTPCryptoSuites } from 'homebridge'
 import type { Type } from 'pick-port'
+
+import type { FfmpegRun } from './ffmpegRunner.js'
 
 import { readFileSync } from 'node:fs'
 
@@ -117,7 +118,7 @@ export interface PrebufferFmp4 {
 
 export interface Mp4Session {
   server: Server
-  process: ChildProcess
+  process: FfmpegRun
 }
 
 export interface SessionInfo {
@@ -150,12 +151,6 @@ export interface MP4Atom {
   length: number
   type: string
   data: Buffer
-}
-
-export interface FFMpegFragmentedMP4Session {
-  socket: Socket
-  cp: ChildProcess
-  generator: AsyncGenerator<MP4Atom>
 }
 
 export interface PickPortOptions {

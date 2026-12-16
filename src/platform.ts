@@ -1,20 +1,17 @@
 import type { Buffer } from 'node:buffer'
-import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 
 import type { API, CharacteristicSetCallback, CharacteristicValue, DynamicPlatformPlugin, Logging, PlatformAccessory, PlatformConfig } from 'homebridge'
 
 import type { AutomationReturn, CameraConfig, FfmpegPlatformConfig, MqttAction } from './settings.js'
 
-import { spawn } from 'node:child_process'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import http from 'node:http'
-import { env } from 'node:process'
-import readline from 'node:readline'
 
 import { APIEvent, CharacteristicEventTypes, PlatformAccessoryEvent } from 'homebridge'
 import mqtt from 'mqtt'
 import { RE2JS } from 're2js'
 
+import { FfmpegRun, stopAllFfmpeg } from './ffmpegRunner.js'
 import { Logger } from './logger.js'
 import { ffmpegPathString, getVersion, PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
 import { StreamingDelegate } from './streamingDelegate.js'
@@ -98,7 +95,7 @@ const MOTION_MAX_RESTART_DELAY = 5 * 60 * 1000
 const MOTION_HEALTHY_RUN = 60 * 1000
 
 interface MotionDetectionInfo {
-  process?: ChildProcessWithoutNullStreams
+  process?: FfmpegRun
   restartTimeout?: NodeJS.Timeout
   lastMotionTime?: number
   restartDelay: number
@@ -182,6 +179,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       for (const uuid of this.motionDetectionProcesses.keys()) {
         this.stopMotionDetection(uuid)
       }
+      // Whatever else is still running, such as a snapshot being fetched.
+      stopAllFfmpeg()
     })
   }
 
@@ -544,18 +543,9 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       '-',
     ]
 
-    const motionProcess = spawn(videoProcessor, motionArgs, { env })
     const startTime = Date.now()
     let lastMessage: string | undefined
-    info.process = motionProcess
-    this.motionDetectionProcesses.set(accessory.UUID, info)
-
-    const stderr = readline.createInterface({
-      input: motionProcess.stderr,
-      terminal: false,
-    })
-
-    stderr.on('line', (line: string) => {
+    const onStderrLine = (line: string): void => {
       const match = line.match(/scene_score=([0-9.]+)/)
       if (match) {
         const score = Number.parseFloat(match[1])
@@ -575,15 +565,17 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
           lastMessage = problem[1].trim()
         }
       }
-    })
+    }
+    const motionProcess = new FfmpegRun({ path: videoProcessor, args: motionArgs, stdout: false, onStderrLine })
+    info.process = motionProcess
+    this.motionDetectionProcesses.set(accessory.UUID, info)
 
-    // Without this listener, a missing FFmpeg would crash Homebridge.
-    motionProcess.on('error', (error: Error) => {
-      this.log.error(`FFmpeg motion detection process error: ${error.message}`, cameraConfig.name)
-    })
-
-    motionProcess.on('close', (code: number | null) => {
-      if (info.process !== motionProcess) {
+    motionProcess.exited.then(({ code, error }) => {
+      if (error) {
+        this.log.error(`FFmpeg motion detection process error: ${error.message}`, cameraConfig.name)
+      }
+      // A process stopped on purpose is not restarted.
+      if (info.process !== motionProcess || motionProcess.stopping) {
         return
       }
       info.process = undefined
@@ -609,7 +601,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       if (info.restartTimeout) {
         clearTimeout(info.restartTimeout)
       }
-      info.process?.kill('SIGTERM')
+      info.process?.stop()
       this.motionDetectionProcesses.delete(uuid)
     }
   }

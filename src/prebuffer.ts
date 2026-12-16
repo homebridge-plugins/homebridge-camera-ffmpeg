@@ -4,12 +4,11 @@ import type { Logger } from './logger.js'
 import type { MP4Atom, Mp4Session, PrebufferFmp4 } from './settings.js'
 
 import { Buffer } from 'node:buffer'
-import { spawn } from 'node:child_process'
 import EventEmitter from 'node:events'
 import { createServer } from 'node:net'
-import { env } from 'node:process'
 import readline from 'node:readline'
 
+import { FfmpegRun } from './ffmpegRunner.js'
 import { listenServer, parseFragmentedMP4 } from './recordingDelegate.js'
 import { defaultPrebufferDuration } from './settings.js'
 
@@ -136,8 +135,18 @@ export class PreBuffer {
     args.push(...ffmpegOutput)
 
     // Keep stderr, so the log can say why FFmpeg stopped.
-    const cp = spawn(this.ffmpegPath, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
-    const created: Mp4Session = { server: fmp4OutputServer, process: cp }
+    const run = new FfmpegRun({
+      path: this.ffmpegPath,
+      args,
+      stdin: false,
+      onStderrLine: (line: string) => {
+        if (line.trim().length > 0) {
+          this.lastFfmpegError = line.trim()
+        }
+        this.log.debug(line, `${this.cameraName}] [Prebuffer`)
+      },
+    })
+    const created: Mp4Session = { server: fmp4OutputServer, process: run }
     session = created
     this.prebufferSession = created
     this.startTime = Date.now()
@@ -145,7 +154,7 @@ export class PreBuffer {
     this.lastFrame = 0
     this.lastFfmpegError = undefined
 
-    readline.createInterface({ input: cp.stdout!, terminal: false }).on('line', (line: string) => {
+    readline.createInterface({ input: run.process.stdout!, terminal: false }).on('line', (line: string) => {
       if (line.startsWith('frame=')) {
         const frame = Number.parseInt(line.slice(6), 10)
         if (frame > this.lastFrame) {
@@ -154,19 +163,9 @@ export class PreBuffer {
         }
       }
     })
-    readline.createInterface({ input: cp.stderr!, terminal: false }).on('line', (line: string) => {
-      if (line.trim().length > 0) {
-        this.lastFfmpegError = line.trim()
-      }
-      this.log.debug(line, `${this.cameraName}] [Prebuffer`)
-    })
-    // Without this listener, a missing FFmpeg would crash Homebridge.
-    cp.on('error', (error: Error) => {
-      this.end(created, `FFmpeg could not be started: ${error.message}`)
-    })
-    // 'close' comes after stderr is read, so the last FFmpeg message is known by then.
-    cp.on('close', (code: number | null, signal: NodeJS.Signals | null) => {
-      this.end(created, `FFmpeg exited with code ${code} and signal ${signal}`)
+    // FFmpeg has exited and stderr is read by then, so the last FFmpeg message is known.
+    run.exited.then(({ code, signal, error }) => {
+      this.end(created, error ? `FFmpeg could not be started: ${error.message}` : `FFmpeg exited with code ${code} and signal ${signal}`)
     })
 
     this.watchdog = setInterval(() => {
@@ -237,9 +236,7 @@ export class PreBuffer {
     session.server.close()
     this.socket?.destroy()
     this.socket = undefined
-    if (session.process.exitCode === null && session.process.signalCode === null) {
-      session.process.kill('SIGKILL')
-    }
+    session.process.kill()
 
     // The next FFmpeg run sends a new stream header.
     this.ftyp = undefined

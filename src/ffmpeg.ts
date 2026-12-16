@@ -1,4 +1,3 @@
-import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import type { Writable } from 'node:stream'
 
 import type { StreamRequestCallback } from 'homebridge'
@@ -7,15 +6,10 @@ import type { Logger } from './logger.js'
 import type { FfmpegProgress } from './settings.js'
 import type { StreamingDelegate } from './streamingDelegate.js'
 
-import { spawn } from 'node:child_process'
-import os from 'node:os'
-import { env } from 'node:process'
-import readline from 'node:readline'
+import { FfmpegRun } from './ffmpegRunner.js'
 
 export class FfmpegProcess {
-  private readonly process: ChildProcessWithoutNullStreams
-  private killTimeout?: NodeJS.Timeout
-  private stopping = false
+  private readonly run: FfmpegRun
   readonly stdin: Writable
 
   constructor(cameraName: string, sessionId: string, videoProcessor: string, ffmpegArgs: string, log: Logger, debug = false, delegate: StreamingDelegate, callback?: StreamRequestCallback) {
@@ -23,14 +17,25 @@ export class FfmpegProcess {
 
     let started = false
     const startTime = Date.now()
-    this.process = spawn(videoProcessor, ffmpegArgs.split(/\s+/), { env })
-    this.stdin = this.process.stdin
-    // Writing to FFmpeg after it exits fails with EPIPE. Without this listener, that would crash Homebridge.
-    this.stdin.on('error', (error: Error) => {
-      log.debug(`FFmpeg input error: ${error.message}`, cameraName, debug)
+    this.run = new FfmpegRun({
+      path: videoProcessor,
+      args: ffmpegArgs.split(/\s+/),
+      onStderrLine: (line: string) => {
+        if (callback) {
+          callback()
+          callback = undefined
+        }
+        if (debug && /\[(?:panic|fatal|error)\]/.test(line)) { // For now only write anything out when debug is set
+          log.error(line, cameraName)
+        } else if (debug) {
+          log.debug(line, cameraName, true)
+        }
+      },
     })
+    const process = this.run.process
+    this.stdin = process.stdin!
 
-    this.process.stdout.on('data', (data) => {
+    process.stdout!.on('data', (data) => {
       const progress = this.parseProgress(data)
       if (progress) {
         if (!started && progress.frame > 0) {
@@ -47,22 +52,7 @@ export class FfmpegProcess {
         }
       }
     })
-    const stderr = readline.createInterface({
-      input: this.process.stderr,
-      terminal: false,
-    })
-    stderr.on('line', (line: string) => {
-      if (callback) {
-        callback()
-        callback = undefined
-      }
-      if (debug && /\[(?:panic|fatal|error)\]/.test(line)) { // For now only write anything out when debug is set
-        log.error(line, cameraName)
-      } else if (debug) {
-        log.debug(line, cameraName, true)
-      }
-    })
-    this.process.on('error', (error: Error) => {
+    process.on('error', (error: Error) => {
       log.error(`FFmpeg process creation failed: ${error.message}`, cameraName)
       if (callback) {
         callback(new Error('FFmpeg process creation failed'))
@@ -70,15 +60,11 @@ export class FfmpegProcess {
       }
       delegate.stopStream(sessionId)
     })
-    this.process.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
-      if (this.killTimeout) {
-        clearTimeout(this.killTimeout)
-      }
-
+    process.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
       const message = `FFmpeg exited with code: ${code} and signal: ${signal}`
 
-      if (this.stopping) {
-        log.debug(`${message} (${this.process.killed ? 'Forced' : 'Expected'})`, cameraName, debug)
+      if (this.run.stopping) {
+        log.debug(`${message} (${signal === 'SIGKILL' ? 'Forced' : 'Expected'})`, cameraName, debug)
         return
       }
 
@@ -126,19 +112,11 @@ export class FfmpegProcess {
     }
   }
 
+  /**
+   * Asks FFmpeg to quit, and kills it if it has not after two seconds. FFmpeg for two-way audio has
+   * already read its whole input, so it gets SIGTERM instead.
+   */
   public stop(): void {
-    if (this.stopping) {
-      return
-    }
-    this.stopping = true
-    if (this.process.exitCode !== null || this.process.signalCode !== null) {
-      return
-    }
-    if (this.stdin.writable) {
-      this.stdin.write(`q${os.EOL}`)
-    }
-    this.killTimeout = setTimeout(() => {
-      this.process.kill('SIGKILL')
-    }, 2 * 1000)
+    this.run.stop()
   }
 }
