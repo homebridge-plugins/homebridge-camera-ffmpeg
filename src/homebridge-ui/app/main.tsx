@@ -2,7 +2,6 @@ import { render } from 'preact'
 
 import { connectHost } from './host.js'
 import { followHostTheme } from './theme.js'
-
 import './app.css'
 
 const root = document.getElementById('camera-ffmpeg-settings')
