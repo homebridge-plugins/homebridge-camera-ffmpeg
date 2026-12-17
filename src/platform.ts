@@ -3,6 +3,7 @@ import type { Buffer } from 'node:buffer'
 import type { API, CharacteristicSetCallback, CharacteristicValue, DynamicPlatformPlugin, Logging, PlatformAccessory, PlatformConfig } from 'homebridge'
 import type { MqttClient } from 'mqtt'
 
+import type { CameraIssue, CameraIssueCode } from './config/validate.js'
 import type { AutomationReturn, CameraConfig, FfmpegPlatformConfig, MqttAction } from './settings.js'
 
 import { createHash, timingSafeEqual } from 'node:crypto'
@@ -11,6 +12,7 @@ import http from 'node:http'
 import { APIEvent, CharacteristicEventTypes, PlatformAccessoryEvent } from 'homebridge'
 import { RE2JS } from 're2js'
 
+import { checkCameras } from './config/validate.js'
 import { FfmpegRun, stopAllFfmpeg } from './ffmpegRunner.js'
 import { Logger } from './logger.js'
 import { mayCarryImage, postedJpeg, readBody } from './postedImage.js'
@@ -21,6 +23,21 @@ const version = getVersion()
 
 // Automation requests need no body. Cameras may still POST their own event data; drop anything larger.
 const MAX_HTTP_BODY_BYTES = 64 * 1024
+
+// What the log says about each problem the start-up check finds in a camera's settings.
+const CAMERA_ISSUES: Record<CameraIssueCode, (issue: CameraIssue) => string> = {
+  nameMissing: issue => `One of your cameras has no name configured. It is named "${issue.detail}".`,
+  videoConfigMissing: () => 'The videoConfig section is missing from the config. This camera will be skipped.',
+  sourceMissing: () => 'There is no source configured for this camera. This camera will be skipped.',
+  sourceWithoutInput: () => 'The source for this camera is missing "-i", it is likely misconfigured.',
+  stillImageWithoutInput: () => 'The stillImageSource for this camera is missing "-i", it is likely misconfigured.',
+  videoFilterWithCopy: () => 'A videoFilter is defined, but the copy vcodec is being used. This will be ignored.',
+  acodecUnsupported: issue => `acodec "${issue.detail}" is not supported. Live audio uses libfdk_aac; set libopus for Opus.`,
+  recordingWithoutTrigger: () => 'HomeKit Secure Video records only when the motion sensor or the doorbell is triggered. '
+    + 'Turn on motion or doorbell for this camera, and a way to trigger it, such as MQTT, HTTP or FFmpeg motion detection.',
+  prebufferWithoutRecording: () => 'prebuffer only works with recording, which is off for this camera.',
+  nameDuplicate: () => 'Multiple cameras are configured with this name. Duplicate cameras will be skipped.',
+}
 
 /**
  * Splits an automation URL such as /motion?Camera%20Name&token=secret into its path, the camera
@@ -130,63 +147,22 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     this.api = api
     this.config = config as FfmpegPlatformConfig
 
-    this.config.cameras?.forEach((cameraConfig: CameraConfig) => {
-      let error = false
-
-      if (!cameraConfig.name) {
-        cameraConfig.name = `Camera ${this.cameraConfigs.size + 1}`
-        this.log.warn(`One of your cameras has no name configured. It is named "${cameraConfig.name}".`)
-      }
-      if (!cameraConfig.videoConfig) {
-        this.log.error('The videoConfig section is missing from the config. This camera will be skipped.', cameraConfig.name)
-        error = true
-      } else {
-        if (!cameraConfig.videoConfig.source) {
-          this.log.error('There is no source configured for this camera. This camera will be skipped.', cameraConfig.name)
-          error = true
+    const checked = checkCameras(Array.isArray(this.config.cameras) ? this.config.cameras : [])
+    this.config.cameras?.forEach((cameraConfig: CameraConfig, index: number) => {
+      const { name, issues } = checked[index]
+      cameraConfig.name = name
+      for (const issue of issues) {
+        const message = CAMERA_ISSUES[issue.code](issue)
+        if (issue.code === 'videoConfigMissing' || issue.code === 'sourceMissing') {
+          this.log.error(message, name)
+        } else if (issue.code === 'nameMissing') {
+          this.log.warn(message)
         } else {
-          const sourceArgs = cameraConfig.videoConfig.source.split(/\s+/)
-          if (!sourceArgs.includes('-i')) {
-            this.log.warn('The source for this camera is missing "-i", it is likely misconfigured.', cameraConfig.name)
-          }
-        }
-        if (cameraConfig.videoConfig.stillImageSource) {
-          const stillSource = cameraConfig.videoConfig.stillImageSource.trim()
-          // Check if it's a direct HTTP/HTTPS URL (doesn't need -i)
-          const isDirectUrl = /^https?:\/\/\S+$/.test(stillSource)
-
-          if (!isDirectUrl) {
-            // Only validate FFmpeg-style sources
-            const stillArgs = stillSource.split(/\s+/)
-            if (!stillArgs.includes('-i')) {
-              this.log.warn('The stillImageSource for this camera is missing "-i", it is likely misconfigured.', cameraConfig.name)
-            }
-          }
-        }
-        if (cameraConfig.videoConfig.vcodec === 'copy' && cameraConfig.videoConfig.videoFilter) {
-          this.log.warn('A videoFilter is defined, but the copy vcodec is being used. This will be ignored.', cameraConfig.name)
-        }
-        const acodec = cameraConfig.videoConfig.acodec
-        if (acodec && !['libfdk_aac', 'libopus', 'opus'].includes(acodec)) {
-          this.log.warn(`acodec "${acodec}" is not supported. Live audio uses libfdk_aac; set libopus for Opus.`, cameraConfig.name)
-        }
-        if (cameraConfig.videoConfig.recording && !cameraConfig.motion && !cameraConfig.doorbell) {
-          this.log.warn('HomeKit Secure Video records only when the motion sensor or the doorbell is triggered. '
-            + 'Turn on motion or doorbell for this camera, and a way to trigger it, such as MQTT, HTTP or FFmpeg motion detection.', cameraConfig.name)
-        }
-        if (cameraConfig.videoConfig.prebuffer && !cameraConfig.videoConfig.recording) {
-          this.log.warn('prebuffer only works with recording, which is off for this camera.', cameraConfig.name)
+          this.log.warn(message, name)
         }
       }
-
-      if (!error) {
-        const uuid = this.api.hap.uuid.generate(cameraConfig.name ?? `Camera ${this.cameraConfigs.size + 1}`)
-        if (this.cameraConfigs.has(uuid)) {
-          // Camera names must be unique
-          this.log.warn('Multiple cameras are configured with this name. Duplicate cameras will be skipped.', cameraConfig.name)
-        } else {
-          this.cameraConfigs.set(uuid, cameraConfig)
-        }
+      if (!issues.some(issue => issue.skipsCamera)) {
+        this.cameraConfigs.set(this.api.hap.uuid.generate(name), cameraConfig)
       }
     })
 

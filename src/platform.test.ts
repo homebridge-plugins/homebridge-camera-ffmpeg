@@ -495,4 +495,27 @@ describe('configuration checks', () => {
   it('names a camera that has no name, and keeps it', () => {
     expect(warnings({ videoConfig: { source: '-i rtsp://camera' } })).toEqual(['One of your cameras has no name configured. It is named "Camera 1".'])
   })
+
+  it('skips a camera without a usable source, and the second of two with one name', () => {
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+    const api: any = { on: vi.fn(), hap: { uuid: { generate: (name: string) => name } } }
+    const cameras = [
+      { name: 'A', videoConfig: { source: '-i rtsp://a' } },
+      { name: 'B' },
+      { name: 'C', videoConfig: { source: 554 } },
+      { name: 'A', videoConfig: { source: '-i rtsp://a2' } },
+      { videoConfig: { source: 'rtsp://d' } },
+    ]
+    const platform: any = new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras } as any, api)
+    expect([...platform.cameraConfigs.keys()]).toEqual(['A', 'Camera 2'])
+    expect(log.error.mock.calls).toEqual([
+      ['[B] The videoConfig section is missing from the config. This camera will be skipped.'],
+      ['[C] There is no source configured for this camera. This camera will be skipped.'],
+    ])
+    expect(log.warn.mock.calls).toEqual([
+      ['[A] Multiple cameras are configured with this name. Duplicate cameras will be skipped.'],
+      ['One of your cameras has no name configured. It is named "Camera 2".'],
+      ['[Camera 2] The source for this camera is missing "-i", it is likely misconfigured.'],
+    ])
+  })
 })
