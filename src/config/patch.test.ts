@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { docConfigs } from './docSamples.test.helper.js'
+import { cyclicConfig, oddConfigs } from './oddConfigs.test.helper.js'
 import { addCamera, cameraList, cameraState, exportConfig, isChanged, loadConfig, originalAt, platformBlock, removeCamera, removedCameras, removeValue, restoreCamera, revertCamera, setValue, valueAt } from './patch.js'
 
 // The settings page runs this module in the browser.
@@ -54,35 +55,7 @@ describe('a draft nobody edited', () => {
 })
 
 describe('odd configs (RT-2)', () => {
-  const cyclic: Record<string, unknown> = { name: 'Camera FFmpeg' }
-  cyclic.cameras = [cyclic]
-  const odd: Record<string, unknown> = {
-    'no block at all': [],
-    'two blocks': [{ platform: 'Camera-ffmpeg', cameras: [] }, { platform: 'Camera-ffmpeg', name: 'Second', cameras: [{ name: 'B' }] }],
-    'a block without cameras': [{ platform: 'Camera-ffmpeg', name: 'Camera FFmpeg' }],
-    'an empty camera list': [{ cameras: [], platform: 'Camera-ffmpeg' }],
-    'unknown keys at every level': [{ zeta: 1, platform: 'Camera-ffmpeg', cameras: [{ beta: [1, { c: null }], name: 'A', videoConfig: { source: '-i x', alpha: { deep: true } }, mqtt: { extra: 'y' } }], alpha: 'z' }],
-    'a child bridge': [{ name: 'Camera FFmpeg', cameras: [], _bridge: { username: '0E:11:22:33:44:55', port: 51999, name: '' }, platform: 'Camera-ffmpeg' }],
-    'numbers written as text': [{ porthttp: '8080', portmqtt: '1883', cameras: [{ name: 'A', motionTimeout: '5', videoConfig: { source: '-i x', maxWidth: '1280', maxFPS: '15', packetSize: '188' } }] }],
-    'null, false, zero and empty text': [{ mqtt: null, videoProcessor: '', cameras: [{ name: null, motion: null, motionTimeout: 0, videoConfig: { source: '', audio: false, maxBitrate: null, vcodec: '' }, mqtt: null }] }],
-    'two cameras with one name': [{ cameras: [{ name: 'A', videoConfig: { source: '-i x' } }, { name: 'A', videoConfig: { source: '-i y' } }] }],
-    'a camera without videoConfig': [{ cameras: [{ name: 'A' }, {}] }],
-    'keys older versions used': [{ cameras: [{ name: 'A', unbridge: true, uploader: true, videoConfig: { source: '-i x', vflip: true, hflip: false, additionalCommandline: '-tune zerolatency', mapvideo: '0:0' } }] }],
-    'keys later versions use': [{ cameras: [{ name: 'A', homekitForm: 'modern', template: 'reolink/rlc-410w', onvif: { address: 'http://camera/onvif/device_service', events: true, motion: { end: 'auto', hold: 30 } }, videoConfig: { source: '-i x' } }] }],
-    'a source that is not text': [{ cameras: [{ name: 'A', videoConfig: { source: 554, stillImageSource: ['-i', 'x'], subSource: {} } }] }],
-    'a videoConfig that is not a section': [{ cameras: [{ name: 'A', videoConfig: '-i x' }, { name: 'B', videoConfig: null }, { name: 'C', videoConfig: [] }] }],
-    'a key named __proto__': JSON.parse('[{"cameras":[{"name":"A","__proto__":{"x":1},"videoConfig":{"__proto__":1,"source":"-i x"}}],"__proto__":null}]'),
-    'empty sections': [{ cameras: [{ name: 'A', videoConfig: {}, mqtt: {} }] }],
-    'cameras that is not a list': [{ platform: 'Camera-ffmpeg', cameras: { name: 'A' } }],
-    'cameras that is text': [{ cameras: 'none' }],
-    'a camera that is not a section': [{ cameras: [{ name: 'A' }, 'B', null, 7, ['C']] }],
-    'a block that is not a section': ['Camera-ffmpeg'],
-    'a block that is null': [null, { cameras: [] }],
-    'something other than a list': { platform: 'Camera-ffmpeg', cameras: [] },
-    'text': 'config',
-    'nothing': undefined,
-    'null': null,
-  }
+  const odd = oddConfigs()
 
   for (const [name, blocks] of Object.entries(odd)) {
     it(`gives back ${name}`, () => {
@@ -135,7 +108,7 @@ describe('odd configs (RT-2)', () => {
       expect(addCamera(draft, { name: 'New' })).toBe(draft)
       expect(cameraList(draft)).toEqual([])
     }
-    const draft = loadConfig([cyclic])
+    const draft = loadConfig([cyclicConfig()])
     expect(draft.shape).toBe('unreadable')
     expect(exportConfig(draft)).toBe(draft.original)
   })
