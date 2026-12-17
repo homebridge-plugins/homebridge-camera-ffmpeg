@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { splitArgs } from '../ffmpeg/args.js'
+import { splitArgs } from '../ffmpeg/splitArgs.js'
 import { docStrings } from './docSamples.test.helper.js'
 import { parseSource, parseStillImageSource, serializeSource, sourceAddress, transportOf, withTransport } from './sourceParser.js'
 

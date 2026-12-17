@@ -1,11 +1,15 @@
 /**
  * The FFmpeg command lines for live views and snapshots, built from a camera's videoConfig.
  *
- * Everything here is a pure function with no runtime imports, so the settings UI's server can build
- * the same command lines as the plugin without loading Homebridge. Keep it that way: only type
- * imports, which TypeScript removes.
+ * Everything here is a pure function, so the settings UI's server can build the same command lines
+ * as the plugin without loading Homebridge. Keep it that way: from the plugin's other modules only
+ * type imports, which TypeScript removes.
  */
 import type { ResolutionInfo, VideoConfig } from '../settings.js'
+
+import { splitArgs } from './splitArgs.js'
+
+export { splitArgs }
 
 export type HardwareFrames = 'vaapi' | 'qsv'
 
@@ -21,11 +25,6 @@ const HARDWARE_FILTER = /hwupload|hwmap|hwdownload|_vaapi|_qsv|vpp_|_cuda|_npp|_
  */
 export function useOpus(acodec?: string): boolean {
   return acodec === 'libopus' || acodec === 'opus'
-}
-
-/** Splits a command line the user wrote, such as `source`, into FFmpeg arguments. */
-export function splitArgs(commandLine?: string): Array<string> {
-  return (commandLine ?? '').split(/\s+/).filter(arg => arg.length > 0)
 }
 
 /**

@@ -8,7 +8,7 @@
  *
  * Runs in the browser and in Node. Keep it free of Node and Homebridge imports.
  */
-import { splitArgs } from '../ffmpeg/args.js'
+import { splitArgs } from '../ffmpeg/splitArgs.js'
 
 /** An FFmpeg option in front of `-i`: a flag, or an option and its value. */
 export type InputOption = [flag: string] | [option: string, value: string]

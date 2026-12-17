@@ -4,7 +4,7 @@
  *
  * Runs in the browser and in Node. Keep it free of Node and Homebridge imports.
  */
-import { splitArgs } from '../ffmpeg/args.js'
+import { splitArgs } from '../ffmpeg/splitArgs.js'
 
 export type CameraIssueCode
   = | 'nameMissing'
