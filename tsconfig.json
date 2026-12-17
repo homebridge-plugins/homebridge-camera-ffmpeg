@@ -22,6 +22,8 @@
     "src"
   ],
   "exclude": [
-    "**/*.spec.ts"
+    "**/*.spec.ts",
+    "src/homebridge-ui/app",
+    "src/homebridge-ui/dev"
   ]
 }

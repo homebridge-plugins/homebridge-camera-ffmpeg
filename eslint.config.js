@@ -47,4 +47,19 @@ export default antfu(
       'no-undef': 0, // Disable the no-undef rule
     },
   },
+  {
+    // The settings page runs these in the browser: no Node, no Homebridge, and none of the
+    // plugin's modules that load either. Types are fine, TypeScript removes them.
+    files: ['src/config/**/*.ts', 'src/homebridge-ui/app/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.*'],
+    rules: {
+      'ts/no-restricted-imports': ['error', {
+        patterns: [{
+          group: ['node:*', 'homebridge', 'ffmpeg-for-homebridge', '**/settings.js', '**/platform.js', '**/logger.js', '**/runtimeFacts.js'],
+          allowTypeImports: true,
+          message: 'This module also runs in the browser.',
+        }],
+      }],
+    },
+  },
 )
