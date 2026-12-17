@@ -2,7 +2,8 @@ import antfu from '@antfu/eslint-config'
 
 export default antfu(
   {
-    ignores: ['api-docs', 'dist', 'docs'],
+    // The settings page's tsconfig files: the rules below are not all written for JSON.
+    ignores: ['api-docs', 'dist', 'docs', 'src/**/tsconfig*.json'],
     jsx: false,
     typescript: true,
     formatters: {

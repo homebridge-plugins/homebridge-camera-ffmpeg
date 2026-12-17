@@ -74,7 +74,7 @@
     "lint": "eslint src",
     "lint:fix": "eslint src --fix",
     "watch": "npm run build && npm link && nodemon",
-    "plugin-ui": "tsc -p tsconfig.ui.json && vite build",
+    "plugin-ui": "tsc -p src/homebridge-ui/app && tsc -p src/homebridge-ui/app/tsconfig.test.json && vite build",
     "ui:dev": "vite --open /src/homebridge-ui/dev/index.html",
     "build": "npm run clean && tsc && npm run plugin-ui",
     "prepublishOnly": "npm run lint && npm run build && npm run docs && npm run docs:lint",

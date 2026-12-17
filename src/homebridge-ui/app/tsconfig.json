@@ -1,13 +1,15 @@
 {
-  "extends": "./tsconfig.json",
+  "extends": "../../../tsconfig.json",
   "compilerOptions": {
     "jsx": "react-jsx",
     "jsxImportSource": "preact",
     "noEmit": true
   },
   "include": [
-    "src/homebridge-ui/app",
-    "src/homebridge-ui/dev"
+    ".",
+    "../dev"
   ],
-  "exclude": []
+  "exclude": [
+    "**/*.test.*"
+  ]
 }
