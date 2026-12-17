@@ -2,6 +2,7 @@ import type { Socket } from 'node:dgram'
 
 import type { API, AudioRecordingCodec, CameraController, CameraControllerOptions, CameraStreamingDelegate, HAP, PlatformAccessory, PrepareStreamCallback, PrepareStreamRequest, PrepareStreamResponse, SnapshotRequest, SnapshotRequestCallback, StartStreamRequest, StreamingRequest, StreamRequestCallback, VideoInfo } from 'homebridge'
 
+import type { HardwareFrames } from './ffmpeg/args.js'
 import type { Logger } from './logger.js'
 import type { CameraConfig, PickPortOptions, ResolutionInfo, SessionInfo, VideoConfig } from './settings.js'
 
@@ -15,9 +16,10 @@ import { APIEvent, AudioRecordingCodecType, AudioRecordingSamplerate, AudioStrea
 import { pickPort } from 'pick-port'
 
 import { FfmpegProcess } from './ffmpeg.js'
+import * as args from './ffmpeg/args.js'
 import { FfmpegRun } from './ffmpegRunner.js'
 import { RecordingDelegate } from './recordingDelegate.js'
-import { ffmpegPathString, FRAGMENTS_LENGTH, PREBUFFER_LENGTH, softwareVideoFilters, withInputOptions } from './settings.js'
+import { ffmpegPathString, FRAGMENTS_LENGTH, PREBUFFER_LENGTH } from './settings.js'
 
 // Give up on a snapshot after this long. HomeKit stops waiting at about the same time.
 export const SNAPSHOT_TIMEOUT = 20 * 1000
@@ -29,44 +31,8 @@ export const POSTED_SNAPSHOT_LIFETIME = 30 * 1000
 // How long a stream HomeKit prepared may wait for its start.
 export const PENDING_SESSION_TIMEOUT = 60 * 1000
 
-export type HardwareFrames = 'vaapi' | 'qsv'
-
-/**
- * Whether live audio uses Opus instead of AAC-ELD. FFmpeg builds without libfdk_aac, such as most
- * Linux distributions' own, cannot encode AAC-ELD, but they have libopus.
- */
-export function useOpus(acodec?: string): boolean {
-  return acodec === 'libopus' || acodec === 'opus'
-}
-
-/** Splits a command line the user wrote, such as `source`, into FFmpeg arguments. */
-export function splitArgs(commandLine?: string): Array<string> {
-  return (commandLine ?? '').split(/\s+/).filter(arg => arg.length > 0)
-}
-
-/**
- * The kind of GPU frames a hardware encoder takes, such as vaapi for h264_vaapi, or undefined for an
- * encoder that takes frames in system memory.
- */
-export function hardwareFrames(vcodec: string): HardwareFrames | undefined {
-  const match = /_(vaapi|qsv)$/.exec(vcodec)
-  return match ? match[1] as HardwareFrames : undefined
-}
-
-/**
- * FFmpeg expressions for a size within width x height (0 for no limit) that keeps the aspect ratio,
- * never enlarges, and is even, as H.264 needs.
- */
-export function boundedSizeExpressions(width: number, height: number): { width: string, height: string } {
-  let factor = '1'
-  if (width > 0) {
-    factor = `min(${factor},${width}/iw)`
-  }
-  if (height > 0) {
-    factor = `min(${factor},${height}/ih)`
-  }
-  return { width: `trunc(iw*${factor}/2)*2`, height: `trunc(ih*${factor}/2)*2` }
-}
+export type { HardwareFrames } from './ffmpeg/args.js'
+export { boundedSizeExpressions, hardwareFrames, splitArgs, useOpus } from './ffmpeg/args.js'
 
 /**
  * Checks the address HomeKit asks us to stream to. It goes into the FFmpeg command line and into
@@ -178,7 +144,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
           twoWayAudio: !!this.videoConfig.returnAudioTarget,
           // HomeKit takes AAC-ELD or Opus. Only one is offered, so that it uses the encoder the user chose.
           codecs: [
-            useOpus(this.videoConfig.acodec)
+            args.useOpus(this.videoConfig.acodec)
               ? { type: AudioStreamingCodecType.OPUS, samplerate: [AudioStreamingSamplerate.KHZ_16, AudioStreamingSamplerate.KHZ_24] }
               : { type: AudioStreamingCodecType.AAC_ELD, samplerate: AudioStreamingSamplerate.KHZ_16 },
           ],
@@ -227,72 +193,12 @@ export class StreamingDelegate implements CameraStreamingDelegate {
   }
 
   private determineResolution(request: SnapshotRequest | VideoInfo, isSnapshot: boolean, hardware?: HardwareFrames): ResolutionInfo {
-    const resInfo: ResolutionInfo = {
-      width: request.width,
-      height: request.height,
-    }
-    if (!isSnapshot) {
-      if (this.videoConfig.maxWidth !== undefined
-        && (this.videoConfig.forceMax || request.width > this.videoConfig.maxWidth)) {
-        resInfo.width = this.videoConfig.maxWidth
-      }
-      if (this.videoConfig.maxHeight !== undefined
-        && (this.videoConfig.forceMax || request.height > this.videoConfig.maxHeight)) {
-        resInfo.height = this.videoConfig.maxHeight
-      }
-    }
-
-    const filters: Array<string> = this.videoConfig.videoFilter?.split(',') || []
-    const noneFilter = filters.indexOf('none')
-    if (noneFilter >= 0) {
-      filters.splice(noneFilter, 1)
-    }
-    // Snapshots are decoded and encoded in software.
-    resInfo.snapFilter = softwareVideoFilters(this.videoConfig.videoFilter)
-    if (noneFilter < 0 && hardware) {
-      // Hardware encoders take frames in GPU memory: upload them, which passes through frames that a
-      // hardware decoder left there, then scale on the GPU. The aspect ratio is kept in the size
-      // expressions, since not every FFmpeg version has force_original_aspect_ratio for these filters.
-      filters.push(`format=nv12|${hardware}`, hardware === 'qsv' ? 'hwupload=extra_hw_frames=64' : 'hwupload')
-      if (resInfo.width > 0 || resInfo.height > 0) {
-        const size = boundedSizeExpressions(resInfo.width, resInfo.height)
-        filters.push(`scale_${hardware}=w='${size.width}':h='${size.height}'`)
-      }
-    } else if ((noneFilter < 0) && (resInfo.width > 0 || resInfo.height > 0)) {
-      resInfo.resizeFilter = `scale=${resInfo.width > 0 ? `'min(${resInfo.width},iw)'` : 'iw'}:${resInfo.height > 0 ? `'min(${resInfo.height},ih)'` : 'ih'
-      }:force_original_aspect_ratio=decrease`
-      filters.push(resInfo.resizeFilter)
-      filters.push('scale=trunc(iw/2)*2:trunc(ih/2)*2') // Force to fit encoder restrictions
-    }
-
-    if (filters.length > 0) {
-      resInfo.videoFilter = filters.join(',')
-    }
-
-    return resInfo
+    return args.resolution(this.videoConfig, request, isSnapshot, hardware)
   }
 
-  /**
-   * Decides how to fetch the snapshot. A plain http(s) URL is downloaded directly, which is faster
-   * and lighter than FFmpeg. FFmpeg still fetches it when it carries a user name and password,
-   * since Node would send them in clear Basic authentication where FFmpeg answers Digest, and
-   * when a filter must be applied to the snapshot.
-   */
+  /** How to fetch the snapshot: see {@link args.snapshotSource}. */
   snapshotSource(snapFilter?: string): { url: string } | { ffmpegInput: string } {
-    const source = (this.videoConfig.stillImageSource || this.videoConfig.source!).trim()
-    if (!/^https?:\/\/\S+$/.test(source)) {
-      return { ffmpegInput: source }
-    }
-    let url: URL
-    try {
-      url = new URL(source)
-    } catch {
-      return { ffmpegInput: `-i ${source}` }
-    }
-    if (url.username || url.password || snapFilter) {
-      return { ffmpegInput: `-i ${source}` }
-    }
-    return { url: source }
+    return args.snapshotSource(this.videoConfig, snapFilter)
   }
 
   fetchSnapshot(snapFilter?: string): Promise<Buffer> {
@@ -412,19 +318,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
 
   private fetchFfmpegSnapshot(input: string, snapFilter?: string): Promise<Buffer> {
     return new Promise((resolve, reject) => {
-      // One decoder thread: FFmpeg would otherwise decode several frames to deliver one.
-      const ffmpegArgs = [
-        ...withInputOptions(splitArgs(input), ['-threads', '1']),
-        '-frames:v',
-        '1',
-        ...(snapFilter ? ['-filter:v', snapFilter] : []),
-        '-f',
-        'image2',
-        '-',
-        '-hide_banner',
-        '-loglevel',
-        'error',
-      ]
+      const ffmpegArgs = args.snapshot(input, snapFilter)
 
       this.log.debug(`Snapshot command: ${this.videoProcessor} ${ffmpegArgs.join(' ')}`, this.cameraName, this.videoConfig.debug)
       const run = new FfmpegRun({
@@ -488,7 +382,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
 
   resizeSnapshot(snapshot: Buffer, resizeFilter?: string): Promise<Buffer> {
     return new Promise<Buffer>((resolve) => {
-      const ffmpegArgs = ['-i', 'pipe:', '-frames:v', '1', ...(resizeFilter ? ['-filter:v', resizeFilter] : []), '-f', 'image2', '-']
+      const ffmpegArgs = args.resizeSnapshot(resizeFilter)
 
       this.log.debug(`Resize command: ${this.videoProcessor} ${ffmpegArgs.join(' ')}`, this.cameraName, this.videoConfig.debug)
       const run = new FfmpegRun({ path: this.videoProcessor, args: ffmpegArgs })
@@ -608,113 +502,53 @@ export class StreamingDelegate implements CameraStreamingDelegate {
   private startStream(request: StartStreamRequest, callback: StreamRequestCallback): void {
     const sessionInfo = this.pendingSessions.get(request.sessionID)
     if (sessionInfo) {
-      const vcodec = this.videoConfig.vcodec || 'libx264'
-      const hardware = hardwareFrames(vcodec)
-      const mtu = this.videoConfig.packetSize || 1316 // request.video.mtu is not used
-      let encoderOptions = this.videoConfig.encoderOptions
-      if (!encoderOptions && vcodec === 'libx264') {
-        encoderOptions = '-preset ultrafast -tune zerolatency'
-      } else if (!encoderOptions && hardware) {
-        // No B-frames, like libx264 with the options above: they only add delay to a live view.
-        encoderOptions = '-bf 0'
-      }
-
-      const resolution = this.determineResolution(request.video, false, hardware)
-
-      let fps = (this.videoConfig.maxFPS !== undefined
-        && (this.videoConfig.forceMax || request.video.fps > this.videoConfig.maxFPS))
-        ? this.videoConfig.maxFPS
-        : request.video.fps
-      let videoBitrate = (this.videoConfig.maxBitrate !== undefined
-        && (this.videoConfig.forceMax || request.video.max_bit_rate > this.videoConfig.maxBitrate))
-        ? this.videoConfig.maxBitrate
-        : request.video.max_bit_rate
-
-      if (vcodec === 'copy') {
-        resolution.width = 0
-        resolution.height = 0
-        resolution.videoFilter = undefined
-        fps = 0
-        videoBitrate = 0
-      }
+      const video = args.liveVideo(this.videoConfig, {
+        width: request.video.width,
+        height: request.video.height,
+        fps: request.video.fps,
+        maxBitrate: request.video.max_bit_rate,
+      })
 
       this.log.debug(`Video stream requested: ${request.video.width} x ${request.video.height}, ${request.video.fps} fps, ${request.video.max_bit_rate} kbps`, this.cameraName, this.videoConfig.debug)
-      this.log.info(`Starting video stream: ${resolution.width > 0 ? resolution.width : 'native'} x ${resolution.height > 0 ? resolution.height : 'native'}, ${fps > 0 ? fps : 'native'
-      } fps, ${videoBitrate > 0 ? videoBitrate : '???'} kbps${this.videoConfig.audio ? (` (${request.audio.codec})`) : ''}`, this.cameraName)
+      this.log.info(`Starting video stream: ${video.width > 0 ? video.width : 'native'} x ${video.height > 0 ? video.height : 'native'}, ${video.fps > 0 ? video.fps : 'native'
+      } fps, ${video.bitrate > 0 ? video.bitrate : '???'} kbps${this.videoConfig.audio ? (` (${request.audio.codec})`) : ''}`, this.cameraName)
 
-      // Each argument is one array element. Only the strings users write as command lines are split.
-      const ffmpegArgs: Array<string> = [...splitArgs(this.videoConfig.source)]
-
-      // Video
-      ffmpegArgs.push(...(this.videoConfig.mapvideo ? ['-map', this.videoConfig.mapvideo] : ['-an', '-sn', '-dn']), '-codec:v', vcodec)
-      if (hardware) {
-        // The filters hand the encoder frames in GPU memory; a software pixel format would undo that.
-        ffmpegArgs.push(...(fps > 0 ? ['-r', `${fps}`] : []))
-      } else {
-        ffmpegArgs.push('-pix_fmt', 'yuv420p', '-color_range', 'mpeg', ...(fps > 0 ? ['-r', `${fps}`] : []), '-f', 'rawvideo')
-      }
-      ffmpegArgs.push(...splitArgs(encoderOptions))
-      if (resolution.videoFilter) {
-        ffmpegArgs.push('-filter:v', resolution.videoFilter)
-      }
-      if (videoBitrate > 0) {
-        ffmpegArgs.push('-b:v', `${videoBitrate}k`)
-      }
-      ffmpegArgs.push('-payload_type', `${request.video.pt}`)
-
-      // Video Stream
-      ffmpegArgs.push(
-        '-ssrc',
-        `${sessionInfo.videoSSRC}`,
-        '-f',
-        'rtp',
-        '-srtp_out_suite',
-        'AES_CM_128_HMAC_SHA1_80',
-        '-srtp_out_params',
-        sessionInfo.videoSRTP.toString('base64'),
-        `srtp://${sessionInfo.address}:${sessionInfo.videoPort}?rtcpport=${sessionInfo.videoPort}&pkt_size=${mtu}`,
-      )
+      const ffmpegArgs: Array<string> = [
+        ...video.args,
+        ...args.srtpOutput({
+          payloadType: request.video.pt,
+          ssrc: sessionInfo.videoSSRC,
+          srtpParams: sessionInfo.videoSRTP.toString('base64'),
+          address: sessionInfo.address,
+          port: sessionInfo.videoPort,
+          packetSize: this.videoConfig.packetSize || 1316, // request.video.mtu is not used
+        }),
+      ]
 
       if (this.videoConfig.audio) {
         if (request.audio.codec === AudioStreamingCodecType.OPUS || request.audio.codec === AudioStreamingCodecType.AAC_ELD) {
-          // Audio
           ffmpegArgs.push(
-            ...(this.videoConfig.mapaudio ? ['-map', this.videoConfig.mapaudio] : ['-vn', '-sn', '-dn']),
-            ...(request.audio.codec === AudioStreamingCodecType.OPUS
-              ? ['-codec:a', 'libopus', '-application', 'lowdelay']
-              : ['-codec:a', 'libfdk_aac', '-profile:a', 'aac_eld']),
-            '-flags',
-            '+global_header',
-            '-f',
-            'null',
-            '-ar',
-            `${request.audio.sample_rate}k`,
-            '-b:a',
-            `${request.audio.max_bit_rate}k`,
-            '-ac',
-            `${request.audio.channel}`,
-            '-payload_type',
-            `${request.audio.pt}`,
-          )
-
-          // Audio Stream
-          ffmpegArgs.push(
-            '-ssrc',
-            `${sessionInfo.audioSSRC}`,
-            '-f',
-            'rtp',
-            '-srtp_out_suite',
-            'AES_CM_128_HMAC_SHA1_80',
-            '-srtp_out_params',
-            sessionInfo.audioSRTP.toString('base64'),
-            `srtp://${sessionInfo.address}:${sessionInfo.audioPort}?rtcpport=${sessionInfo.audioPort}&pkt_size=188`,
+            ...args.liveAudio(this.videoConfig, {
+              codec: request.audio.codec === AudioStreamingCodecType.OPUS ? 'opus' : 'aac-eld',
+              sampleRate: request.audio.sample_rate,
+              bitrate: request.audio.max_bit_rate,
+              channels: request.audio.channel,
+            }),
+            ...args.srtpOutput({
+              payloadType: request.audio.pt,
+              ssrc: sessionInfo.audioSSRC,
+              srtpParams: sessionInfo.audioSRTP.toString('base64'),
+              address: sessionInfo.address,
+              port: sessionInfo.audioPort,
+              packetSize: 188,
+            }),
           )
         } else {
           this.log.error(`Unsupported audio codec requested: ${request.audio.codec}`, this.cameraName)
         }
       }
 
-      ffmpegArgs.push('-loglevel', `level${this.videoConfig.debug ? '+verbose' : ''}`, '-progress', 'pipe:1')
+      ffmpegArgs.push(...args.liveProgress(this.videoConfig.debug))
 
       const activeSession: ActiveSession = {}
 
@@ -753,40 +587,16 @@ export class StreamingDelegate implements CameraStreamingDelegate {
 
       if (this.videoConfig.returnAudioTarget) {
         const opus = request.audio.codec === AudioStreamingCodecType.OPUS
-        const ffmpegReturnArgs = [
-          '-hide_banner',
-          '-protocol_whitelist',
-          'pipe,udp,rtp,file,crypto',
-          '-f',
-          'sdp',
-          '-c:a',
-          opus ? 'libopus' : 'libfdk_aac',
-          '-i',
-          'pipe:',
-          ...splitArgs(this.videoConfig.returnAudioTarget),
-          '-loglevel',
-          `level${this.videoConfig.debugReturn ? '+verbose' : ''}`,
-        ]
-
-        const ipVer = sessionInfo.ipv6 ? 'IP6' : 'IP4'
-
-        const sdpReturnAudio
-          = `v=0\r\n`
-            + `o=- 0 0 IN ${ipVer} ${sessionInfo.address}\r\n`
-            + `s=Talk\r\n`
-            + `c=IN ${ipVer} ${sessionInfo.address}\r\n`
-            + `t=0 0\r\n`
-            + `m=audio ${sessionInfo.audioReturnPort} RTP/AVP 110\r\n`
-            + `b=AS:24\r\n${
-              opus
-                ? `a=rtpmap:110 opus/${request.audio.sample_rate * 1000}/${request.audio.channel}\r\n`
-                + `a=rtcp-mux\r\n`
-                : `a=rtpmap:110 MPEG4-GENERIC/16000/1\r\n`
-                  + `a=rtcp-mux\r\n` // FFmpeg ignores this, but might as well
-                  + `a=fmtp:110 `
-                  + `profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3; `
-                  + `config=F8F0212C00BC00\r\n`
-            }a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:${sessionInfo.audioSRTP.toString('base64')}\r\n`
+        const ffmpegReturnArgs = args.returnAudio(this.videoConfig, opus)
+        const sdpReturnAudio = args.returnAudioSdp({
+          opus,
+          ipv6: sessionInfo.ipv6,
+          address: sessionInfo.address,
+          port: sessionInfo.audioReturnPort,
+          srtpParams: sessionInfo.audioSRTP.toString('base64'),
+          sampleRate: request.audio.sample_rate,
+          channels: request.audio.channel,
+        })
         activeSession.returnProcess = new FfmpegProcess(`${this.cameraName}] [Two-way`, request.sessionID, this.videoProcessor, ffmpegReturnArgs, this.log, this.videoConfig.debugReturn, this)
         activeSession.returnProcess.stdin.end(sdpReturnAudio)
       }

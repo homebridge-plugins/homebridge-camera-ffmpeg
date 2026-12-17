@@ -16,27 +16,8 @@ export const PLATFORM_NAME = 'Camera-ffmpeg'
 // The FFmpeg that ffmpeg-for-homebridge installed, or the one on the PATH where it has none.
 export const ffmpegPathString: string = ffmpegForHomebridge || 'ffmpeg'
 
-// Filters that need frames in GPU memory, which software decoding and encoding cannot give them.
-const HARDWARE_FILTER = /hwupload|hwmap|hwdownload|_vaapi|_qsv|vpp_|_cuda|_npp|_opencl|_vulkan/
-
-/**
- * The user's source with options for its first input placed before that input's -i. The source
- * stays at the start of the command line, because a videoProcessor script may read its first
- * argument, as the Raspberry Pi libcamera example does. A source without -i gets none of them.
- */
-export function withInputOptions(sourceArgs: Array<string>, options: Array<string>): Array<string> {
-  const input = sourceArgs.indexOf('-i')
-  return input < 0 ? sourceArgs : [...sourceArgs.slice(0, input), ...options, ...sourceArgs.slice(input)]
-}
-
-/**
- * The user's videoFilter for a picture decoded and encoded in software, as for snapshots and
- * recordings: without 'none', and empty when it holds GPU filters, which would fail there.
- */
-export function softwareVideoFilters(videoFilter?: string): string {
-  const filters = (videoFilter ?? '').split(',').filter(filter => filter.length > 0 && filter !== 'none').join(',')
-  return HARDWARE_FILTER.test(filters) ? '' : filters
-}
+// Kept here for the modules that import them from settings; they live in ffmpeg/args.ts.
+export { softwareVideoFilters, withInputOptions } from './ffmpeg/args.js'
 
 export const PREBUFFER_LENGTH = 4000
 export const FRAGMENTS_LENGTH = 4000
