@@ -165,6 +165,50 @@ exports[`live view > copy 1`] = `
 ]
 `;
 
+exports[`live view > h264_qsv with a limit and a filter 1`] = `
+[
+  {
+    "args": [
+      "-rtsp_transport",
+      "tcp",
+      "-i",
+      "rtsp://user:pass@camera/stream",
+      "-an",
+      "-sn",
+      "-dn",
+      "-codec:v",
+      "h264_qsv",
+      "-r",
+      "30",
+      "-bf",
+      "0",
+      "-filter:v",
+      "transpose=1,format=nv12|qsv,hwupload=extra_hw_frames=64,scale_qsv=w='trunc(iw*min(min(1,1280/iw),480/ih)/2)*2':h='trunc(ih*min(min(1,1280/iw),480/ih)/2)*2'",
+      "-b:v",
+      "299k",
+      "-payload_type",
+      "99",
+      "-ssrc",
+      "1",
+      "-f",
+      "rtp",
+      "-srtp_out_suite",
+      "AES_CM_128_HMAC_SHA1_80",
+      "-srtp_out_params",
+      "AQEBAQEBAQEBAQEBAQEBAQICAgICAgICAgICAgIC",
+      "srtp://192.168.1.20:50000?rtcpport=50000&pkt_size=1316",
+      "-loglevel",
+      "level",
+      "-progress",
+      "pipe:1",
+    ],
+    "command": "/usr/bin/ffmpeg",
+    "stdin": "q
+",
+  },
+]
+`;
+
 exports[`live view > h264_vaapi 1`] = `
 [
   {
@@ -184,6 +228,48 @@ exports[`live view > h264_vaapi 1`] = `
       "0",
       "-filter:v",
       "format=nv12|vaapi,hwupload,scale_vaapi=w='trunc(iw*min(min(1,1280/iw),720/ih)/2)*2':h='trunc(ih*min(min(1,1280/iw),720/ih)/2)*2'",
+      "-b:v",
+      "299k",
+      "-payload_type",
+      "99",
+      "-ssrc",
+      "1",
+      "-f",
+      "rtp",
+      "-srtp_out_suite",
+      "AES_CM_128_HMAC_SHA1_80",
+      "-srtp_out_params",
+      "AQEBAQEBAQEBAQEBAQEBAQICAgICAgICAgICAgIC",
+      "srtp://192.168.1.20:50000?rtcpport=50000&pkt_size=1316",
+      "-loglevel",
+      "level",
+      "-progress",
+      "pipe:1",
+    ],
+    "command": "/usr/bin/ffmpeg",
+    "stdin": "q
+",
+  },
+]
+`;
+
+exports[`live view > hardware encoder with its own options 1`] = `
+[
+  {
+    "args": [
+      "-rtsp_transport",
+      "tcp",
+      "-i",
+      "rtsp://user:pass@camera/stream",
+      "-an",
+      "-sn",
+      "-dn",
+      "-codec:v",
+      "h264_vaapi",
+      "-r",
+      "30",
+      "-qp",
+      "24",
       "-b:v",
       "299k",
       "-payload_type",
@@ -238,6 +324,58 @@ exports[`live view > libx264 1`] = `
       "scale='min(1280,iw)':'min(720,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2",
       "-b:v",
       "299k",
+      "-payload_type",
+      "99",
+      "-ssrc",
+      "1",
+      "-f",
+      "rtp",
+      "-srtp_out_suite",
+      "AES_CM_128_HMAC_SHA1_80",
+      "-srtp_out_params",
+      "AQEBAQEBAQEBAQEBAQEBAQICAgICAgICAgICAgIC",
+      "srtp://192.168.1.20:50000?rtcpport=50000&pkt_size=1316",
+      "-loglevel",
+      "level",
+      "-progress",
+      "pipe:1",
+    ],
+    "command": "/usr/bin/ffmpeg",
+    "stdin": "q
+",
+  },
+]
+`;
+
+exports[`live view > limits that only apply above them 1`] = `
+[
+  {
+    "args": [
+      "-rtsp_transport",
+      "tcp",
+      "-i",
+      "rtsp://user:pass@camera/stream",
+      "-an",
+      "-sn",
+      "-dn",
+      "-codec:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+      "-color_range",
+      "mpeg",
+      "-r",
+      "30",
+      "-f",
+      "rawvideo",
+      "-preset",
+      "ultrafast",
+      "-tune",
+      "zerolatency",
+      "-filter:v",
+      "scale='min(640,iw)':'min(720,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2",
+      "-b:v",
+      "200k",
       "-payload_type",
       "99",
       "-ssrc",
@@ -496,6 +634,56 @@ a=rtpmap:110 MPEG4-GENERIC/16000/1
 a=rtcp-mux
 a=fmtp:110 profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3; config=F8F0212C00BC00
 a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:AwMDAwMDAwMDAwMDAwMDAwQEBAQEBAQEBAQEBAQE
+",
+  },
+]
+`;
+
+exports[`live view > with the default filters turned off, and debug 1`] = `
+[
+  {
+    "args": [
+      "-rtsp_transport",
+      "tcp",
+      "-i",
+      "rtsp://user:pass@camera/stream",
+      "-an",
+      "-sn",
+      "-dn",
+      "-codec:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+      "-color_range",
+      "mpeg",
+      "-r",
+      "30",
+      "-f",
+      "rawvideo",
+      "-preset",
+      "ultrafast",
+      "-tune",
+      "zerolatency",
+      "-b:v",
+      "299k",
+      "-payload_type",
+      "99",
+      "-ssrc",
+      "1",
+      "-f",
+      "rtp",
+      "-srtp_out_suite",
+      "AES_CM_128_HMAC_SHA1_80",
+      "-srtp_out_params",
+      "AQEBAQEBAQEBAQEBAQEBAQICAgICAgICAgICAgIC",
+      "srtp://192.168.1.20:50000?rtcpport=50000&pkt_size=1316",
+      "-loglevel",
+      "level+verbose",
+      "-progress",
+      "pipe:1",
+    ],
+    "command": "/usr/bin/ffmpeg",
+    "stdin": "q
 ",
   },
 ]

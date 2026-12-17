@@ -115,8 +115,24 @@ describe('live view', () => {
     expect(await stream({ maxWidth: 640, maxHeight: 480, maxFPS: 15, maxBitrate: 200, forceMax: true, videoFilter: 'hflip', mapvideo: '0:1', encoderOptions: '-preset veryfast', packetSize: 188 })).toMatchSnapshot()
   })
 
+  it('limits that only apply above them', async () => {
+    expect(await stream({ maxWidth: 640, maxHeight: 1080, maxFPS: 60, maxBitrate: 200 })).toMatchSnapshot()
+  })
+
+  it('with the default filters turned off, and debug', async () => {
+    expect(await stream({ videoFilter: 'none', maxWidth: 640, debug: true })).toMatchSnapshot()
+  })
+
   it('h264_vaapi', async () => {
     expect(await stream({ vcodec: 'h264_vaapi' })).toMatchSnapshot()
+  })
+
+  it('h264_qsv with a limit and a filter', async () => {
+    expect(await stream({ vcodec: 'h264_qsv', maxHeight: 480, videoFilter: 'transpose=1' })).toMatchSnapshot()
+  })
+
+  it('hardware encoder with its own options', async () => {
+    expect(await stream({ vcodec: 'h264_vaapi', encoderOptions: '-qp 24', videoFilter: 'none' })).toMatchSnapshot()
   })
 
   it('aac-eld audio', async () => {
