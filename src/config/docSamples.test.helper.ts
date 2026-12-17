@@ -3,15 +3,16 @@
  * the largest set of real-world camera settings the project has.
  */
 import { readdirSync, readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 
-const CONFIGS = fileURLToPath(new URL('../../docs/_configs/', import.meta.url))
+// Not from import.meta.url: in a test that runs in a browser-like environment that is not a file.
+const CONFIGS = join(import.meta.dirname, '../../docs/_configs')
 
 function pages(): Array<{ file: string, text: string }> {
   return readdirSync(CONFIGS)
     .filter(file => file.endsWith('.md'))
     .sort()
-    .map(file => ({ file, text: readFileSync(`${CONFIGS}${file}`, 'utf8') }))
+    .map(file => ({ file, text: readFileSync(join(CONFIGS, file), 'utf8') }))
 }
 
 /** Every value written for a key anywhere in the pages, also in JSON that does not parse. */

@@ -1,26 +1,261 @@
 /*
- * The page's own styles. Layout and controls are the Homebridge UI's Bootstrap; this file only adds
- * what Bootstrap and the Homebridge UI themes do not have, and corrects Bootstrap's dark colours to
- * the Homebridge UI's.
+ * The page's own styles. Buttons, lists and alerts are the Homebridge UI's Bootstrap, coloured by
+ * its theme; this file lays them out and adds the few parts Bootstrap does not have.
  */
 .cf-app {
   /* The theme's colour; theme.ts sets it from the Homebridge UI's primary button. */
-  --cf-accent: var(--bs-primary);
+  --cf-accent: #673ab7;
+  --cf-accent-text: var(--cf-accent);
   --cf-muted: #666666;
   --cf-attention: #b45309;
+  --cf-line: #dee2e6;
+  --cf-card-line: rgba(0, 0, 0, 0.125);
+  font-size: 14.4px;
+  line-height: 24px;
+  text-align: left;
 }
 
 .cf-app[data-bs-theme="dark"] {
-  --bs-body-color: #ffffff;
-  --bs-body-bg: #242424;
-  --bs-secondary-color: #9e9e9e;
-  --bs-tertiary-bg: #333333;
-  --bs-border-color: #3a3a3a;
+  /* The theme's colour is too dark to read as text on the dark background. */
+  --cf-accent-text: color-mix(in srgb, var(--cf-accent) 55%, #ffffff);
   --cf-muted: #9e9e9e;
   --cf-attention: #ffb74d;
+  --cf-line: #3a3a3a;
+  --cf-card-line: #3a3a3a;
 }
 
 .cf-accent-probe {
   display: none !important;
   transition: none !important;
+}
+
+.cf-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cf-muted {
+  color: var(--cf-muted);
+}
+
+.cf-note {
+  margin: 0;
+  font-size: 12.6px;
+  line-height: 20px;
+}
+
+.cf-icon {
+  display: block;
+  flex-shrink: 0;
+}
+
+/* The heading: title, number of cameras, actions. */
+.cf-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cf-title {
+  margin: 0;
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 500;
+}
+
+.cf-count {
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 300;
+  color: var(--cf-muted);
+}
+
+.cf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.cf-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  white-space: nowrap;
+}
+
+/* The line of advice above the list. */
+.cf-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--cf-muted);
+}
+
+.cf-info > .cf-icon {
+  margin-top: 4px;
+}
+
+.cf-info-text {
+  flex: 1;
+}
+
+.cf-icon-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.cf-icon-button:hover {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.cf-icon-button:focus-visible {
+  outline: 2px solid var(--cf-accent-text);
+  outline-offset: 1px;
+}
+
+/* The list: one line per camera. */
+.cf-cameras {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 6px;
+}
+
+.cf-camera {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px 150px;
+  grid-template-areas: "name address state";
+  align-items: center;
+  column-gap: 16px;
+  padding: 11px 16px;
+  border: 0;
+  border-radius: 0;
+}
+
+/* Written to outweigh Bootstrap, which takes the line between two items away. */
+.cf-cameras > .cf-camera + .cf-camera {
+  border-top: 1px solid var(--cf-line);
+}
+
+.cf-camera-name {
+  grid-area: name;
+  font-weight: 500;
+}
+
+.cf-camera-address {
+  grid-area: address;
+  color: var(--cf-muted);
+}
+
+.cf-camera-name,
+.cf-camera-address {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cf-camera-state {
+  grid-area: state;
+  min-width: 0;
+  font-size: 12.6px;
+  line-height: 20px;
+}
+
+.cf-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.cf-state-changed {
+  color: var(--cf-accent-text);
+}
+
+.cf-state-attention {
+  gap: 5px;
+  color: var(--cf-attention);
+}
+
+.cf-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cf-accent);
+}
+
+/* No cameras. */
+.cf-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 56px 0 72px;
+  text-align: center;
+}
+
+.cf-empty-text {
+  max-width: 420px;
+}
+
+.cf-empty .cf-actions {
+  margin: 8px 0 0;
+}
+
+.cf-alert {
+  margin: 0;
+}
+
+/* A phone: the actions get a line of their own and each camera takes two lines. */
+@media (max-width: 575.98px) {
+  .cf-head .cf-actions {
+    flex-basis: 100%;
+    flex-direction: column;
+    margin: 8px 0 0;
+  }
+
+  .cf-head .cf-button {
+    width: 100%;
+    padding-top: 11px;
+    padding-bottom: 11px;
+    font-size: 12.8px;
+    line-height: 20px;
+  }
+
+  .cf-icon-button {
+    width: 44px;
+    height: 44px;
+    margin: -10px -10px 0 0;
+  }
+
+  .cf-camera {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "name state"
+      "address address";
+    column-gap: 10px;
+    padding: 10px 12px;
+  }
+
+  .cf-camera-address {
+    font-size: 12.6px;
+    line-height: 20px;
+  }
 }

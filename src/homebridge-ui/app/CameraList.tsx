@@ -1,0 +1,155 @@
+import type { JSX } from 'preact'
+
+import type { CameraRow } from '../../config/summary.js'
+import type { Store } from './store.js'
+
+import { useState } from 'preact/hooks'
+
+import { Icon } from './icons.js'
+import { addressText, blockedText, text } from './strings.js'
+
+const INFO_DISMISSED = 'camera-ffmpeg.listInfoDismissed'
+
+// The browser may refuse the page its storage; the line then comes back with each visit.
+function infoDismissed(): boolean {
+  try {
+    return localStorage.getItem(INFO_DISMISSED) === '1'
+  } catch {
+    return false
+  }
+}
+
+function dismissInfo(): void {
+  try {
+    localStorage.setItem(INFO_DISMISSED, '1')
+  } catch {}
+}
+
+/**
+ * The one thing about a camera that most needs saying: that the plugin cannot use it, then that it
+ * has unsaved changes, then that an older version left it on the bridge.
+ */
+function CameraState({ camera }: { camera: CameraRow }): JSX.Element | null {
+  if (camera.blockedBy) {
+    return (
+      <span class="cf-state cf-state-attention" title={text.notInHomeKit}>
+        <Icon name="warning" size={13} />
+        {blockedText(camera.blockedBy)}
+      </span>
+    )
+  }
+  if (camera.state) {
+    return (
+      <span class="cf-state cf-state-changed">
+        <span class="cf-dot" aria-hidden="true" />
+        {camera.state === 'new' ? text.added : text.edited}
+      </span>
+    )
+  }
+  if (camera.bridged) {
+    return (
+      <span class="cf-state cf-state-attention" title={text.bridgedHint}>
+        <Icon name="warning" size={13} />
+        {text.bridged}
+      </span>
+    )
+  }
+  return null
+}
+
+function ListInfo(): JSX.Element | null {
+  const [dismissed, setDismissed] = useState(infoDismissed)
+  if (dismissed) {
+    return null
+  }
+  return (
+    <div class="cf-info">
+      <Icon name="info" />
+      <div class="cf-info-text">{text.listInfo}</div>
+      <button
+        type="button"
+        class="cf-icon-button"
+        aria-label={text.dismiss}
+        onClick={() => {
+          dismissInfo()
+          setDismissed(true)
+        }}
+      >
+        <Icon name="close" />
+      </button>
+    </div>
+  )
+}
+
+function ClassicFormButton({ store, primary = false }: { store: Store, primary?: boolean }): JSX.Element {
+  const open = store.classicFormOpen.value
+  return (
+    <button
+      type="button"
+      class={`btn ${primary ? 'btn-primary' : 'btn-control'} cf-button`}
+      aria-expanded={open}
+      onClick={() => store.showClassicForm(!open)}
+    >
+      {open ? text.closeClassicForm : text.openClassicForm}
+    </button>
+  )
+}
+
+/**
+ * The camera list: one line per camera with its name, where its stream comes from and, at most, one
+ * state. All of it is read from the config. Nothing here connects to a camera or changes the config.
+ */
+export function CameraList({ store }: { store: Store }): JSX.Element {
+  const loadState = store.loadState.value
+  const cameras = store.cameras.value
+  const shape = store.draft.value.shape
+
+  if (loadState === 'loading') {
+    return <p class="cf-muted" role="status">{text.loading}</p>
+  }
+  if (loadState === 'failed' || shape === 'unreadable') {
+    return (
+      <div class="cf-page">
+        <div class="alert alert-warning cf-alert" role="alert">{loadState === 'failed' ? text.notLoaded : text.notReadable}</div>
+        <div class="cf-actions"><ClassicFormButton store={store} /></div>
+      </div>
+    )
+  }
+  if (cameras.length === 0) {
+    return (
+      <div class="cf-page">
+        <div class="cf-head"><h5 class="cf-title">{text.cameras}</h5></div>
+        <div class="cf-empty">
+          <div class="cf-muted"><Icon name="camera" size={72} strokeWidth={1.2} /></div>
+          <h5 class="cf-title">{text.noCameras}</h5>
+          <div class="cf-empty-text">{text.noCamerasHint}</div>
+          <div class="cf-actions"><ClassicFormButton store={store} primary /></div>
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div class="cf-page">
+      <div class="cf-head">
+        <h5 class="cf-title">{text.cameras}</h5>
+        <span class="cf-count">{cameras.length}</span>
+        <div class="cf-actions"><ClassicFormButton store={store} /></div>
+      </div>
+      <ListInfo />
+      <ul class="list-group cf-cameras" aria-label={text.cameras}>
+        {cameras.map((camera) => {
+          const address = addressText(camera.address)
+          // The titles show in full what a narrow column cuts short.
+          return (
+            <li class="list-group-item cf-camera" key={camera.index}>
+              <span class="cf-camera-name" title={camera.name}>{camera.name}</span>
+              <span class="cf-camera-state"><CameraState camera={camera} /></span>
+              <span class="cf-camera-address" title={address}>{address}</span>
+            </li>
+          )
+        })}
+      </ul>
+      {store.classicFormOpen.value && <p class="cf-muted cf-note" role="status">{text.classicFormOpen}</p>}
+    </div>
+  )
+}

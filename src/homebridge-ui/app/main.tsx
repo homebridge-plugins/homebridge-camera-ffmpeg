@@ -1,6 +1,8 @@
 import { render } from 'preact'
 
+import { CameraList } from './CameraList.js'
 import { connectHost } from './host.js'
+import { createStore } from './store.js'
 import { followHostTheme } from './theme.js'
 import './app.css'
 
@@ -11,7 +13,5 @@ if (root) {
   const theme = followHostTheme(root)
   // The style sheets that colour the theme arrive just before the Homebridge UI says it is ready.
   host.onReady(theme.refresh)
-  render(<div />, root)
-  // Until the page has its own editor, the settings are the form the Homebridge UI makes from the schema.
-  host.showClassicForm(true)
+  render(<CameraList store={createStore(host)} />, root)
 }
