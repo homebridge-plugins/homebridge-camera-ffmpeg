@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file. This project uses [Semantic Versioning](https://semver.org/)
 
-## [4.3.0](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/compare/v4.2.0...v4.3.0) (unreleased)
+## [4.3.0](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/compare/v4.2.0...v4.3.0) (2026-12-18)
 
 ### Changes in behaviour
 
