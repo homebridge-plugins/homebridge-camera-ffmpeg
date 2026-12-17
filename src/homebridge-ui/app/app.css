@@ -1,1 +1,26 @@
-.cf-app { display: block; }
+/*
+ * The page's own styles. Layout and controls are the Homebridge UI's Bootstrap; this file only adds
+ * what Bootstrap and the Homebridge UI themes do not have, and corrects Bootstrap's dark colours to
+ * the Homebridge UI's.
+ */
+.cf-app {
+  /* The theme's colour; theme.ts sets it from the Homebridge UI's primary button. */
+  --cf-accent: var(--bs-primary);
+  --cf-muted: #666666;
+  --cf-attention: #b45309;
+}
+
+.cf-app[data-bs-theme="dark"] {
+  --bs-body-color: #ffffff;
+  --bs-body-bg: #242424;
+  --bs-secondary-color: #9e9e9e;
+  --bs-tertiary-bg: #333333;
+  --bs-border-color: #3a3a3a;
+  --cf-muted: #9e9e9e;
+  --cf-attention: #ffb74d;
+}
+
+.cf-accent-probe {
+  display: none !important;
+  transition: none !important;
+}
