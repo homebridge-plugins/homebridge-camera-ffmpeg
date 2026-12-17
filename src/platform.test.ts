@@ -6,7 +6,7 @@ import { request as httpRequest } from 'node:http'
 import { createServer as netServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { execPath } from 'node:process'
+import process, { execPath } from 'node:process'
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -466,6 +466,47 @@ describe('matching of MQTT messages', () => {
 
     expect(performance.now() - start).toBeLessThan(1000)
     expect(motionStates()).toEqual([])
+  })
+})
+
+describe('runtime facts', () => {
+  const storage = mkdtempSync(join(tmpdir(), 'camera-ffmpeg-platform-'))
+  afterAll(() => rmSync(storage, { recursive: true, force: true }))
+
+  function launch(user: unknown, videoProcessor?: string): any {
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+    const api: any = { on: vi.fn(), user, serverVersion: '2.5.1', hap: { uuid: { generate: (name: string) => name }, HAPLibraryVersion: () => '2.1.0' } }
+    new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', videoProcessor, cameras: [] } as any, api).didFinishLaunching()
+    return log
+  }
+
+  it('are written for the settings page once Homebridge has started', async () => {
+    launch({ storagePath: () => storage }, '/opt/ffmpeg')
+    const file = join(storage, 'camera-ffmpeg', 'runtime.json')
+    await vi.waitFor(() => readFileSync(file, 'utf8'))
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+      schema: 1,
+      writtenAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
+      pid: process.pid,
+      pluginVersion: JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version,
+      homebridgeVersion: '2.5.1',
+      hapVersion: '2.1.0',
+      nodeVersion: process.versions.node,
+      modernCameraSupported: false,
+      ffmpeg: { path: '/opt/ffmpeg' },
+    })
+  })
+
+  it('do not stop the plugin where they cannot be written', async () => {
+    const blocked = join(storage, 'blocked')
+    writeFileSync(blocked, 'a file where the storage folder should be')
+    const log = launch({ storagePath: () => blocked })
+    // The write fails in the background; an unhandled failure would fail this test.
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(log.error).not.toHaveBeenCalled()
+    expect(log.warn).not.toHaveBeenCalled()
+    expect(() => launch(undefined)).not.toThrow()
+    expect(() => launch({})).not.toThrow()
   })
 })
 
