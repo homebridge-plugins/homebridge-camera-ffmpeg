@@ -240,6 +240,8 @@ export interface FakeStreamdOptions {
   /** The error_code it answers the talk request with; 0 by default. */
   errorCode?: number
   sessionId?: string
+  /** A Content-Length on the 200 that starts the stream, as embedded servers give one that means nothing. */
+  lengthOn200?: string
 }
 
 /** A part of the multipart stream the client sent. */
@@ -320,7 +322,8 @@ export async function startFakeStreamd(options: FakeStreamdOptions): Promise<Fak
         }
         signedIn = true
         streams.set(connection, Buffer.from(buffer))
-        socket.write('HTTP/1.1 200 OK\r\nContent-Type: multipart/mixed; boundary=--device-stream-boundary--\r\nConnection: keep-alive\r\n\r\n')
+        const length = options.lengthOn200 === undefined ? '' : `Content-Length: ${options.lengthOn200}\r\n`
+        socket.write(`HTTP/1.1 200 OK\r\nContent-Type: multipart/mixed; boundary=--device-stream-boundary--\r\n${length}Connection: keep-alive\r\n\r\n`)
       }
       // The parts: the delimiter, headers, then Content-Length bytes; CRLFs between are skipped.
       while (true) {

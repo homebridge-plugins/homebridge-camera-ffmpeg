@@ -353,6 +353,16 @@ describe('streamd', () => {
     expect(stream.subarray(stream.length - 188)).toEqual(second!.body)
   })
 
+  for (const lengthOn200 of ['99999999', '-1', '0']) {
+    it(`takes the 200 that starts the stream whatever its Content-Length says (${lengthOn200})`, async () => {
+      const fake = await camera({ lengthOn200 })
+      const sink = await open(fake)
+      sink.write(numbered(3))
+      await fake.until(() => fake.parts.length === 3)
+      expect(fake.parts[2]!.body.subarray(28)).toEqual(numbered(3))
+    })
+  }
+
   it('fails as auth on a wrong password, after one signed-in try', async () => {
     const fake = await camera()
     expect(await failure(openStreamdTalkback(options(fake, { password: 'wrong' })))).toMatchObject({ kind: 'auth', message: 'The camera refused the user name or password.' })

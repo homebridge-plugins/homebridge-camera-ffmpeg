@@ -105,7 +105,16 @@ export function findTalkReply(buffer: Buffer): Found<TalkReply> {
 
 /** The message at the start of the bytes, as SocketInput finds things. */
 function findMessage(buffer: Buffer): Found<RtspMessage | 'invalid'> {
-  const read = readMessage(buffer)
+  return findAnswer(buffer, false)
+}
+
+/** An answer's head alone: streamd's answers start streams, whatever their Content-Length says. */
+function findHead(buffer: Buffer): Found<RtspMessage | 'invalid'> {
+  return findAnswer(buffer, true)
+}
+
+function findAnswer(buffer: Buffer, headOnly: boolean): Found<RtspMessage | 'invalid'> {
+  const read = readMessage(buffer, headOnly)
   if (read === 'invalid') {
     return { value: 'invalid', used: buffer.length }
   }
@@ -243,7 +252,7 @@ async function streamdChallenge(options: TplinkTalkOptions, port: number, timeou
   const socket = await connectTo({ host: options.host, port, timeoutMs })
   try {
     socket.write(streamdPost(at))
-    const message = await new SocketInput(socket, at, timeoutMs).wait(findMessage, 'the first POST')
+    const message = await new SocketInput(socket, at, timeoutMs).wait(findHead, 'the first POST')
     if (message === 'invalid') {
       throw new TalkbackFailure('unsupported', `The camera at ${at} does not take talk-back audio on this port.`)
     }
@@ -278,7 +287,7 @@ async function streamdHandshake(options: TplinkTalkOptions, port: number, timeou
   try {
     const input = new SocketInput(socket, at, timeoutMs)
     socket.write(streamdPost(at, formatDigest(fields)))
-    const message = await input.wait(findMessage, 'the signed-in POST')
+    const message = await input.wait(findHead, 'the signed-in POST')
     if (message === 'invalid') {
       throw new TalkbackFailure('unsupported', `The camera at ${at} does not take talk-back audio on this port.`)
     }

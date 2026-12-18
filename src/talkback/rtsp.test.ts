@@ -46,6 +46,12 @@ describe('reading messages', () => {
     expect(readMessage(Buffer.from('GET_PARAMETER rtsp://10.0.0.9/ RTSP/1.0\r\nCSeq: 9\r\n\r\n'))).toMatchObject({ message: { method: 'GET_PARAMETER', status: undefined } })
   })
 
+  it('reads the head alone when asked, whatever the Content-Length', () => {
+    const head = 'HTTP/1.1 200 OK\r\nContent-Length: 99999999\r\n\r\n'
+    expect(readMessage(Buffer.from(`${head}--part`), true)).toMatchObject({ message: { status: 200 }, used: head.length })
+    expect(readMessage(Buffer.from(head))).toBe('invalid')
+  })
+
   it('takes bare line feeds', () => {
     expect(readMessage(Buffer.from('RTSP/1.0 551 Option not supported\nCSeq: 1\n\n'))).toMatchObject({ message: { status: 551 } })
   })

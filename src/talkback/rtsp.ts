@@ -37,9 +37,10 @@ export function headersOf(message: RtspMessage, name: string): Array<string> {
 
 /**
  * The message at the start of `buffer`: undefined until it has all arrived, and 'invalid' when
- * the bytes there are not one.
+ * the bytes there are not one. With `headOnly`, the head is all there is to it, whatever its
+ * Content-Length says, as for the answer that starts an endless HTTP stream.
  */
-export function readMessage(buffer: Buffer): { message: RtspMessage, used: number } | 'invalid' | undefined {
+export function readMessage(buffer: Buffer, headOnly = false): { message: RtspMessage, used: number } | 'invalid' | undefined {
   const text = buffer.subarray(0, MAX_HEAD_BYTES + 4).toString('latin1')
   const end = /\r?\n\r?\n/.exec(text)
   if (!end) {
@@ -59,11 +60,14 @@ export function readMessage(buffer: Buffer): { message: RtspMessage, used: numbe
     }
   }
   const message: RtspMessage = { status: answer ? Number(answer[1]) : undefined, method: request?.[1], headers, body: Buffer.alloc(0) }
+  const start = end.index + end[0].length
+  if (headOnly) {
+    return { message, used: start }
+  }
   const length = Number(headerOf(message, 'Content-Length') ?? 0)
   if (!Number.isInteger(length) || length < 0 || length > MAX_BODY_BYTES) {
     return 'invalid'
   }
-  const start = end.index + end[0].length
   if (buffer.length < start + length) {
     return undefined
   }
