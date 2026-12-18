@@ -13,6 +13,8 @@ const HAND_MADE: Array<Record<string, unknown>> = [
   { name: 'Plain', videoConfig: { source: '-i http://192.168.1.24/video.mjpg' } },
   { name: 'Odd values', manufacturer: 7, model: null, videoConfig: { source: '-i x' } },
   { name: 'No video settings' },
+  // The classic form writes `events: false` into every camera's onvif block, linked or not.
+  { name: 'Saved by the classic form', motion: false, videoConfig: { source: '-i rtsp://192.168.1.42/live', debug: false }, onvif: { events: false } },
   {
     name: 'Linked to ONVIF',
     videoConfig: { source: '-rtsp_transport tcp -i rtsp://admin:hunter2@192.168.1.40:554/Streaming/Channels/101', subSource: '-rtsp_transport tcp -i rtsp://admin:hunter2@192.168.1.40:554/Streaming/Channels/102' },

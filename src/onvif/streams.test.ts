@@ -127,6 +127,7 @@ describe('a camera that is already added', () => {
     { name: 'B', videoConfig: { source: '-i rtsp://nvr/1' }, onvif: { address: 'http://192.168.1.30:8000/onvif/device_service', deviceId: 'urn:uuid:b' } },
     'not a camera',
     { name: 'C', videoConfig: { source: '-f v4l2 -i /dev/video0' } },
+    { name: 'D', videoConfig: { source: '-f v4l2 -i /dev/video1' }, onvif: { events: false } },
   ]
 
   it('is known by its host, its ONVIF address or its device ID', () => {
@@ -134,6 +135,7 @@ describe('a camera that is already added', () => {
     expect(isAdded(cameras, { host: '192.168.1.30' })).toBe(true)
     expect(isAdded(cameras, { id: 'urn:uuid:b', host: '192.168.1.99' })).toBe(true)
     expect(isAdded(cameras, { id: 'urn:uuid:c', host: '192.168.1.22' })).toBe(false)
+    expect(isAdded(cameras, { host: '' })).toBe(false)
   })
 })
 
@@ -141,7 +143,8 @@ describe('a camera linked to ONVIF', () => {
   it('reads the link from the onvif block, and none without an address', () => {
     expect(linkOf({ onvif: { address: 'http://192.168.1.21/onvif/device_service', username: 'admin', password: '', profile: 'Profile_1', events: true } }))
       .toEqual({ address: 'http://192.168.1.21/onvif/device_service', username: 'admin', password: '', profile: 'Profile_1' })
-    for (const camera of [{}, { onvif: {} }, { onvif: 'x' }, { onvif: [] }, null, { onvif: { address: 5 } }]) {
+    // `events: false` is what the classic form writes into every camera's block.
+    for (const camera of [{}, { onvif: {} }, { onvif: { events: false } }, { onvif: { address: '' } }, { onvif: 'x' }, { onvif: [] }, null, { onvif: { address: 5 } }]) {
       expect(linkOf(camera)).toBeUndefined()
     }
   })
