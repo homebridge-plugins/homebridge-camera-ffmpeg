@@ -6,6 +6,7 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { writeSourceText } from '../../../config/controls.js'
 import { cameraList } from '../../../config/patch.js'
 import { App } from '../App.js'
 import { connectHost } from '../host.js'
@@ -112,8 +113,27 @@ describe('the Camera tab', () => {
     await open('Webcam')
     expect(button(streamText.modes.raw)!.className).toContain('btn-primary')
     expect(button(streamText.modes.guided)!.className).toContain('disabled')
+    expect(root.textContent).toContain(streamText.keptAs(streamText.keptReasons.device))
     await type(root.querySelector('textarea')!, '-f v4l2 -i /dev/video1')
     expect(source(1)).toBe('-f v4l2 -i /dev/video1')
+  })
+
+  it('keeps options it cannot show as fields, and starts over with guided setup only when asked', async () => {
+    store.edit(draft => writeSourceText(draft, 1, 'source', '-re -i http://a/video.cgi -i http://a/audio.cgi'))
+    await open('Webcam')
+    expect(root.textContent).toContain(streamText.keptAs(streamText.keptReasons.severalInputs))
+    await act(() => button(streamText.startOver)!.click())
+    expect(document.activeElement?.textContent).toBe(streamText.cancel)
+    await act(() => button(streamText.cancel)!.click())
+    expect(root.textContent).not.toContain(streamText.confirmStartOver)
+    await act(() => button(streamText.startOver)!.click())
+    await act(() => root.querySelectorAll<HTMLButtonElement>('.cf-address .cf-confirm button')[1].click())
+    // The options stay until the new address is complete; SAVE waits for it.
+    expect(source(1)).toBe('-re -i http://a/video.cgi -i http://a/audio.cgi')
+    expect(store.problems.value.map(problem => problem.code)).toEqual(['field'])
+    await type(field(`${cameraTabText.streamAddress}: ${streamText.host}`), '192.168.1.40')
+    expect(source(1)).toBe('-rtsp_transport tcp -i rtsp://192.168.1.40')
+    expect(store.problems.value).toEqual([])
   })
 
   it('adds a smaller stream at the main stream\'s address, and takes it away again', async () => {

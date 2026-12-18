@@ -4,18 +4,29 @@ import type { UrlPart } from '../../../config/controls.js'
 import type { UrlSource } from '../../../config/sourceParser.js'
 import type { Held, Parsed } from './rows.js'
 
-import { useEffect, useId, useState } from 'preact/hooks'
+import { useEffect, useId, useRef, useState } from 'preact/hooks'
 
 import { isRtsp, partOf, PROTOCOLS, sameAddress, withPart, withScheme } from '../../../config/controls.js'
 import { hidePasswords } from '../../../config/secrets.js'
 import { parseSource, serializeSource, transportOf, withTransport } from '../../../config/sourceParser.js'
 import { splitArgs } from '../../../ffmpeg/splitArgs.js'
+import { Icon } from '../icons.js'
 import { streamText } from '../strings.js'
 import { Field, Segmented } from './rows.js'
 
 export type AddressMode = 'guided' | 'paste' | 'raw'
 
 const MASK = '\u2022\u2022\u2022\u2022\u2022\u2022'
+
+/** Why FFmpeg options cannot be shown as fields, in words; undefined when they can. */
+export function keptReason(text: string | undefined): string | undefined {
+  const parsed = parseSource(text)
+  if (parsed.fields) {
+    return parsed.fields.kind === 'device' ? streamText.keptReasons.device : undefined
+  }
+  const { kept } = parsed
+  return kept.code === 'unknownOption' ? streamText.keptReasons.unknownOption(kept.option) : streamText.keptReasons[kept.code]
+}
 const SPACE = /\s/
 const TRICKY_PASSWORD = /[@/:?#%]/
 
@@ -79,9 +90,31 @@ export function StreamAddress({ value, loaded, template, modes, held, hold, onAd
   /** The address's name, for the list of problems. */
   label: string
 }): JSX.Element {
-  const fields = value ? asAddress(value) : undefined
-  const guidedPossible = !value || fields !== undefined
+  // Starting over: new fields while the FFmpeg options stay until the address is complete.
+  const [fresh, setFresh] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const fields = value && !fresh ? asAddress(value) : undefined
+  const guidedPossible = !value || fresh || fields !== undefined
   const [mode, setMode] = useState<AddressMode>(guidedPossible ? 'guided' : 'raw')
+  const confirmCancel = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (confirming) {
+      confirmCancel.current?.focus()
+    }
+  }, [confirming])
+  useEffect(() => {
+    if (fresh && asAddress(value) !== undefined) {
+      setFresh(false)
+    }
+  }, [value])
+  const forgetFields = (): void => GUIDED_PARTS.forEach(({ part }) => hold(part, undefined))
+  const chooseMode = (next: AddressMode): void => {
+    if (fresh && next === 'raw') {
+      setFresh(false)
+      forgetFields()
+    }
+    setMode(next)
+  }
   const [pasteProblem, setPasteProblem] = useState<string>()
   const id = useId()
   // Text written elsewhere, such as on the Advanced tab, that fields cannot show.
@@ -102,16 +135,51 @@ export function StreamAddress({ value, loaded, template, modes, held, hold, onAd
 
   let body: JSX.Element
   if (mode === 'raw') {
+    const reason = value && !guidedPossible ? keptReason(value) : undefined
     body = (
-      <Field
-        value={value ?? ''}
-        format={text => text}
-        parse={text => ({ value: text })}
-        write={text => onText(text === '' ? undefined : text)}
-        held={held('raw')}
-        hold={entry => hold('raw', entry)}
-        options={{ multiline: true, mono: true, placeholder: streamText.rawPlaceholder, mask: text => hidePasswords(text, MASK), label: streamText.rawLabel }}
-      />
+      <>
+        {reason && (
+          <div class="cf-kept" role="note">
+            <Icon name="info" />
+            <span>{streamText.keptAs(reason)}</span>
+          </div>
+        )}
+        <Field
+          value={value ?? ''}
+          format={text => text}
+          parse={text => ({ value: text })}
+          write={text => onText(text === '' ? undefined : text)}
+          held={held('raw')}
+          hold={entry => hold('raw', entry)}
+          options={{ multiline: true, mono: true, placeholder: streamText.rawPlaceholder, mask: text => hidePasswords(text, MASK), label: streamText.rawLabel }}
+        />
+        {reason && !confirming && (
+          <button type="button" class="cf-link cf-start-over" onClick={() => setConfirming(true)}>{streamText.startOver}</button>
+        )}
+        {confirming && (
+          <div class="alert alert-warning cf-alert cf-confirm" role="group" aria-label={streamText.confirmStartOver}>
+            <div class="cf-confirm-text">
+              <div class="cf-confirm-title">{streamText.confirmStartOver}</div>
+              <div>{streamText.confirmStartOverHint}</div>
+            </div>
+            <div class="cf-confirm-buttons">
+              <button type="button" class="btn btn-control cf-button" ref={confirmCancel} onClick={() => setConfirming(false)}>{streamText.cancel}</button>
+              <button
+                type="button"
+                class="btn btn-primary cf-button"
+                onClick={() => {
+                  setConfirming(false)
+                  setFresh(true)
+                  setMode('guided')
+                  hold('host', { text: '', problem: streamText.hostMissing })
+                }}
+              >
+                {streamText.startOver}
+              </button>
+            </div>
+          </div>
+        )}
+      </>
     )
   } else if (mode === 'paste') {
     body = (
@@ -187,14 +255,14 @@ export function StreamAddress({ value, loaded, template, modes, held, hold, onAd
     )
   }
 
-  const shown = mode === 'raw' ? undefined : value ?? (current.host ? serializeSource(current) : undefined)
+  const shown = mode === 'raw' ? undefined : fresh ? undefined : value ?? (current.host ? serializeSource(current) : undefined)
   return (
     <div class="cf-address">
       <Segmented
         label={streamText.modeLabel}
         options={modes.map(option => ({ value: option, label: streamText.modes[option], disabled: option !== 'raw' && !guidedPossible }))}
         value={mode}
-        onChange={setMode}
+        onChange={chooseMode}
       />
       {body}
       {mode === 'raw' && value && !splitArgs(value).includes('-i') && <div class="cf-info-line cf-warning-line" role="status">{streamText.noInput}</div>}

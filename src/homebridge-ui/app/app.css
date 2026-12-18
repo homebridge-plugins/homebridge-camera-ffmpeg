@@ -1393,3 +1393,32 @@
   overflow-wrap: anywhere;
   color: inherit;
 }
+
+/* FFmpeg options the page cannot show as fields. */
+.cf-kept {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--cf-accent);
+  border-radius: 8px;
+  background: var(--cf-card);
+  font-size: 13.5px;
+}
+
+.cf-kept > svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--cf-accent-text);
+}
+
+.cf-start-over {
+  align-self: flex-start;
+}
+
+.cf-segmented > .btn.disabled {
+  border-color: var(--cf-card-line);
+  background: var(--cf-card);
+  color: var(--cf-muted);
+  opacity: 1;
+}
