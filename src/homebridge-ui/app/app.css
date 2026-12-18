@@ -680,10 +680,22 @@
     line-height: 20px;
   }
 
-  .cf-icon-button {
+  /* 44 px to the thumb, with the layout of the 24 px icon: the margins take the difference back. */
+  .cf-icon-button:not(.cf-sound *) {
     width: 44px;
     height: 44px;
-    margin: -10px -10px 0 0;
+    margin: -10px;
+  }
+
+  /* At the page's right edge the dismiss button grows to the left, so the page does not scroll. */
+  .cf-info > .cf-icon-button {
+    margin: -10px 0 -10px -20px;
+  }
+
+  /* In a field the eye fills the field's right end. */
+  .cf-icon-button.cf-secret-toggle {
+    right: 0;
+    margin: 0;
   }
 
   .cf-camera {
@@ -2352,6 +2364,12 @@
     flex-basis: 100%;
     align-items: stretch;
     gap: 4px;
+  }
+
+  /* What FFmpeg will be given goes under its label, where the whole width can hold it. */
+  .cf-info-line:has(> .cf-result) {
+    flex-direction: column;
+    gap: 2px;
   }
 }
 
