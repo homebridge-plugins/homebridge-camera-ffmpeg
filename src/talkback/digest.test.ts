@@ -41,8 +41,8 @@ describe('answers', () => {
   })
 
   it('computes the form without qop', () => {
-    const expected = hash(`${hash('admin:cam:hunter2')}:n0nce:${hash('DESCRIBE:rtsp://10.0.0.9/stream')}`)
-    expect(digestResponse({ username: 'admin', password: 'hunter2', realm: 'cam', nonce: 'n0nce', method: 'DESCRIBE', uri: 'rtsp://10.0.0.9/stream' })).toBe(expected)
+    const expected = hash(`${hash('admin:cam:hunter2')}:n0nce:${hash('DESCRIBE:rtsp://192.0.2.9/stream')}`)
+    expect(digestResponse({ username: 'admin', password: 'hunter2', realm: 'cam', nonce: 'n0nce', method: 'DESCRIBE', uri: 'rtsp://192.0.2.9/stream' })).toBe(expected)
   })
 
   it('writes the header with qop=auth when offered, and gives back opaque and algorithm', () => {
@@ -60,9 +60,9 @@ describe('answers', () => {
 
   it('writes the header without qop when the camera offers none', () => {
     const [challenge] = parseChallenges(['Digest realm="cam", nonce="n0nce"'])
-    const expected = hash(`${hash('admin:cam:hunter2')}:n0nce:${hash('SETUP:rtsp://10.0.0.9/back')}`)
-    expect(authorization(challenge!, { username: 'admin', password: 'hunter2' }, 'SETUP', 'rtsp://10.0.0.9/back')).toBe(
-      `Digest username="admin", realm="cam", nonce="n0nce", uri="rtsp://10.0.0.9/back", response="${expected}"`,
+    const expected = hash(`${hash('admin:cam:hunter2')}:n0nce:${hash('SETUP:rtsp://192.0.2.9/back')}`)
+    expect(authorization(challenge!, { username: 'admin', password: 'hunter2' }, 'SETUP', 'rtsp://192.0.2.9/back')).toBe(
+      `Digest username="admin", realm="cam", nonce="n0nce", uri="rtsp://192.0.2.9/back", response="${expected}"`,
     )
   })
 

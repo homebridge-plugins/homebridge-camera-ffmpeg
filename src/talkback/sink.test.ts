@@ -67,8 +67,8 @@ describe('failures', () => {
   })
 
   it('turns socket errors into failures without their text', () => {
-    const refused = Object.assign(new Error('connect ECONNREFUSED 10.0.0.9:554 rtsp://admin:hunter2@10.0.0.9'), { code: 'ECONNREFUSED' })
-    expect(socketFailure(refused, '10.0.0.9:554')).toMatchObject({ kind: 'unreachable', message: 'Nothing answered at 10.0.0.9:554 (ECONNREFUSED).' })
+    const refused = Object.assign(new Error('connect ECONNREFUSED 192.0.2.9:554 rtsp://admin:hunter2@192.0.2.9'), { code: 'ECONNREFUSED' })
+    expect(socketFailure(refused, '192.0.2.9:554')).toMatchObject({ kind: 'unreachable', message: 'Nothing answered at 192.0.2.9:554 (ECONNREFUSED).' })
     expect(socketFailure(Object.assign(new Error('x'), { code: 'ETIMEDOUT' }), 'h:1')).toMatchObject({ kind: 'timeout' })
     const own = new TalkbackFailure('auth', 'no')
     expect(socketFailure(own, 'h:1')).toBe(own)
@@ -77,7 +77,7 @@ describe('failures', () => {
   it('writes IPv6 hosts in brackets', () => {
     expect(hostPort('fe80::1', 554)).toBe('[fe80::1]:554')
     expect(hostPort('[fe80::1]', 554)).toBe('[fe80::1]:554')
-    expect(hostPort('192.168.1.20', 8800)).toBe('192.168.1.20:8800')
+    expect(hostPort('192.0.2.20', 8800)).toBe('192.0.2.20:8800')
   })
 })
 

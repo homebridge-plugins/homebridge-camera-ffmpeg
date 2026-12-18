@@ -5,16 +5,16 @@ import { findBackchannel, parseSdp } from './sdp.js'
 // The example of the ONVIF Streaming Specification for a camera with several audio decoders.
 const MANY_DECODERS = [
   'v=0',
-  'o= 2890842807 IN IP4 192.168.0.1',
+  'o= 2890842807 IN IP4 192.0.2.1',
   's=RTSP Session with audiobackchannel',
   'm=video 0 RTP/AVP 26',
-  'a=control:rtsp://192.168.0.1/video',
+  'a=control:rtsp://192.0.2.1/video',
   'a=recvonly',
   'm=audio 0 RTP/AVP 0',
-  'a=control:rtsp://192.168.0.1/audio',
+  'a=control:rtsp://192.0.2.1/audio',
   'a=recvonly',
   'm=audio 0 RTP/AVP 0 97 98 99 100',
-  'a=control:rtsp://192.168.0.1/audioback',
+  'a=control:rtsp://192.0.2.1/audioback',
   'a=rtpmap:0 PCMU/8000',
   'a=rtpmap:97 G726-16/8000',
   'a=rtpmap:98 G726-24/8000',
@@ -27,9 +27,9 @@ describe('reading an SDP', () => {
   it('reads each section\'s payload types, rtpmaps, direction and control', () => {
     const sdp = parseSdp(MANY_DECODERS)
     expect(sdp.media.map(media => [media.type, media.direction, media.control])).toEqual([
-      ['video', 'recvonly', 'rtsp://192.168.0.1/video'],
-      ['audio', 'recvonly', 'rtsp://192.168.0.1/audio'],
-      ['audio', 'sendonly', 'rtsp://192.168.0.1/audioback'],
+      ['video', 'recvonly', 'rtsp://192.0.2.1/video'],
+      ['audio', 'recvonly', 'rtsp://192.0.2.1/audio'],
+      ['audio', 'sendonly', 'rtsp://192.0.2.1/audioback'],
     ])
     expect(sdp.media[2]!.formats).toEqual([0, 97, 98, 99, 100])
     expect(sdp.media[2]!.rtpmaps.get(99)).toEqual({ encoding: 'G726-32', clockRate: 8000, channels: undefined })
@@ -48,7 +48,7 @@ describe('reading an SDP', () => {
 
 describe('finding the backchannel', () => {
   it('finds PCMU in the specification\'s example', () => {
-    expect(findBackchannel(parseSdp(MANY_DECODERS))).toEqual({ codec: 'PCMU', payloadType: 0, sampleRate: 8000, control: 'rtsp://192.168.0.1/audioback' })
+    expect(findBackchannel(parseSdp(MANY_DECODERS))).toEqual({ codec: 'PCMU', payloadType: 0, sampleRate: 8000, control: 'rtsp://192.0.2.1/audioback' })
   })
 
   it('takes a dynamic payload type named PCMA, in any case', () => {

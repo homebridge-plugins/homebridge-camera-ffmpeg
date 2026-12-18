@@ -43,7 +43,7 @@ describe('reading messages', () => {
     const http = readMessage(Buffer.from('HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Digest realm="a", nonce="b"\r\nWWW-Authenticate: Basic realm="a"\r\n\r\n'))
     expect(http).toMatchObject({ message: { status: 401 } })
     expect(headersOf((http as { message: RtspMessage }).message, 'www-authenticate')).toHaveLength(2)
-    expect(readMessage(Buffer.from('GET_PARAMETER rtsp://10.0.0.9/ RTSP/1.0\r\nCSeq: 9\r\n\r\n'))).toMatchObject({ message: { method: 'GET_PARAMETER', status: undefined } })
+    expect(readMessage(Buffer.from('GET_PARAMETER rtsp://192.0.2.9/ RTSP/1.0\r\nCSeq: 9\r\n\r\n'))).toMatchObject({ message: { method: 'GET_PARAMETER', status: undefined } })
   })
 
   it('reads the head alone when asked, whatever the Content-Length', () => {
@@ -95,7 +95,7 @@ describe('the reader', () => {
 
 describe('addresses', () => {
   it('takes the user name and password out of the address', () => {
-    expect(rtspTarget('rtsp://admin:hunter2@192.168.1.20:8554/onvif1')).toEqual({ host: '192.168.1.20', port: 8554, url: 'rtsp://192.168.1.20:8554/onvif1', username: 'admin', password: 'hunter2' })
+    expect(rtspTarget('rtsp://admin:hunter2@192.0.2.20:8554/onvif1')).toEqual({ host: '192.0.2.20', port: 8554, url: 'rtsp://192.0.2.20:8554/onvif1', username: 'admin', password: 'hunter2' })
   })
 
   it('decodes them, and takes a password with @ in it', () => {
@@ -125,26 +125,26 @@ describe('addresses', () => {
 
 describe('control addresses', () => {
   it('uses an absolute control as it is, without user info', () => {
-    expect(resolveControl('rtsp://10.0.0.9/audioback', 'rtsp://10.0.0.9/')).toBe('rtsp://10.0.0.9/audioback')
-    expect(resolveControl('rtsp://u:p@10.0.0.9/audioback', 'rtsp://10.0.0.9/')).toBe('rtsp://10.0.0.9/audioback')
+    expect(resolveControl('rtsp://192.0.2.9/audioback', 'rtsp://192.0.2.9/')).toBe('rtsp://192.0.2.9/audioback')
+    expect(resolveControl('rtsp://u:p@192.0.2.9/audioback', 'rtsp://192.0.2.9/')).toBe('rtsp://192.0.2.9/audioback')
   })
 
   it('puts a relative control after the base, with one slash', () => {
-    expect(resolveControl('trackID=4', 'rtsp://10.0.0.9/Streaming/Channels/101/')).toBe('rtsp://10.0.0.9/Streaming/Channels/101/trackID=4')
-    expect(resolveControl('trackID=4', 'rtsp://10.0.0.9/Streaming/Channels/101')).toBe('rtsp://10.0.0.9/Streaming/Channels/101/trackID=4')
+    expect(resolveControl('trackID=4', 'rtsp://192.0.2.9/Streaming/Channels/101/')).toBe('rtsp://192.0.2.9/Streaming/Channels/101/trackID=4')
+    expect(resolveControl('trackID=4', 'rtsp://192.0.2.9/Streaming/Channels/101')).toBe('rtsp://192.0.2.9/Streaming/Channels/101/trackID=4')
   })
 
   it('keeps a base\'s query before the control, as cameras that give one expect', () => {
-    expect(resolveControl('track3', 'rtsp://10.0.0.9/live?channel=1&subtype=0')).toBe('rtsp://10.0.0.9/live?channel=1&subtype=0/track3')
+    expect(resolveControl('track3', 'rtsp://192.0.2.9/live?channel=1&subtype=0')).toBe('rtsp://192.0.2.9/live?channel=1&subtype=0/track3')
   })
 
   it('takes a control that starts with a slash from the host', () => {
-    expect(resolveControl('/audioback', 'rtsp://10.0.0.9:554/a/b/')).toBe('rtsp://10.0.0.9:554/audioback')
+    expect(resolveControl('/audioback', 'rtsp://192.0.2.9:554/a/b/')).toBe('rtsp://192.0.2.9:554/audioback')
   })
 
   it('takes * or nothing as the base itself', () => {
-    expect(resolveControl('*', 'rtsp://u:p@10.0.0.9/a/')).toBe('rtsp://10.0.0.9/a/')
-    expect(resolveControl(undefined, 'rtsp://10.0.0.9/a')).toBe('rtsp://10.0.0.9/a')
+    expect(resolveControl('*', 'rtsp://u:p@192.0.2.9/a/')).toBe('rtsp://192.0.2.9/a/')
+    expect(resolveControl(undefined, 'rtsp://192.0.2.9/a')).toBe('rtsp://192.0.2.9/a')
   })
 })
 
