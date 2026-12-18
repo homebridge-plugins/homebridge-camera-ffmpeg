@@ -230,3 +230,140 @@ export async function startFakeMultitrans(options: FakeMultitransOptions = {}): 
     close: server.close,
   }
 }
+
+export interface FakeStreamdOptions {
+  username?: string
+  /** What the camera puts into HA1: the password as the firmware obscures it, given by the test. */
+  obscuredPassword: string
+  /** Sends an opaque with the challenge; true by default. */
+  opaque?: boolean
+  /** The error_code it answers the talk request with; 0 by default. */
+  errorCode?: number
+  sessionId?: string
+}
+
+/** A part of the multipart stream the client sent. */
+export interface FakeStreamdPart {
+  connection: number
+  headers: Record<string, string>
+  body: Buffer
+}
+
+export interface FakeStreamd {
+  port: number
+  /** The request heads, each with its connection. */
+  posts: Array<{ connection: number, text: string, authorization?: Record<string, string> }>
+  /** Everything each connection sent after its head, by connection. */
+  streams: Map<number, Buffer>
+  parts: Array<FakeStreamdPart>
+  connections: () => number
+  open: () => number
+  until: (done: () => boolean) => Promise<void>
+  refuseAll: () => void
+  drop: () => void
+  close: () => Promise<void>
+}
+
+const STREAMD_BOUNDARY = '--client-stream-boundary--'
+const STREAMD_TALK = '{"params":{"talk":{"mode":"aec"},"method":"get"},"seq":3,"type":"request"}'
+
+/** An older camera speaking streamd: HTTP multipart, Digest over an obscured password. */
+export async function startFakeStreamd(options: FakeStreamdOptions): Promise<FakeStreamd> {
+  const username = options.username ?? 'admin'
+  let secret = options.obscuredPassword
+  const sessionId = options.sessionId ?? '42'
+  const posts: FakeStreamd['posts'] = []
+  const streams = new Map<number, Buffer>()
+  const parts: Array<FakeStreamdPart> = []
+  const nonces = new Set<string>()
+  const waiters = new Waiters()
+  let port = 0
+
+  const server = await listen((socket, connection) => {
+    let buffer = Buffer.alloc(0)
+    let signedIn = false
+    socket.on('data', (chunk: Buffer) => {
+      buffer = Buffer.concat([buffer, chunk])
+      if (signedIn) {
+        streams.set(connection, Buffer.concat([streams.get(connection)!, chunk]))
+      } else {
+        const end = buffer.indexOf('\r\n\r\n')
+        if (end < 0) {
+          return
+        }
+        const text = buffer.subarray(0, end + 4).toString('latin1')
+        buffer = buffer.subarray(end + 4)
+        const authorization = /^Authorization: (.*)$/m.exec(text)?.[1]?.trim()
+        const parts = authorization ? digestParts(authorization) : undefined
+        posts.push({ connection, text, authorization: parts })
+        waiters.notify()
+        const expectedHead = `POST /stream HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n`
+        if (!text.startsWith(expectedHead) || !text.endsWith(`Content-Type: multipart/mixed; boundary=${STREAMD_BOUNDARY}\r\n\r\n`)) {
+          socket.end('HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n')
+          return
+        }
+        if (!parts) {
+          const nonce = randomBytes(8).toString('hex')
+          nonces.add(nonce)
+          const opaque = options.opaque === false ? '' : ', opaque="64943214654649846565646421"'
+          socket.write(`HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Digest realm="TP-LINK IP-Camera", qop="auth", nonce="${nonce}"${opaque}\r\nContent-Length: 0\r\n\r\n`)
+          return
+        }
+        const ha1 = md5(`${username}:${parts.realm}:${secret}`)
+        const expected = md5(`${ha1}:${parts.nonce}:${parts.nc}:${parts.cnonce}:${parts.qop}:${md5('POST:/stream')}`)
+        const opaqueRight = options.opaque === false
+          ? parts.opaque === undefined && parts.algorithm === undefined
+          : parts.opaque === '64943214654649846565646421' && parts.algorithm === 'MD5'
+        if (parts.username !== username || !nonces.has(parts.nonce ?? '') || parts.uri !== '/stream' || parts.qop !== 'auth' || parts.nc !== '00000001' || !opaqueRight || parts.response !== expected) {
+          socket.end('HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n')
+          return
+        }
+        signedIn = true
+        streams.set(connection, Buffer.from(buffer))
+        socket.write('HTTP/1.1 200 OK\r\nContent-Type: multipart/mixed; boundary=--device-stream-boundary--\r\nConnection: keep-alive\r\n\r\n')
+      }
+      // The parts: the delimiter, headers, then Content-Length bytes; CRLFs between are skipped.
+      while (true) {
+        while (buffer.subarray(0, 2).toString('latin1') === '\r\n') {
+          buffer = buffer.subarray(2)
+        }
+        const end = buffer.indexOf('\r\n\r\n')
+        if (end < 0) {
+          break
+        }
+        const [delimiter = '', ...lines] = buffer.subarray(0, end).toString('latin1').split('\r\n')
+        const headers: Record<string, string> = {}
+        for (const line of lines) {
+          headers[line.slice(0, line.indexOf(':')).toLowerCase()] = line.slice(line.indexOf(':') + 1).trim()
+        }
+        const length = Number(headers['content-length'])
+        if (delimiter !== `--${STREAMD_BOUNDARY}` || !Number.isInteger(length) || buffer.length < end + 4 + length) {
+          break
+        }
+        const body = Buffer.from(buffer.subarray(end + 4, end + 4 + length))
+        buffer = buffer.subarray(end + 4 + length)
+        parts.push({ connection, headers, body })
+        if (headers['content-type'] === 'application/json' && body.toString('latin1') === STREAMD_TALK) {
+          const json = `{"type":"response","seq":3,"params":{"session_id":"${sessionId}"},"error_code":${options.errorCode ?? 0}}`
+          socket.write(`--device-stream-boundary--\r\nContent-Type: application/json\r\nContent-Length: ${json.length}\r\n\r\n${json}\r\n`)
+        }
+      }
+      waiters.notify()
+    })
+  }, waiters)
+  port = server.port
+  return {
+    port,
+    posts,
+    streams,
+    parts,
+    connections: server.connections,
+    open: server.open,
+    until: done => waiters.until(done),
+    refuseAll: () => {
+      secret = `${secret}-changed`
+    },
+    drop: server.drop,
+    close: server.close,
+  }
+}

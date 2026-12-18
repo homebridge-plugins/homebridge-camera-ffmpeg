@@ -1,4 +1,4 @@
-import type { FakeMultitrans, FakeMultitransOptions } from './fakeTplink.test.helper.js'
+import type { FakeMultitrans, FakeMultitransOptions, FakeStreamd, FakeStreamdOptions } from './fakeTplink.test.helper.js'
 import type { TalkbackFailure, TalkbackSink } from './sink.js'
 import type { TplinkTalkOptions } from './tplink.js'
 
@@ -8,11 +8,15 @@ import { createServer } from 'node:net'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { startFakeMultitrans } from './fakeTplink.test.helper.js'
-import { findTalkReply, openMultitransTalkback } from './tplink.js'
+import { startFakeMultitrans, startFakeStreamd } from './fakeTplink.test.helper.js'
+import { programTables } from './mpegts.js'
+import { findTalkReply, obscuredPassword, openMultitransTalkback, openStreamdTalkback } from './tplink.js'
 
 const PASSWORD = 'S3cr@t-hunter2'
 const UUID = '0f8fad5b-d9cb-469f-a165-70867728950e'
+const CNONCE = '5ccc069c403ebaf9f0171e9517f40e41'
+// PASSWORD as the older firmware obscures it, from the code the cameras were tested with.
+const OBSCURED = 'L14RL89oz31VM8K'
 
 const md5 = (text: string): string => createHash('md5').update(text).digest('hex')
 
@@ -51,6 +55,7 @@ function expectNoPassword(): void {
   for (const line of output) {
     expect(line).not.toContain(PASSWORD)
     expect(line).not.toContain(encodeURIComponent(PASSWORD))
+    expect(line).not.toContain(OBSCURED)
   }
 }
 
@@ -259,5 +264,149 @@ describe('talk replies', () => {
   it('waits for the whole object', () => {
     expect(found('{"params":{"session_id":"42"},"error_code":0')).toBeUndefined()
     expect(found('no json yet')).toBeUndefined()
+  })
+})
+
+describe('the obscured password', () => {
+  it('comes out as the code the cameras were tested with makes it', () => {
+    expect(obscuredPassword('')).toBe('tyWcQbhc9TefbwK')
+    expect(obscuredPassword('a')).toBe('WyWcQbhc9TefbwK')
+    expect(obscuredPassword('admin')).toBe('WaQ7xbhc9TefbwK')
+    expect(obscuredPassword('hunter2')).toBe('zi3tUMbc9TefbwK')
+    expect(obscuredPassword('S3cret!pass')).toBe('L14RU8wa8dUfbwK')
+    expect(obscuredPassword(PASSWORD)).toBe(OBSCURED)
+    expect(obscuredPassword('Pa55word-that-is-much-longer-than-fifteen')).toBe('wH063wiBJ4Ug8DH9MHoimMoCAYUYM7m4AMbwb7UUA')
+  })
+})
+
+describe('streamd', () => {
+  async function camera(options: Partial<FakeStreamdOptions> = {}): Promise<FakeStreamd> {
+    const fake = await startFakeStreamd({ obscuredPassword: OBSCURED, ...options })
+    cameras.push(fake)
+    return fake
+  }
+
+  function options(fake: FakeStreamd, extra: Partial<TplinkTalkOptions> = {}): TplinkTalkOptions {
+    return {
+      host: '127.0.0.1',
+      port: fake.port,
+      username: 'admin',
+      password: PASSWORD,
+      cnonce: () => CNONCE,
+      debug: message => output.push(message),
+      onError: failure => output.push(`${failure.kind}: ${failure.message}`),
+      ...extra,
+    }
+  }
+
+  async function open(fake: FakeStreamd, extra: Partial<TplinkTalkOptions> = {}): Promise<TalkbackSink> {
+    const sink = await openStreamdTalkback(options(fake, extra))
+    sinks.push(sink)
+    return sink
+  }
+
+  const head = (port: number, authorization = ''): string => `POST /stream HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n${authorization}Content-Type: multipart/mixed; boundary=--client-stream-boundary--\r\n\r\n`
+  const talk = '{"params":{"talk":{"mode":"aec"},"method":"get"},"seq":3,"type":"request"}'
+
+  for (const opaque of [true, false]) {
+    it(`reads the challenge, then signs in over the obscured password, ${opaque ? 'with' : 'without'} an opaque`, async () => {
+      const fake = await camera({ opaque })
+      const sink = await open(fake)
+      expect(sink).toMatchObject({ codec: 'PCMA', sampleRate: 8000 })
+      expect(fake.posts.map(post => post.connection)).toEqual([1, 2])
+      expect(fake.posts[0]!.text).toBe(head(fake.port))
+      const nonce = fake.posts[1]!.authorization!.nonce!
+      const response = md5(`${md5(`admin:TP-LINK IP-Camera:${OBSCURED}`)}:${nonce}:00000001:${CNONCE}:auth:${md5('POST:/stream')}`)
+      const tail = opaque ? ', opaque="64943214654649846565646421", algorithm=MD5' : ''
+      expect(fake.posts[1]!.text).toBe(head(fake.port, `Authorization: Digest username="admin", realm="TP-LINK IP-Camera", nonce="${nonce}", uri="/stream", qop=auth, nc=00000001, cnonce="${CNONCE}", response="${response}"${tail}\r\n`))
+      // The first connection is dropped once read.
+      await fake.until(() => fake.open() === 1)
+    })
+  }
+
+  it('asks to talk, then sends the program tables, with the session id', async () => {
+    const fake = await camera({ sessionId: '1234' })
+    await open(fake)
+    await fake.until(() => fake.parts.length === 2)
+    const tables = programTables()
+    expect(fake.streams.get(2)).toEqual(Buffer.concat([
+      Buffer.from(`----client-stream-boundary--\r\nContent-Type: application/json\r\nContent-Length: ${talk.length}\r\n\r\n${talk}\r\n`),
+      Buffer.from(`----client-stream-boundary--\r\nContent-Type: audio/mp2t\r\nX-If-Encrypt: 0\r\nX-Session-Id: 1234\r\nContent-Length: ${tables.length}\r\n\r\n`),
+      tables,
+    ]))
+  })
+
+  it('sends each 20 ms frame as a part of MPEG-TS, with nothing after its body', async () => {
+    const fake = await camera()
+    const sink = await open(fake)
+    sink.write(Buffer.concat([numbered(5), numbered(6), Buffer.alloc(100, 7)]))
+    await fake.until(() => fake.parts.length === 4)
+    const [, , first, second] = fake.parts
+    for (const [index, part] of [first!, second!].entries()) {
+      expect(part.headers).toEqual({ 'content-type': 'audio/mp2t', 'x-if-encrypt': '0', 'x-session-id': '42', 'content-length': '188' })
+      expect(part.body).toHaveLength(188)
+      // PID 0x100 with the payload start, continuity counting from 0, the frame at the end.
+      expect(part.body.subarray(0, 4).toString('hex')).toBe(`4741003${index}`)
+      expect(part.body.subarray(28)).toEqual(numbered(5 + index))
+    }
+    const stream = fake.streams.get(2)!
+    expect(stream.subarray(stream.length - 188)).toEqual(second!.body)
+  })
+
+  it('fails as auth on a wrong password, after one signed-in try', async () => {
+    const fake = await camera()
+    expect(await failure(openStreamdTalkback(options(fake, { password: 'wrong' })))).toMatchObject({ kind: 'auth', message: 'The camera refused the user name or password.' })
+    expect(fake.posts.map(post => post.authorization === undefined)).toEqual([true, false])
+  })
+
+  it('fails as unsupported when the camera will not talk', async () => {
+    const fake = await camera({ errorCode: -1 })
+    expect(await failure(openStreamdTalkback(options(fake)))).toMatchObject({ kind: 'unsupported', message: `The camera at 127.0.0.1:${fake.port} refused to talk (error -1).` })
+  })
+
+  it('connects again 5 s after a drop, signing in afresh, and keeps the newest audio', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const fake = await camera()
+    const errors: Array<TalkbackFailure> = []
+    const sink = await open(fake, { onError: error => errors.push(error) })
+    fake.drop()
+    await until(() => errors.length === 1)
+    for (let index = 0; index <= 40; index++) {
+      sink.write(numbered(index))
+    }
+    await vi.advanceTimersByTimeAsync(5000)
+    await until(() => output.includes(`Talking to 127.0.0.1:${fake.port} again`))
+    await fake.until(() => fake.parts.filter(part => part.connection === 4).length === 12)
+    expect(fake.posts.map(post => post.connection)).toEqual([1, 2, 3, 4])
+    const audio = fake.parts.filter(part => part.connection === 4).slice(2)
+    expect(audio.map(part => part.body[187 - 159])).toEqual([31, 32, 33, 34, 35, 36, 37, 38, 39, 40])
+    expect(errors).toHaveLength(1)
+  })
+
+  it('closes once, and connects no more', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const fake = await camera()
+    const sink = await open(fake)
+    const first = sink.close()
+    expect(sink.close()).toBe(first)
+    await first
+    await fake.until(() => fake.open() === 0)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fake.connections()).toBe(2)
+  })
+
+  it('never shows the password, or what the firmware makes of it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const fake = await camera()
+    const sink = await open(fake)
+    sink.write(numbered(1))
+    fake.refuseAll()
+    fake.drop()
+    await until(() => output.some(line => line.startsWith('unreachable')))
+    await vi.advanceTimersByTimeAsync(5000)
+    await until(() => output.some(line => line.startsWith('auth')))
+    await failure(openStreamdTalkback(options(fake, { password: 'wrong' })))
+    expect(output.length).toBeGreaterThan(5)
+    expectNoPassword()
   })
 })

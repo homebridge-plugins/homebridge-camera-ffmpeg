@@ -1,4 +1,3 @@
-import type { Buffer } from 'node:buffer'
 /**
  * Talking through TP-Link cameras, which have no ONVIF backchannel but two protocols of their own.
  *
@@ -11,19 +10,31 @@ import type { Buffer } from 'node:buffer'
  * 4. Audio: RTP, payload type 8 (PCMA), 20 ms a packet, interleaved on channel 1. What the camera
  *    sends from then on is dropped.
  *
+ * streamd, on older firmware such as the TL-IPC43AN's, at port 8800:
+ * 1. `POST /stream HTTP/1.1`, multipart, without a sign-in, only for the Digest challenge; that
+ *    connection is dropped.
+ * 2. The same POST on a new connection, with Digest (qop=auth) whose HA1 takes the password as
+ *    obscuredPassword() makes it, not as it is.
+ * 3. After the camera's 200, a JSON part asking to talk (mode aec); the camera answers with an
+ *    error_code of 0 and a session_id.
+ * 4. A part with the program tables, then a part for each 20 ms frame of A-law in MPEG-TS, each
+ *    with the session id (see mpegts.ts).
+ *
  * The request bytes are those the cameras were tested with; keep them so.
  */
 import type { Socket } from 'node:net'
 
-import type { Credentials } from './digest.js'
+import type { Challenge, Credentials } from './digest.js'
 import type { ReconnectingOptions, TalkConnection } from './reconnecting.js'
 import type { RtspMessage } from './rtsp.js'
 import type { TalkbackSink } from './sink.js'
 import type { Found } from './socket.js'
 
+import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 
-import { digestResponse, formatDigest, parseChallenges } from './digest.js'
+import { digestResponse, formatDigest, newCnonce, parseChallenges } from './digest.js'
+import { programTables, TsMuxer } from './mpegts.js'
 import { openReconnecting } from './reconnecting.js'
 import { interleaved, RtpPacketizer } from './rtp.js'
 import { formatRequest, headerOf, headersOf, readMessage } from './rtsp.js'
@@ -32,10 +43,12 @@ import { connectTo, hostPort, SocketInput } from './socket.js'
 
 export interface TplinkTalkOptions extends ReconnectingOptions {
   host: string
-  /** 554 for MULTITRANS by default. */
+  /** 554 for MULTITRANS and 8800 for streamd by default. */
   port?: number
-  /** Makes the X-Client-UUID; for the tests. */
+  /** Makes MULTITRANS's X-Client-UUID; for the tests. */
   uuid?: () => string
+  /** Makes streamd's Digest client nonce; for the tests. */
+  cnonce?: () => string
 }
 
 /** The camera's answer to a talk request: its error_code (0 when it will talk), and a session_id. */
@@ -185,6 +198,125 @@ export function openMultitransTalkback(options: TplinkTalkOptions): Promise<Talk
   const connect = async (): Promise<TalkConnection> => {
     const socket = await multitransHandshake(options, port, timeoutMs)
     return { socket, send: frame => socket.write(interleaved(1, rtp.packet(frame))) }
+  }
+  return openReconnecting('PCMA', hostPort(options.host, port), connect, options)
+}
+
+const STREAMD_BOUNDARY = '--client-stream-boundary--'
+const STREAMD_TALK = '{"params":{"talk":{"mode":"aec"},"method":"get"},"seq":3,"type":"request"}'
+
+// The key and the alphabet of the obscuring that older TP-Link firmware puts into Digest's HA1.
+const OBSCURE_KEY = 'RDpbLfCPsJZ7fiv'
+const OBSCURE_ALPHABET = 'yLwVl0zKqws7LgKPRQ84Mdt708T1qQ3Ha7xv3H7NyU84p21BriUWBU43odz3iP4r'
+  + 'BL3cD02KZciXTysVXiV8ngg6vL48rPJyAUw0HurW20xqxv9aYb4M9wK1Ae0wlro5'
+  + '10qXeU07kV57fQMc8L6aLgMLwygtc0F10a0Dg70TOoouyFhdysuRMO51yY5ZlOZZ'
+  + 'LEal1h0t9YQW0Ko7oBwmCAHoic4HYbUyVeU3sfQ1xtXcPcf1aT303wAQhv66qzW'
+
+/**
+ * The password as older TP-Link firmware takes it for Digest: each character XORed with the
+ * key's (187 past the end of either), and the result picked from the alphabet. It is as long as
+ * the longer of the two, so short passwords come out 15 characters long.
+ */
+export function obscuredPassword(password: string): string {
+  let obscured = ''
+  for (let index = 0; index < Math.max(OBSCURE_KEY.length, password.length); index++) {
+    const key = index < OBSCURE_KEY.length ? OBSCURE_KEY.charCodeAt(index) : 187
+    const char = index < password.length ? password.charCodeAt(index) : 187
+    obscured += OBSCURE_ALPHABET[(key ^ char) % OBSCURE_ALPHABET.length]
+  }
+  return obscured
+}
+
+function streamdPost(at: string, authorization?: string): string {
+  return `POST /stream HTTP/1.1\r\nHost: ${at}\r\n${authorization ? `Authorization: ${authorization}\r\n` : ''}Content-Type: multipart/mixed; boundary=${STREAMD_BOUNDARY}\r\n\r\n`
+}
+
+/** A part of the multipart stream: its headers, Content-Length last, and the body. */
+function streamdPart(headers: Array<[string, string]>, body: Buffer, after = ''): Buffer {
+  const head = [`--${STREAMD_BOUNDARY}`, ...headers.map(([name, value]) => `${name}: ${value}`), `Content-Length: ${body.length}`, '', ''].join('\r\n')
+  return Buffer.concat([Buffer.from(head, 'latin1'), body, Buffer.from(after, 'latin1')])
+}
+
+/** The first connection: the camera's Digest challenge, read without signing in. */
+async function streamdChallenge(options: TplinkTalkOptions, port: number, timeoutMs: number): Promise<Challenge> {
+  const at = hostPort(options.host, port)
+  const socket = await connectTo({ host: options.host, port, timeoutMs })
+  try {
+    socket.write(streamdPost(at))
+    const message = await new SocketInput(socket, at, timeoutMs).wait(findMessage, 'the first POST')
+    if (message === 'invalid') {
+      throw new TalkbackFailure('unsupported', `The camera at ${at} does not take talk-back audio on this port.`)
+    }
+    options.debug?.(`streamd POST to ${at}: ${message.status}`)
+    const challenge = parseChallenges(headersOf(message, 'WWW-Authenticate')).find(found => found.scheme === 'digest' && found.params.nonce !== undefined)
+    if (!challenge) {
+      throw new TalkbackFailure('unsupported', `The camera at ${at} asked for no Digest sign-in (${message.status}).`)
+    }
+    return challenge
+  } finally {
+    socket.destroy()
+  }
+}
+
+/** One streamd handshake: resolves once the camera takes audio, with the session id for its parts. */
+async function streamdHandshake(options: TplinkTalkOptions, port: number, timeoutMs: number): Promise<{ socket: Socket, sessionId: string }> {
+  const at = hostPort(options.host, port)
+  const challenge = await streamdChallenge(options, port, timeoutMs)
+  const credentials = credentialsOf(options)
+  if (!credentials) {
+    throw new TalkbackFailure('auth', 'The camera wants a user name and password.')
+  }
+  const { realm = '', nonce = '', opaque } = challenge.params
+  const qop = { nc: '00000001', cnonce: options.cnonce?.() ?? newCnonce() }
+  const response = digestResponse({ username: credentials.username, password: obscuredPassword(credentials.password), realm, nonce, method: 'POST', uri: '/stream', qop })
+  const fields: Array<[string, string, 'bare'?]> = [['username', credentials.username], ['realm', realm], ['nonce', nonce], ['uri', '/stream'], ['qop', 'auth', 'bare'], ['nc', qop.nc, 'bare'], ['cnonce', qop.cnonce], ['response', response]]
+  // The cameras were tested with algorithm=MD5 given only beside an opaque.
+  if (opaque !== undefined) {
+    fields.push(['opaque', opaque], ['algorithm', 'MD5', 'bare'])
+  }
+  const socket = await connectTo({ host: options.host, port, timeoutMs })
+  try {
+    const input = new SocketInput(socket, at, timeoutMs)
+    socket.write(streamdPost(at, formatDigest(fields)))
+    const message = await input.wait(findMessage, 'the signed-in POST')
+    if (message === 'invalid') {
+      throw new TalkbackFailure('unsupported', `The camera at ${at} does not take talk-back audio on this port.`)
+    }
+    options.debug?.(`streamd POST to ${at}, signed in: ${message.status}`)
+    if (message.status === 401 || message.status === 403) {
+      throw new TalkbackFailure('auth', 'The camera refused the user name or password.')
+    }
+    if (message.status !== 200) {
+      throw new TalkbackFailure('unsupported', `The camera at ${at} refused the talk stream (${message.status}).`)
+    }
+    socket.write(streamdPart([['Content-Type', 'application/json']], Buffer.from(STREAMD_TALK, 'latin1'), '\r\n'))
+    const reply = await input.wait(findTalkReply, 'the talk request')
+    if (reply.errorCode !== 0) {
+      throw new TalkbackFailure('unsupported', `The camera at ${at} refused to talk (error ${reply.errorCode}).`)
+    }
+    input.ignore()
+    options.debug?.(`streamd to ${at}: talking`)
+    return { socket, sessionId: reply.sessionId ?? '1' }
+  } catch (error) {
+    socket.destroy()
+    throw error
+  }
+}
+
+/**
+ * Talks through an older TP-Link camera over streamd. Resolves once the camera takes audio;
+ * always PCMA. A dropped connection is reported through onError and connected again after 5 s.
+ */
+export function openStreamdTalkback(options: TplinkTalkOptions): Promise<TalkbackSink> {
+  const port = options.port ?? 8800
+  const timeoutMs = options.timeoutMs ?? TALKBACK.timeoutMs
+  // One stream for the whole sink, across connections, as the cameras were tested.
+  const muxer = new TsMuxer()
+  const part = (sessionId: string, body: Buffer): Buffer => streamdPart([['Content-Type', 'audio/mp2t'], ['X-If-Encrypt', '0'], ['X-Session-Id', sessionId]], body)
+  const connect = async (): Promise<TalkConnection> => {
+    const { socket, sessionId } = await streamdHandshake(options, port, timeoutMs)
+    socket.write(part(sessionId, programTables()))
+    return { socket, send: frame => socket.write(part(sessionId, muxer.mux(frame))) }
   }
   return openReconnecting('PCMA', hostPort(options.host, port), connect, options)
 }
