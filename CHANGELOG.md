@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file. This project uses [Semantic Versioning](https://semver.org/)
 
+## 4.5.0 (unreleased)
+
+There are no breaking changes: the plugin reads the same config, and the settings page writes it in the same form.
+
+### Changes in behaviour
+
+* The plugin's settings page is now a camera editor and is what the Homebridge UI shows by default. The classic form is still one button away, and the page follows what is changed there.
+* The settings page no longer has the table of cached accessories.
+
+### Features
+
+* a camera list that reads the config without connecting to any camera, and says which cameras need attention
+* a preview of what HomeKit gets, or of the camera's own stream, started only with START PREVIEW, with its figures, sound level and FFmpeg's output when it fails
+* Test Snapshot, with the time it took, the size and how the picture was fetched
+* an editor for each camera in seven tabs: Camera, Video, Sound & Microphone, Motion & Doorbell, Recording, Snapshots and Advanced; each control writes its own keys only, a control at its default writes no key, and a value put back gives the key back as it was loaded
+* stream addresses as fields (protocol, host, port, path, user name, password and how to connect), as a pasted URL, or as FFmpeg options; options the page cannot show as fields are kept as written, with the reason
+* adding a camera by entering its address, with a preview before it is added; on a fresh install this also makes the plugin's config block
+* deleting a camera with UNDO until SAVE, and REVERT for one camera
+* unsaved changes listed above the cameras, with what keeps SAVE off, and offered again when the page is opened after closing without saving
+* the Sub Stream Source title in the classic form no longer limits it to motion detection
+
 ## [4.3.0](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/compare/v4.2.0...v4.3.0) (unreleased)
 
 ### Changes in behaviour
