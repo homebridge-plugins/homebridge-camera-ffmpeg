@@ -1,7 +1,7 @@
 <h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-header-dark.svg">
-    <img src="docs/assets/readme-header.svg" alt="Homebridge Camera FFmpeg" width="539" height="72">
+    <img src="docs/assets/readme-header.svg" alt="Homebridge Camera FFmpeg" width="527" height="72">
   </picture>
 </h1>
 
