@@ -1,0 +1,132 @@
+import type { AddressInfo } from 'node:net'
+
+import { Buffer } from 'node:buffer'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { execPath } from 'node:process'
+import { fileURLToPath } from 'node:url'
+
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+
+import { killAllFfmpeg, runningFfmpegCount } from '../../ffmpegRunner.js'
+import { jpegSize, SnapshotRequestError, SnapshotTester } from './snapshot.js'
+
+const jpeg = readFileSync(fileURLToPath(new URL('./fixtures/snapshot-320x180.jpg', import.meta.url)))
+
+// A stand-in for FFmpeg: writes the picture for `-i fake://picture`, hangs for `fake://hang`, and
+// fails like a camera that refuses the password otherwise.
+function fakeFfmpeg(argsFile: string, picture: string): string {
+  return `#!${execPath}
+const fs = require('node:fs')
+const args = process.argv.slice(2)
+fs.writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify(args))
+const source = args[args.indexOf('-i') + 1]
+if (source === 'fake://picture') {
+  process.stdout.write(fs.readFileSync(${JSON.stringify(picture)}))
+} else if (source === 'fake://hang') {
+  setInterval(() => {}, 1000)
+} else {
+  process.stderr.write('[rtsp @ 0x1] method DESCRIBE failed: 401 Unauthorized\\n')
+  process.stderr.write(source + ': Server returned 401 Unauthorized (authorization failed)\\n')
+  process.exit(1)
+}
+`
+}
+
+describe('test Snapshot', () => {
+  let dir: string
+  let ffmpeg: string
+  let argsFile: string
+  let server: ReturnType<typeof createServer>
+  let address: string
+  let tester: SnapshotTester
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'camera-ffmpeg-snapshot-'))
+    argsFile = join(dir, 'args.json')
+    ffmpeg = join(dir, 'ffmpeg')
+    const picture = join(dir, 'picture.jpg')
+    writeFileSync(picture, jpeg)
+    writeFileSync(ffmpeg, fakeFfmpeg(argsFile, picture))
+    chmodSync(ffmpeg, 0o755)
+    server = createServer((request, response) => {
+      if (request.url === '/picture.jpg') {
+        response.writeHead(200, { 'Content-Type': 'image/jpeg' })
+        response.end(jpeg)
+      } else {
+        response.writeHead(404)
+        response.end()
+      }
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    address = `127.0.0.1:${(server.address() as AddressInfo).port}`
+    tester = new SnapshotTester({ ffmpegPath: async () => ffmpeg })
+  })
+
+  afterEach(async () => {
+    killAllFfmpeg()
+    await vi.waitFor(() => expect(runningFfmpegCount()).toBe(0))
+  })
+
+  afterAll(() => {
+    server.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('reads the size of a JPEG from its frame header', () => {
+    expect(jpegSize(jpeg)).toEqual({ width: 320, height: 180 })
+    expect(jpegSize(Buffer.from('not a picture'))).toBeUndefined()
+    expect(jpegSize(jpeg.subarray(0, 20))).toBeUndefined()
+  })
+
+  it('downloads a picture address directly, as the plugin does', async () => {
+    const answer = await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `http://${address}/picture.jpg` } })
+    expect(answer).toEqual({ ok: true, ms: expect.any(Number), how: 'address', host: address, image: jpeg.toString('base64'), type: 'image/jpeg', bytes: jpeg.length, width: 320, height: 180 })
+  })
+
+  it('says what went wrong with a picture address', async () => {
+    const answer = await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `http://${address}/missing.jpg` } })
+    expect(answer).toMatchObject({ ok: false, how: 'address', host: address, error: 'Failed to fetch snapshot, HTTP status: 404' })
+  })
+
+  it('takes a frame of the video stream through FFmpeg, with the video filters HomeKit\'s snapshots get', async () => {
+    const answer = await tester.test({ videoConfig: { source: '-i fake://picture', videoFilter: 'hflip' } })
+    expect(answer).toMatchObject({ ok: true, how: 'stream', bytes: jpeg.length, width: 320 })
+    const args = JSON.parse(readFileSync(argsFile, 'utf8')) as Array<string>
+    expect(args.slice(0, 7)).toEqual(['-threads', '1', '-i', 'fake://picture', '-frames:v', '1', '-filter:v'])
+    expect(args[7]).toContain('hflip')
+  })
+
+  it('fetches an address with a password through FFmpeg, and never shows the password', async () => {
+    const answer = await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: 'http://admin:secret@192.0.2.5/snap.jpg' } })
+    expect(answer).toMatchObject({ ok: false, how: 'ffmpeg', host: '192.0.2.5:80', error: 'Failed to fetch snapshot.' })
+    expect(JSON.stringify(answer)).not.toContain('secret')
+    expect(answer.ok === false && answer.line).toContain('401 Unauthorized')
+  })
+
+  it('answers a second click with the test that runs, and leaves no FFmpeg behind', async () => {
+    const quick = new SnapshotTester({ ffmpegPath: async () => ffmpeg })
+    const body = { videoConfig: { source: '-i fake://hang' } }
+    const first = quick.test(body)
+    expect(quick.test(body)).toBe(first)
+    await vi.waitFor(() => expect(runningFfmpegCount()).toBe(1))
+    killAllFfmpeg()
+    expect(await first).toMatchObject({ ok: false, how: 'stream' })
+  })
+
+  it('gives another camera its own answer while one test still runs', async () => {
+    const both = new SnapshotTester({ ffmpegPath: async () => ffmpeg })
+    const slow = both.test({ videoConfig: { source: '-i fake://hang' } })
+    const other = await both.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `http://${address}/picture.jpg` } })
+    expect(other).toMatchObject({ ok: true, how: 'address', host: address })
+    killAllFfmpeg()
+    expect(await slow).toMatchObject({ ok: false, how: 'stream' })
+  })
+
+  it('takes only requests it can run', () => {
+    expect(() => tester.test(undefined)).toThrow(SnapshotRequestError)
+    expect(() => tester.test({ videoConfig: { source: ' ' } })).toThrow('no video source')
+  })
+})

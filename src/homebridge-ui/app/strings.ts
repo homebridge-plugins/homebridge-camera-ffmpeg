@@ -3,7 +3,7 @@
  * translated later. The Homebridge UI shows button labels in capitals.
  */
 import type { CameraAddress, CameraRow } from '../../config/summary.js'
-import type { FailureKind, PreviewMode } from '../protocol.js'
+import type { FailureKind, PreviewMode, SnapshotFetchedBy } from '../protocol.js'
 
 export const text = {
   cameras: 'Cameras',
@@ -58,6 +58,27 @@ export const editorText = {
 } as const
 
 /** The preview panel's words. */
+/** Test Snapshot, beside the preview. */
+export const snapshotText = {
+  test: 'Test Snapshot',
+  running: 'Taking a snapshot…',
+  picture: 'The snapshot',
+  failed: 'No snapshot.',
+  took: (ms: number) => ms < 100 ? `Took ${ms} ms` : `Took ${(ms / 1000).toFixed(1)} s`,
+  size: (width: number, height: number) => `${width} \u00D7 ${height}`,
+  bytes: (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} kB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`,
+  how: (how: SnapshotFetchedBy, host?: string) => {
+    switch (how) {
+      case 'address':
+        return host ? `fetched directly from ${host}` : 'fetched directly'
+      case 'ffmpeg':
+        return host ? `fetched by FFmpeg from ${host}` : 'fetched by FFmpeg'
+      case 'stream':
+        return 'a frame from the video stream'
+    }
+  },
+}
+
 export const previewText = {
   start: 'Start Preview',
   startHint: 'Opens one connection to the camera for up to 60 seconds.',

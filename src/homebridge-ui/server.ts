@@ -6,10 +6,11 @@ import { HomebridgePluginUiServer } from '@homebridge/plugin-ui-utils'
 
 import { killAllFfmpeg } from '../ffmpegRunner.js'
 import { ffmpegPathString, getVersion, PLUGIN_NAME } from '../settings.js'
-import { PREVIEW_EVENT, PREVIEW_PATHS } from './protocol.js'
+import { PREVIEW_EVENT, PREVIEW_PATHS, SNAPSHOT_TEST_PATH } from './protocol.js'
 import { cachedAccessories } from './server/cachedAccessories.js'
 import { configuredFfmpeg, PreviewService, quietPreviewRequests } from './server/preview.js'
 import { runtimeAnswer } from './server/runtime.js'
+import { SnapshotTester } from './server/snapshot.js'
 
 /**
  * The settings page's server. The Homebridge UI starts it when the user opens the page and stops
@@ -21,6 +22,10 @@ class PluginUiServer extends HomebridgePluginUiServer {
     send: event => this.sendPreviewEvent(event),
   })
 
+  private readonly snapshots = new SnapshotTester({
+    ffmpegPath: () => configuredFfmpeg(this.homebridgeConfigPath, ffmpegPathString),
+  })
+
   constructor() {
     super()
     quietPreviewRequests()
@@ -30,9 +35,10 @@ class PluginUiServer extends HomebridgePluginUiServer {
     this.onRequest(PREVIEW_PATHS.ack, body => this.previews.ack(body))
     this.onRequest(PREVIEW_PATHS.extend, body => this.previews.extend(body))
     this.onRequest(PREVIEW_PATHS.stop, body => this.previews.stop(body))
+    this.onRequest(SNAPSHOT_TEST_PATH, body => this.snapshots.test(body))
     // The Homebridge UI sends SIGTERM when the page closes (plugin-ui-utils turns a closed channel
-    // into one too). No FFmpeg may outlive the server: kill them, then exit, which a handler for
-    // SIGTERM must now do itself.
+    // into one too). No FFmpeg, a preview's or a snapshot's, may outlive the server: kill them,
+    // then exit, which a handler for SIGTERM must now do itself.
     process.on('SIGTERM', () => {
       this.previews.close()
       killAllFfmpeg()

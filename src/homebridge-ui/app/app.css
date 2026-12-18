@@ -620,3 +620,40 @@
     line-height: 20px;
   }
 }
+
+/* Test Snapshot, under the preview's figures. */
+.cf-snapshot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.cf-snapshot-picture {
+  display: block;
+  width: 240px;
+  max-width: 100%;
+  height: auto;
+  margin-bottom: 4px;
+  border-radius: 4px;
+  background: #000000;
+}
+
+.cf-snapshot-result {
+  margin: 0;
+  font-size: 12.6px;
+  line-height: 20px;
+}
+
+.cf-snapshot-failed {
+  color: var(--cf-attention);
+}
+
+.cf-snapshot-line {
+  max-width: 100%;
+  margin: 4px 0 0;
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}

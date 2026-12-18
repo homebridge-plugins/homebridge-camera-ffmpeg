@@ -12,6 +12,7 @@ import { Icon } from './icons.js'
 import { PreviewPlayer } from './player/client.js'
 import { SILENCE_DB } from './player/sound.js'
 import { statRows } from './previewStats.js'
+import { SnapshotTest } from './SnapshotTest.js'
 import { failureText, previewText } from './strings.js'
 
 const STILL_TRYING_SECONDS = 10
@@ -314,6 +315,7 @@ export function PreviewPanel({ host, camera, playerOptions }: { host: Host, came
             </div>
           ))}
         </dl>
+        <SnapshotTest host={host} camera={camera} />
       </div>
     </div>
   )

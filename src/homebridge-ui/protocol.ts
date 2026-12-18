@@ -47,6 +47,40 @@ export const PREVIEW_PATHS = {
   stop: '/preview/stop',
 } as const
 
+/** Test Snapshot: the camera's snapshot, taken as the plugin takes it for HomeKit. */
+export const SNAPSHOT_TEST_PATH = '/snapshot/test'
+
+/**
+ * How the snapshot came: downloaded from a picture address (`address`), by FFmpeg from
+ * stillImageSource (`ffmpeg`), or as a frame of the video stream (`stream`).
+ */
+export type SnapshotFetchedBy = 'address' | 'ffmpeg' | 'stream'
+
+interface SnapshotTestCommon {
+  /** From the start of the request to the last byte. */
+  ms: number
+  how: SnapshotFetchedBy
+  /** Host and port, never a user name or password. */
+  host?: string
+}
+
+export type SnapshotTestAnswer
+  = | SnapshotTestCommon & {
+    ok: true
+    /** The picture, base64. */
+    image: string
+    type: string
+    bytes: number
+    width?: number
+    height?: number
+  }
+  | SnapshotTestCommon & {
+    ok: false
+    error: string
+    /** FFmpeg's last line, passwords hidden. */
+    line?: string
+  }
+
 /** Sound the page can decode itself, from packets; the server sends PCM for anything else. */
 export type SoundCodec = 'opus' | 'aac' | 'g711'
 
