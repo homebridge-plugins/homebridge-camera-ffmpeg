@@ -9,6 +9,7 @@ import { useState } from 'preact/hooks'
 
 import { DeletedLines } from './deletion.js'
 import { Icon } from './icons.js'
+import { Logo } from './logo.js'
 import { PLUGIN_SETTINGS } from './store.js'
 import { addressText, blockedText, text } from './strings.js'
 import { UnsavedBanner } from './UnsavedBanner.js'
@@ -163,7 +164,7 @@ export function CameraList({ store, onOpen, onAdd, lastDelete }: {
         </div>
         <DeletedLines store={store} last={lastDelete} />
         <div class="cf-empty">
-          <div class="cf-muted"><Icon name="camera" size={72} strokeWidth={1.2} /></div>
+          <Logo size={64} />
           <h5 class="cf-title">{text.noCameras}</h5>
           <div class="cf-empty-text">{text.noCamerasHint}</div>
           <div class="cf-actions">

@@ -692,6 +692,8 @@ export const zhTW: Translation = {
     name: '名稱',
     nameHint: '外掛程式在 Homebridge 日誌中的名稱。',
     help: '說明',
+    pluginName: 'Homebridge Camera FFmpeg',
+    version: (version: string) => `版本 ${version}`,
     openClassicForm: '開啟傳統表單',
     closeClassicForm: '關閉傳統表單',
     classicFormOpen: '傳統表單已在下方開啟。您在那裡所做的變更會同步顯示在本頁。',

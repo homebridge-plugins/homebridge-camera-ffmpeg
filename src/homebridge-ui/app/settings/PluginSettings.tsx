@@ -12,6 +12,7 @@ import { blockOf, PLUGIN_CONTROLS, valueIn } from '../../../config/controls.js'
 import { ChipBar } from '../editor/ChipBar.js'
 import { Collapsible, SettingRow, SwitchRow, TextField, wholeNumber } from '../editor/rows.js'
 import { Icon } from '../icons.js'
+import { Logo } from '../logo.js'
 import { pendingKey, PLUGIN_SETTINGS } from '../store.js'
 import { settingsText as t } from '../strings.js'
 import { UnsavedBanner } from '../UnsavedBanner.js'
@@ -110,6 +111,7 @@ export function PluginSettings({ store, host, onList, onOpen, onAdd }: {
   const bridge = valueIn(block, ['_bridge'])
   const shape = store.draft.value.shape
   const classicFormOpen = store.classicFormOpen.value
+  const version = host.pluginVersion()
 
   return (
     <div class="cf-page">
@@ -242,17 +244,26 @@ export function PluginSettings({ store, host, onList, onOpen, onAdd }: {
         </SettingRow>
       </Collapsible>
 
-      {shape !== 'empty' && (
-        <Section title={t.help}>
-          <div class="cf-help-links">
-            <button type="button" class="btn btn-link cf-link" aria-expanded={classicFormOpen} onClick={() => store.showClassicForm(!classicFormOpen)}>
-              {classicFormOpen ? t.closeClassicForm : t.openClassicForm}
-              <Icon name="external" size={14} />
-            </button>
+      <Section title={t.help}>
+        <div class="cf-about">
+          <Logo size={32} />
+          <div>
+            <div class="cf-about-name">{t.pluginName}</div>
+            {version && <div class="cf-muted cf-note">{t.version(version)}</div>}
           </div>
-          {classicFormOpen && <p class="cf-muted cf-note" role="status">{t.classicFormOpen}</p>}
-        </Section>
-      )}
+        </div>
+        {shape !== 'empty' && (
+          <>
+            <div class="cf-help-links">
+              <button type="button" class="btn btn-link cf-link" aria-expanded={classicFormOpen} onClick={() => store.showClassicForm(!classicFormOpen)}>
+                {classicFormOpen ? t.closeClassicForm : t.openClassicForm}
+                <Icon name="external" size={14} />
+              </button>
+            </div>
+            {classicFormOpen && <p class="cf-muted cf-note" role="status">{t.classicFormOpen}</p>}
+          </>
+        )}
+      </Section>
     </div>
   )
 }

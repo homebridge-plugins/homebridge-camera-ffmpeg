@@ -6,7 +6,8 @@
     ]
   },
   "include": [
-    "**/*.test.*"
+    "**/*.test.*",
+    "env.d.ts"
   ],
   "exclude": []
 }

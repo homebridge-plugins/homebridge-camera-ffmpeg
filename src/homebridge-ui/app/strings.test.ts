@@ -96,6 +96,7 @@ const SAME_IN_EVERY_LANGUAGE = new Set([
   'snapshotText.bytes',
   'previewText.decibels',
   'previewText.simulations.watch',
+  'settingsText.pluginName',
 ])
 
 function sameInEveryLanguage(path: string): boolean {

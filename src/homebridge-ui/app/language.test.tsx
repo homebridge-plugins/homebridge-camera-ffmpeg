@@ -68,7 +68,7 @@ function shown(root: HTMLElement): string {
 }
 
 /** Words in Latin letters that are names, units or codes, and stay as they are in every language. */
-const KEPT = new Set(['HomeKit', 'ONVIF', 'RTSP', 'FFmpeg', 'MQTT', 'HTTP', 'HTTPS', 'TLS', 'JSON', 'CPU', 'Homebridge', 'UI', 'App', 'Apple', 'TV', 'HomePod', 'iCloud', 'iPhone', 'iPad', 'Watch', 'AAC', 'ELD', 'Opus', 'RTP', 'Mobotix', 'TCP', 'UDP', 'URL', 'IP', 'VLAN', 'USB', 'RE', 'true', 'false', 'kbit', 'fps', 'kHz', 'dB', 'ms', 'MB', 'kB', 'law', 'µ', 'copy', 'tcp', 'rtsp', 'transport', 'http', 'https', 'mp', 'libx', 'H', 'G', 'MP', 'MPEG', 'MJPEG', 'PCM', 'VideoToolbox', 'VAAPI', 'Quick', 'Sync', 'OMX', 'V', 'L', 'admin', 'Docker', 'A', 'JPEG', 'i', 's', 'RTMP', 'RTSPS'])
+const KEPT = new Set(['HomeKit', 'ONVIF', 'RTSP', 'FFmpeg', 'MQTT', 'HTTP', 'HTTPS', 'TLS', 'JSON', 'CPU', 'Homebridge', 'UI', 'App', 'Apple', 'TV', 'HomePod', 'iCloud', 'iPhone', 'iPad', 'Watch', 'AAC', 'ELD', 'Opus', 'RTP', 'Mobotix', 'TCP', 'UDP', 'URL', 'IP', 'VLAN', 'USB', 'RE', 'true', 'false', 'kbit', 'fps', 'kHz', 'dB', 'ms', 'MB', 'kB', 'law', 'µ', 'copy', 'tcp', 'rtsp', 'transport', 'http', 'https', 'mp', 'libx', 'H', 'G', 'MP', 'MPEG', 'MJPEG', 'PCM', 'VideoToolbox', 'VAAPI', 'Quick', 'Sync', 'OMX', 'V', 'L', 'admin', 'Docker', 'A', 'JPEG', 'i', 's', 'RTMP', 'RTSPS', 'Camera', 'v'])
 
 describe('the page in Traditional Chinese', () => {
   let page: Page

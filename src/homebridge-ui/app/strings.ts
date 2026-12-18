@@ -772,6 +772,8 @@ export const settingsText = {
   name: 'Name',
   nameHint: 'The plugin\'s name in the Homebridge log.',
   help: 'Help',
+  pluginName: 'Homebridge Camera FFmpeg',
+  version: (version: string) => `Version ${version}`,
   openClassicForm: 'Open the Classic Form',
   closeClassicForm: 'Close the Classic Form',
   classicFormOpen: 'The classic form is open below. This page follows what you change there.',

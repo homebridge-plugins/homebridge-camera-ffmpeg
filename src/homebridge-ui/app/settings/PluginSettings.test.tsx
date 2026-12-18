@@ -115,6 +115,16 @@ describe('plugin Settings', () => {
     expect(block()).not.toHaveProperty('videoProcessor')
   })
 
+  it('names the plugin and its version under Help, with the logo, on a fresh install too', async () => {
+    await open([])
+    const help = [...page.root.querySelectorAll('section')].find(section => section.textContent?.startsWith(t.help))!
+    expect(help.querySelector<HTMLImageElement>('img.cf-logo')?.getAttribute('src')).toMatch(/(^|\/)logo\.svg$/)
+    expect(help.textContent).toContain(t.pluginName)
+    expect(help.textContent).toContain(t.version(page.homebridge.plugin.installedVersion))
+    // There is no block for the classic form to show yet.
+    expect(page.button(t.openClassicForm)).toBeUndefined()
+  })
+
   it('opens the classic form from Help', async () => {
     await open([{ platform: 'Camera-ffmpeg', cameras: [CAMERA] }])
     const show = vi.spyOn(page.homebridge, 'showSchemaForm')

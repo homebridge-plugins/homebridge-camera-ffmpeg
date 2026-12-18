@@ -181,6 +181,11 @@ describe('the camera list', () => {
       await open(config)
       expect(root.textContent).toContain(text.noCameras)
       expect(root.querySelectorAll('.cf-camera')).toHaveLength(0)
+      // The project's logo welcomes a fresh install: decoration, beside the words.
+      const logo = root.querySelector<HTMLImageElement>('.cf-empty img.cf-logo')!
+      expect(logo.getAttribute('src')).toMatch(/(^|\/)logo\.svg$/)
+      expect(logo.getAttribute('alt')).toBe('')
+      expect(logo.width).toBeGreaterThanOrEqual(24)
       expect(button(text.openClassicForm)).toBeDefined()
       render(null, root)
       store.stop()

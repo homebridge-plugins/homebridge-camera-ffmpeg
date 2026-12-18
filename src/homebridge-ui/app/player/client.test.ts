@@ -89,6 +89,7 @@ describe('the preview player', () => {
       cachedAccessoryNames: async () => [],
       runningInDocker: () => false,
       language: async () => undefined,
+      pluginVersion: () => undefined,
       pushConfig: async () => {},
       enableSave: () => {},
       showClassicForm: () => {},

@@ -36,6 +36,8 @@ export interface Host {
    * not within a second.
    */
   language: () => Promise<string | undefined>
+  /** The version of the plugin the Homebridge UI has installed; undefined when it does not say. */
+  pluginVersion: () => string | undefined
 }
 
 /** How long the page waits for the Homebridge UI to name its language before it draws in English. */
@@ -113,6 +115,10 @@ export function connectHost(homebridge: HomebridgeUi): Host {
       } finally {
         clearTimeout(timer)
       }
+    },
+    pluginVersion: () => {
+      const version: unknown = homebridge.plugin?.installedVersion
+      return typeof version === 'string' && version !== '' ? version : undefined
     },
   }
 }

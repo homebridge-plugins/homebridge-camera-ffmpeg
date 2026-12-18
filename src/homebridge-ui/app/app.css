@@ -2354,3 +2354,27 @@
     gap: 4px;
   }
 }
+
+/*
+ * The project's logo: never recoloured, outlined or shadowed, and a quarter of its width kept
+ * clear around it (16 px at 64 px, 8 px at 32 px).
+ */
+.cf-logo {
+  display: block;
+  flex-shrink: 0;
+}
+
+.cf-empty > .cf-logo {
+  margin-bottom: 4px;
+}
+
+.cf-about {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.cf-about-name {
+  font-weight: 500;
+}
