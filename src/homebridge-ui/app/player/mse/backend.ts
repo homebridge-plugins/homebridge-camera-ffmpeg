@@ -179,7 +179,12 @@ export class MseBackend implements Backend {
       }
       const Source = this.options.MediaSource ?? (globalThis as unknown as { ManagedMediaSource?: typeof MediaSource }).ManagedMediaSource ?? globalThis.MediaSource
       if (!Source.isTypeSupported(type)) {
-        this.events.error('video', `This browser cannot play ${type.replace(/^.*codecs="([^"]+)".*$/, '$1')}.`)
+        const message = `This browser cannot play ${type.replace(/^.*codecs="([^"]+)".*$/, '$1')}.`
+        if (this.events.unsupported) {
+          this.events.unsupported(message)
+        } else {
+          this.events.error('video', message)
+        }
         return
       }
       this.type = type

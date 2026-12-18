@@ -342,6 +342,7 @@ export class PreviewPlayer {
       shown: (n, pictureSize, picture) => current() ? this.shown(n, pictureSize, picture) : picture?.close(),
       audio: (samples, sampleRate) => current() && this.audio(samples, sampleRate),
       error: (what, message) => current() && this.backendError(what, message),
+      unsupported: message => current() && this.phase.value === 'connecting' && this.restartFrom(this.index + 1, message),
     }
     backend = player.stream === 'jpeg'
       ? new PictureBackend(events, this.options.decodeJpeg)

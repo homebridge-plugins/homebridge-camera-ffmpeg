@@ -22,6 +22,11 @@ export interface BackendEvents {
   /** Decoded sound, one channel. */
   audio: (samples: Float32Array, sampleRate: number) => void
   error: (what: 'video' | 'sound', message: string) => void
+  /**
+   * The player cannot take this stream's codec at all, which says nothing about the stream: the
+   * next player tries, as when one fails to load.
+   */
+  unsupported?: (message: string) => void
 }
 
 export interface Backend {

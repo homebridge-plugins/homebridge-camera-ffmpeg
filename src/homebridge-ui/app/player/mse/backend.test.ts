@@ -139,10 +139,12 @@ function setUp(route: 'blob-url' | 'src-object' | 'worker' | undefined) {
   const shown: Array<number> = []
   const errors: Array<string> = []
   const audio: Array<[number, number]> = []
+  const unsupported: Array<string> = []
   const events: BackendEvents = {
     shown: n => shown.push(n),
     audio: (samples, rate) => audio.push([samples.length, rate]),
     error: (_what, message) => errors.push(message),
+    unsupported: message => unsupported.push(message),
   }
   const created: Array<FakeMediaSource> = []
   const worker = new FakeWorker()
@@ -161,7 +163,7 @@ function setUp(route: 'blob-url' | 'src-object' | 'worker' | undefined) {
     revokeObjectURL: url => sources.delete(url),
     createWorker: () => worker as unknown as Worker,
   })
-  return { video, shown, errors, audio, backend, source: () => created[0]!, worker }
+  return { video, shown, errors, audio, unsupported, backend, source: () => created[0]!, worker }
 }
 
 /** The Worker's side, with a fake MediaSource of its own. */
@@ -249,11 +251,12 @@ describe('the Built-in player', () => {
     expect(source().buffer!.log.filter(entry => entry.startsWith('remove'))).toEqual(['remove 4.99'])
   })
 
-  it('says when the browser cannot play the stream\'s codec', async () => {
-    const { backend, errors, source } = setUp('src-object')
+  it('says when the browser cannot play the stream\'s codec, as a player that cannot take it at all', async () => {
+    const { backend, errors, source, unsupported } = setUp('src-object')
     await backend.load()
     backend.video(1, true, new Uint8Array(fixture('testsrc-hevc-init.mp4')).buffer)
-    expect(errors).toEqual(['This browser cannot play hvc1.1.6.L60.90.'])
+    expect(unsupported).toEqual(['This browser cannot play hvc1.1.6.L60.90.'])
+    expect(errors).toEqual([])
     expect(source().buffer).toBeUndefined()
   })
 

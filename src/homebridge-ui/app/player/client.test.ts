@@ -47,7 +47,7 @@ const compat: PlayerEntry = { name: 'compat', stream: 'jpeg', fallbackOnly: true
 const builtin: PlayerEntry = { name: 'builtin', stream: 'fmp4', probe: async () => true }
 
 /** Just enough of a media element and a MediaSource for the Built-in player to play in. */
-function mediaElement() {
+function mediaElement(plays: (type: string) => boolean = () => true) {
   const sources: Array<Source> = []
   let frame: ((now: number, metadata: { mediaTime: number, width: number, height: number }) => void) | undefined
   class FakeBuffer extends EventTarget {
@@ -66,7 +66,7 @@ function mediaElement() {
     }
   }
   class Source extends EventTarget {
-    static isTypeSupported = () => true
+    static isTypeSupported = plays
     readyState = 'closed'
     constructor() {
       super()
@@ -243,6 +243,21 @@ describe('the preview player', () => {
     await vi.advanceTimersByTimeAsync(1000)
     expect(player.browserDropped.value).toBe(2)
     expect(requests.at(-1)).toEqual([PREVIEW_PATHS.ack, { id: 'p1', shown: 1, keyframesOnly: false }])
+  })
+
+  it('goes on to the decoders when the Built-in player cannot play the codec, and still to the Compatibility view', async () => {
+    answers = [{ t: 'failed', message: 'HTTP 404' }]
+    const element = mediaElement(type => !type.includes('hvc1'))
+    create([builtin, browser, compat], { video: element.video, mse: element.mse })
+    await player.start(request)
+    expect(player.player.value?.name).toBe('builtin')
+    const init = readFileSync('src/homebridge-ui/server/fixtures/testsrc-hevc-init.mp4')
+    send({ id: 'p1', t: 'video', n: 1, key: true, i: 0, of: 1, at: 0, data: init.toString('base64') })
+    // The H.265 says nothing about the stream: the Browser decoder then fails to load, so on to the end.
+    await vi.waitFor(() => expect(player.player.value?.name).toBe('compat'))
+    expect(player.compatReason.value).toBe('load')
+    expect(player.failure.value).toBeUndefined()
+    expect(requests.filter(([path]) => path === PREVIEW_PATHS.start).map(([, body]) => (body as { stream: string }).stream)).toEqual(['fmp4', 'jpeg'])
   })
 
   it('falls back to the Compatibility view when no decoder loads, and shows its pictures', async () => {
