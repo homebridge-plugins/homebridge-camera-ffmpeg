@@ -1,0 +1,263 @@
+import type { FakeMultitrans, FakeMultitransOptions } from './fakeTplink.test.helper.js'
+import type { TalkbackFailure, TalkbackSink } from './sink.js'
+import type { TplinkTalkOptions } from './tplink.js'
+
+import { Buffer } from 'node:buffer'
+import { createHash } from 'node:crypto'
+import { createServer } from 'node:net'
+
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { startFakeMultitrans } from './fakeTplink.test.helper.js'
+import { findTalkReply, openMultitransTalkback } from './tplink.js'
+
+const PASSWORD = 'S3cr@t-hunter2'
+const UUID = '0f8fad5b-d9cb-469f-a165-70867728950e'
+
+const md5 = (text: string): string => createHash('md5').update(text).digest('hex')
+
+let cameras: Array<{ close: () => Promise<void> }> = []
+let sinks: Array<TalkbackSink> = []
+let output: Array<string> = []
+
+afterEach(async () => {
+  vi.useRealTimers()
+  await Promise.all(sinks.map(sink => sink.close()))
+  await Promise.all(cameras.map(camera => camera.close()))
+  cameras = []
+  sinks = []
+  output = []
+})
+
+/** Waits, a turn of the event loop at a time, until `check` holds; fake timers leave these turns alone. */
+async function until(check: () => boolean): Promise<void> {
+  for (let turn = 0; turn < 10_000 && !check(); turn++) {
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  expect(check()).toBe(true)
+}
+
+async function failure(promise: Promise<unknown>): Promise<TalkbackFailure> {
+  try {
+    await promise
+  } catch (error) {
+    output.push(String(error), (error as Error).message, (error as Error).stack ?? '', JSON.stringify(error))
+    return error as TalkbackFailure
+  }
+  throw new Error('It did not fail.')
+}
+
+function expectNoPassword(): void {
+  for (const line of output) {
+    expect(line).not.toContain(PASSWORD)
+    expect(line).not.toContain(encodeURIComponent(PASSWORD))
+  }
+}
+
+/** A frame of 160 bytes that says which it is. */
+function numbered(index: number): Buffer {
+  return Buffer.alloc(160, index)
+}
+
+describe('multitrans', () => {
+  async function camera(options: FakeMultitransOptions = {}): Promise<FakeMultitrans> {
+    const fake = await startFakeMultitrans({ password: PASSWORD, ...options })
+    cameras.push(fake)
+    return fake
+  }
+
+  function options(fake: FakeMultitrans, extra: Partial<TplinkTalkOptions> = {}): TplinkTalkOptions {
+    return {
+      host: '127.0.0.1',
+      port: fake.port,
+      username: 'admin',
+      password: PASSWORD,
+      uuid: () => UUID,
+      debug: message => output.push(message),
+      onError: failure => output.push(`${failure.kind}: ${failure.message}`),
+      ...extra,
+    }
+  }
+
+  async function open(fake: FakeMultitrans, extra: Partial<TplinkTalkOptions> = {}): Promise<TalkbackSink> {
+    const sink = await openMultitransTalkback(options(fake, extra))
+    sinks.push(sink)
+    return sink
+  }
+
+  it('signs in and asks to talk with the bytes the cameras were tested with', async () => {
+    const fake = await camera()
+    const sink = await open(fake)
+    expect(sink).toMatchObject({ codec: 'PCMA', sampleRate: 8000 })
+    const uri = `rtsp://127.0.0.1:${fake.port}/multitrans`
+    const [first, second, third] = fake.requests
+    expect(first!.text).toBe(`MULTITRANS ${uri} RTSP/1.0\r\nCSeq: 0\r\nX-Client-UUID: ${UUID}\r\n\r\n`)
+    const nonce = /nonce="([^"]+)"/.exec(second!.text)![1]!
+    const response = md5(`${md5(`admin:TP-LINK IP-Camera:${PASSWORD}`)}:${nonce}:${md5(`MULTITRANS:${uri}`)}`)
+    expect(second!.text).toBe(`MULTITRANS ${uri} RTSP/1.0\r\nCSeq: 1\r\n`
+      + `Authorization: Digest username="admin", realm="TP-LINK IP-Camera", nonce="${nonce}", uri="${uri}", response="${response}"\r\n`
+      + `X-Client-UUID: ${UUID}\r\n\r\n`)
+    const json = '{"type":"request","seq":0,"params":{"method":"get","talk":{"mode":"full_duplex"}}}'
+    expect(third!.text).toBe(`MULTITRANS ${uri} RTSP/1.0\r\nCSeq: 2\r\nSession: 6B8B4567\r\nContent-Type: application/json\r\nContent-Length: ${json.length}\r\n\r\n${json}`)
+    expect(fake.requests).toHaveLength(3)
+    expect(fake.requests.every(request => request.connection === 1)).toBe(true)
+  })
+
+  it('sends RTP with payload type 8 on channel 1, numbered from 1 and 0, without a marker', async () => {
+    const fake = await camera()
+    const sink = await open(fake)
+    sink.write(Buffer.concat([numbered(1), numbered(2), Buffer.alloc(80, 3)]))
+    await fake.until(() => fake.packets.length === 2)
+    const ssrc = fake.packets[0]!.data.readUInt32BE(8)
+    expect(fake.packets.map(packet => packet.channel)).toEqual([1, 1])
+    expect(fake.packets[0]!.data.subarray(0, 8).toString('hex')).toBe('8008000100000000')
+    expect(fake.packets[1]!.data.subarray(0, 8).toString('hex')).toBe('80080002000000a0')
+    expect(fake.packets[1]!.data.readUInt32BE(8)).toBe(ssrc)
+    expect(fake.packets.map(packet => packet.data.subarray(12))).toEqual([numbered(1), numbered(2)])
+  })
+
+  it('takes the answer in pieces, and drops what the camera sends while talking', async () => {
+    const fake = await camera({ splitReply: true, chatter: true })
+    const sink = await open(fake)
+    sink.write(numbered(7))
+    await fake.until(() => fake.packets.length === 1)
+    expect(fake.packets[0]!.data.subarray(12)).toEqual(numbered(7))
+  })
+
+  it('gives the Session back as the camera wrote it', async () => {
+    const fake = await camera({ session: 'ABCD;timeout=60' })
+    await open(fake)
+    expect(fake.requests[2]!.headers.session).toBe('ABCD;timeout=60')
+  })
+
+  it('fails as auth on a wrong password, after one try', async () => {
+    const fake = await camera()
+    expect(await failure(openMultitransTalkback(options(fake, { password: 'wrong' })))).toMatchObject({ kind: 'auth', message: 'The camera refused the user name or password.' })
+    expect(fake.requests).toHaveLength(2)
+    expect(await failure(openMultitransTalkback(options(fake, { username: undefined, password: undefined })))).toMatchObject({ kind: 'auth', message: 'The camera wants a user name and password.' })
+  })
+
+  it('fails as unsupported when the camera will not talk', async () => {
+    const fake = await camera({ errorCode: -40401 })
+    expect(await failure(openMultitransTalkback(options(fake)))).toMatchObject({ kind: 'unsupported', message: `The camera at 127.0.0.1:${fake.port} refused to talk (error -40401).` })
+    await fake.until(() => fake.open() === 0)
+  })
+
+  it('fails as unsupported on something that is not a camera', async () => {
+    const server = createServer((socket) => {
+      socket.resume()
+      socket.end('<html>Router login</html>\r\n\r\n')
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    cameras.push({ close: () => new Promise<void>(resolve => server.close(() => resolve())) })
+    const port = (server.address() as { port: number }).port
+    expect(await failure(openMultitransTalkback({ host: '127.0.0.1', port, username: 'admin', password: PASSWORD }))).toMatchObject({ kind: 'unsupported' })
+  })
+
+  it('fails as unreachable when nothing listens', async () => {
+    const fake = await camera()
+    await fake.close()
+    cameras = []
+    expect(await failure(openMultitransTalkback(options(fake)))).toMatchObject({ kind: 'unreachable' })
+  })
+
+  it('connects again 5 s after a drop, and reports the drop once', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const fake = await camera()
+    const errors: Array<TalkbackFailure> = []
+    const sink = await open(fake, { onError: error => errors.push(error) })
+    fake.drop()
+    await until(() => errors.length === 1)
+    expect(errors[0]).toMatchObject({ kind: 'unreachable', message: `The camera at 127.0.0.1:${fake.port} dropped the talk connection; connecting again in 5 s.` })
+    await vi.advanceTimersByTimeAsync(4999)
+    expect(fake.connections()).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await fake.until(() => fake.requests.length === 6)
+    await until(() => output.includes(`Talking to 127.0.0.1:${fake.port} again`))
+    sink.write(numbered(9))
+    await fake.until(() => fake.packets.length === 1)
+    expect(fake.packets[0]).toMatchObject({ connection: 2 })
+    expect(errors).toHaveLength(1)
+  })
+
+  it('keeps only the newest 0.2 s once more than 0.8 s waited', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const fake = await camera()
+    const sink = await open(fake)
+    fake.drop()
+    await until(() => output.some(line => line.startsWith('unreachable')))
+    // 41 frames: the 41st takes the backlog past 6400 bytes.
+    for (let index = 0; index <= 40; index++) {
+      sink.write(numbered(index))
+    }
+    await vi.advanceTimersByTimeAsync(5000)
+    await fake.until(() => fake.packets.length === 10)
+    await until(() => output.includes(`Talking to 127.0.0.1:${fake.port} again`))
+    expect(fake.packets.map(packet => packet.data[12])).toEqual([31, 32, 33, 34, 35, 36, 37, 38, 39, 40])
+  })
+
+  it('keeps trying while the camera will not talk, and stops when it refuses the password', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const fake = await camera()
+    const errors: Array<TalkbackFailure> = []
+    const sink = await open(fake, { onError: error => errors.push(error) })
+    fake.refuseAll()
+    fake.drop()
+    await until(() => errors.length === 1)
+    await vi.advanceTimersByTimeAsync(5000)
+    await until(() => errors.length === 2)
+    expect(errors[1]).toMatchObject({ kind: 'auth' })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fake.connections()).toBe(2)
+    sink.write(numbered(1))
+    expect(fake.packets).toEqual([])
+  })
+
+  it('closes the connection, once however often it is called, and connects no more', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const fake = await camera()
+    const sink = await open(fake)
+    const first = sink.close()
+    expect(sink.close()).toBe(first)
+    await first
+    await fake.until(() => fake.open() === 0)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fake.connections()).toBe(1)
+    sink.write(numbered(1))
+    expect(fake.packets).toEqual([])
+    expect(output.some(line => line.startsWith('unreachable'))).toBe(false)
+  })
+
+  it('never shows the password', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const fake = await camera()
+    const sink = await open(fake)
+    sink.write(numbered(1))
+    fake.drop()
+    await until(() => output.some(line => line.startsWith('unreachable')))
+    await vi.advanceTimersByTimeAsync(5000)
+    await until(() => output.includes(`Talking to 127.0.0.1:${fake.port} again`))
+    await failure(openMultitransTalkback(options(fake, { password: `${PASSWORD}x` })))
+    expect(output.length).toBeGreaterThan(5)
+    expectNoPassword()
+  })
+})
+
+describe('talk replies', () => {
+  const found = (text: string) => findTalkReply(Buffer.from(text))?.value
+
+  it('finds the error_code and session_id in the first whole object that has one', () => {
+    expect(found('--b\r\nContent-Type: application/json\r\n\r\n{"seq":3,"params":{"session_id":"42"},"error_code":0}\r\n')).toEqual({ errorCode: 0, sessionId: '42' })
+    expect(found('{"type":"ping"}{"error_code":-1}')).toEqual({ errorCode: -1, sessionId: undefined })
+    expect(found('{"a":"}{","error_code":-2}')).toEqual({ errorCode: -2, sessionId: undefined })
+  })
+
+  it('counts any error_code of 0 as success', () => {
+    expect(found('{"error_code":-1,"result":{"error_code":0}}')?.errorCode).toBe(0)
+  })
+
+  it('waits for the whole object', () => {
+    expect(found('{"params":{"session_id":"42"},"error_code":0')).toBeUndefined()
+    expect(found('no json yet')).toBeUndefined()
+  })
+})
