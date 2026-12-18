@@ -1,0 +1,306 @@
+// @vitest-environment happy-dom
+import type { PreviewEvent } from '../../protocol.js'
+import type { Host } from '../host.js'
+import type { PlayerEntry } from './players.js'
+import type { FromWorker, ToWorker } from './workerProtocol.js'
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { PREVIEW_EVENT, PREVIEW_PATHS } from '../../protocol.js'
+import { PreviewPlayer } from './client.js'
+
+class FakeWorker extends EventTarget {
+  readonly posted: Array<ToWorker> = []
+  terminated = false
+  constructor(readonly answer: FromWorker | undefined) {
+    super()
+  }
+
+  postMessage(message: ToWorker): void {
+    this.posted.push(message)
+    if (message.t === 'init' && this.answer) {
+      queueMicrotask(() => this.reply(this.answer!))
+    }
+  }
+
+  reply(message: FromWorker): void {
+    this.dispatchEvent(new MessageEvent('message', { data: message }))
+  }
+
+  terminate(): void {
+    this.terminated = true
+  }
+
+  videos(): Array<Extract<ToWorker, { t: 'video' }>> {
+    return this.posted.filter(message => message.t === 'video')
+  }
+}
+
+const hardware: PlayerEntry = { name: 'hardware', stream: 'h264', decoder: 'native', probe: async () => true }
+const browser: PlayerEntry = { name: 'browser', stream: 'h264', decoder: 'wasm', probe: async () => true }
+
+function picture(n: number, key: boolean, of = 1): Array<PreviewEvent> {
+  return Array.from({ length: of }, (_, i) => ({ id: 'p1', t: 'video', n, key, i, of, at: 0, data: btoa(`${n}:${i}`) }) as PreviewEvent)
+}
+
+describe('the preview player', () => {
+  let listeners: Array<(data: unknown) => void>
+  let requests: Array<[string, unknown]>
+  let host: Host
+  let workers: Array<FakeWorker>
+  let answers: Array<FromWorker | undefined>
+  let clock: number
+  let player: PreviewPlayer
+
+  function send(...events: Array<PreviewEvent | Array<PreviewEvent>>): void {
+    for (const event of events.flat()) {
+      listeners.forEach(listener => listener(event))
+    }
+  }
+
+  function create(players: Array<PlayerEntry> = [hardware, browser]): PreviewPlayer {
+    player = new PreviewPlayer(host, document.createElement('canvas'), {
+      players: async () => players,
+      createWorker: () => {
+        const worker = new FakeWorker(answers.shift())
+        workers.push(worker)
+        return worker as unknown as Worker
+      },
+      now: () => clock,
+      hiddenMs: 1000,
+    })
+    return player
+  }
+
+  function drawn(n: number, worker = workers.at(-1)!): void {
+    worker.reply({ t: 'frame', n, bitmap: { width: 320, height: 180, close: () => {} } as unknown as ImageBitmap, width: 1280, height: 720 })
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] })
+    listeners = []
+    requests = []
+    workers = []
+    answers = [{ t: 'ready', sound: [] }, { t: 'ready', sound: [] }]
+    clock = 0
+    host = {
+      loadConfig: async () => [],
+      cachedAccessoryNames: async () => [],
+      showClassicForm: () => {},
+      onConfigChanged: () => () => {},
+      onReady: () => () => {},
+      request: async <T>(path: string, body?: unknown) => {
+        requests.push([path, body])
+        if (path === PREVIEW_PATHS.start) {
+          return { id: 'p1', limitSeconds: 60, maxSeconds: 300, video: 'h264' } as T
+        }
+        return { running: true, remainingSeconds: 42 } as T
+      },
+      onEvent: (name, listener) => {
+        expect(name).toBe(PREVIEW_EVENT)
+        listeners.push(listener)
+        return () => {
+          listeners = listeners.filter(other => other !== listener)
+        }
+      },
+    }
+  })
+
+  afterEach(() => {
+    player?.dispose()
+    vi.useRealTimers()
+  })
+
+  const request = { videoConfig: { source: '-i x' }, mode: 'camera', simulate: 'phone' } as const
+
+  it('plays with the first player that loads, and asks for that player\'s stream', async () => {
+    create()
+    await player.start(request)
+    expect(player.player.value?.name).toBe('hardware')
+    expect(player.phase.value).toBe('connecting')
+    expect(workers).toHaveLength(1)
+    expect(workers[0]!.posted[0]).toMatchObject({ t: 'init', decoder: 'native' })
+    expect(requests[0]).toEqual([PREVIEW_PATHS.start, { ...request, stream: 'h264', sound: [] }])
+  })
+
+  it('goes on to the next player when one does not load', async () => {
+    answers = [{ t: 'failed', message: 'no decoder' }, { t: 'ready', sound: [] }]
+    create()
+    await player.start(request)
+    expect(player.player.value?.name).toBe('browser')
+    expect(workers[0]!.terminated).toBe(true)
+    expect(workers[1]!.posted[0]).toMatchObject({ t: 'init', decoder: 'wasm' })
+    expect(requests.filter(([path]) => path === PREVIEW_PATHS.start)).toHaveLength(1)
+  })
+
+  it('says so when no player loads', async () => {
+    answers = [{ t: 'failed', message: 'no decoder' }, { t: 'failed', message: 'HTTP 404' }]
+    create()
+    await player.start(request)
+    expect(player.phase.value).toBe('failed')
+    expect(player.failure.value).toEqual({ kind: 'no-player', line: 'HTTP 404' })
+    expect(requests).toHaveLength(0)
+  })
+
+  it('goes on to the next player, and starts the stream again, when the first cannot decode it', async () => {
+    create()
+    await player.start(request)
+    send(picture(1, true))
+    workers[0]!.reply({ t: 'error', what: 'video', message: 'unsupported' })
+    await vi.waitFor(() => expect(player.player.value?.name).toBe('browser'))
+    expect(requests.map(([path]) => path)).toEqual([PREVIEW_PATHS.start, PREVIEW_PATHS.stop, PREVIEW_PATHS.start])
+    expect(workers[0]!.terminated).toBe(true)
+  })
+
+  it('joins the pieces of a picture and starts at a keyframe', async () => {
+    create()
+    await player.start(request)
+    send(picture(1, false), picture(2, true, 3), picture(3, false))
+    const videos = workers[0]!.videos()
+    expect(videos.map(video => [video.n, video.key])).toEqual([[2, true], [3, false]])
+    expect(new TextDecoder().decode(videos[0]!.data)).toBe('2:02:12:2')
+  })
+
+  it('waits for a keyframe after a picture went missing', async () => {
+    create()
+    await player.start(request)
+    send(picture(1, true), picture(2, false), picture(4, false), picture(5, false), picture(6, true), picture(7, false))
+    expect(workers[0]!.videos().map(video => video.n)).toEqual([1, 2, 6, 7])
+  })
+
+  it('ignores another preview\'s events', async () => {
+    create()
+    await player.start(request)
+    send({ ...picture(1, true)[0]!, id: 'other' } as PreviewEvent)
+    expect(workers[0]!.videos()).toHaveLength(0)
+  })
+
+  it('tells the server the newest picture it has shown', async () => {
+    create()
+    await player.start(request)
+    send(picture(1, true), picture(2, false), picture(3, false))
+    drawn(2)
+    drawn(1)
+    expect(player.phase.value).toBe('playing')
+    expect(player.pictureSize.value).toEqual({ width: 1280, height: 720 })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(requests.at(-1)).toEqual([PREVIEW_PATHS.ack, { id: 'p1', shown: 2, keyframesOnly: false }])
+    expect(player.remainingSeconds.value).toBe(42)
+  })
+
+  it('asks for keyframes only when the decoder falls behind, and gives up when even that is too much', async () => {
+    create()
+    await player.start(request)
+    send(picture(1, true))
+    drawn(1)
+    for (let n = 2; n <= 40; n++) {
+      clock += 100
+      send(picture(n, n === 30))
+    }
+    expect(player.keyframesOnly.value).toBe(true)
+    expect(requests.at(-1)).toMatchObject([PREVIEW_PATHS.ack, { keyframesOnly: true }])
+    for (let n = 60; n <= 300 && player.phase.value === 'playing'; n += 30) {
+      clock += 1000
+      send(picture(n, true))
+    }
+    expect(clock).toBeGreaterThan(9000)
+    expect(player.phase.value).toBe('failed')
+    expect(player.failure.value?.kind).toBe('slow-browser')
+    expect(requests.at(-1)).toEqual([PREVIEW_PATHS.stop, { id: 'p1' }])
+  })
+
+  it('keeps going when the decoder catches up', async () => {
+    create()
+    await player.start(request)
+    for (let n = 1; n <= 60; n++) {
+      clock += 33
+      send(picture(n, n === 1))
+      drawn(n)
+    }
+    expect(player.keyframesOnly.value).toBe(false)
+    expect(player.fps.value).toBeGreaterThan(25)
+  })
+
+  it('shows why the server ended the preview', async () => {
+    create()
+    await player.start(request)
+    send({ id: 'p1', t: 'end', reason: 'failed', failure: { kind: 'auth', output: ['401'], host: 'cam:554' } })
+    expect(player.phase.value).toBe('failed')
+    expect(player.failure.value).toMatchObject({ kind: 'auth', host: 'cam:554' })
+    expect(workers[0]!.terminated).toBe(true)
+    expect(requests.some(([path]) => path === PREVIEW_PATHS.stop)).toBe(false)
+  })
+
+  it('keeps events that come before the answer to the start', async () => {
+    let answer!: () => void
+    const request0 = host.request
+    host.request = async <T>(path: string, body?: unknown) => {
+      if (path === PREVIEW_PATHS.start) {
+        await new Promise<void>((resolve) => {
+          answer = resolve
+        })
+      }
+      return request0<T>(path, body)
+    }
+    create()
+    const starting = player.start(request)
+    await vi.waitFor(() => expect(answer).toBeDefined())
+    send(picture(1, true))
+    answer()
+    await starting
+    expect(workers[0]!.videos().map(video => video.n)).toEqual([1])
+  })
+
+  it('stops the preview, and the server\'s, when asked', async () => {
+    create()
+    await player.start(request)
+    player.stop()
+    expect(player.phase.value).toBe('ended')
+    expect(player.endReason.value).toBe('stopped')
+    expect(requests.at(-1)).toEqual([PREVIEW_PATHS.stop, { id: 'p1' }])
+    expect(workers[0]!.terminated).toBe(true)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(requests.filter(([path]) => path === PREVIEW_PATHS.ack)).toHaveLength(0)
+  })
+
+  it('stops a preview that started after it was stopped', async () => {
+    create()
+    const starting = player.start(request)
+    player.stop()
+    await starting
+    expect(requests).toHaveLength(0)
+    expect(workers.every(worker => worker.terminated)).toBe(true)
+    expect(player.phase.value).toBe('ended')
+  })
+
+  it('stops a player that was still loading when the preview was stopped', async () => {
+    answers = []
+    create()
+    const starting = player.start(request)
+    await vi.waitFor(() => expect(workers).toHaveLength(1))
+    player.stop()
+    workers[0]!.reply({ t: 'ready', sound: [] })
+    await starting
+    expect(requests).toHaveLength(0)
+    expect(workers[0]!.terminated).toBe(true)
+  })
+
+  it('stops when the page stays hidden', async () => {
+    create()
+    await player.start(request)
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(1000)
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    expect(player.phase.value).toBe('ended')
+    expect(player.endReason.value).toBe('hidden')
+  })
+
+  it('extends the preview', async () => {
+    create()
+    await player.start(request)
+    await player.extend()
+    expect(requests.at(-1)).toEqual([PREVIEW_PATHS.extend, { id: 'p1' }])
+    expect(player.remainingSeconds.value).toBe(42)
+  })
+})

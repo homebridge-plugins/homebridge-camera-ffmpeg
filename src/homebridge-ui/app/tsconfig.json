@@ -3,7 +3,12 @@
   "compilerOptions": {
     "jsx": "react-jsx",
     "jsxImportSource": "preact",
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "libavjs-webcodecs-polyfill": [
+        "./player/polyfill.d.ts"
+      ]
+    }
   },
   "include": [
     ".",

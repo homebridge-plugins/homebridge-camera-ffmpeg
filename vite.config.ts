@@ -11,6 +11,11 @@ export default defineConfig({
   base: './',
   publicDir: 'src/homebridge-ui/public',
   oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
+  // The decoder's Worker loads libav.js with import(), which only a module Worker can do.
+  worker: {
+    format: 'es',
+    rolldownOptions: { output: { entryFileNames: 'assets/[name]-[hash].js', chunkFileNames: 'assets/[name]-[hash].js' } },
+  },
   build: {
     outDir: 'dist/homebridge-ui/public',
     emptyOutDir: true,

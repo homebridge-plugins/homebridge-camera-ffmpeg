@@ -1,0 +1,70 @@
+import type { PlayerEntry } from './players.js'
+
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { PLAYERS, usablePlayers } from './players.js'
+
+function entry(name: string, probe: () => Promise<boolean>): PlayerEntry {
+  return { name: name as PlayerEntry['name'], stream: 'h264', decoder: 'wasm', probe }
+}
+
+describe('the players', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('tries the browser\'s own decoder first, then the WebAssembly one', () => {
+    expect(PLAYERS.map(player => [player.name, player.decoder, player.stream])).toEqual([
+      ['hardware', 'native', 'h264'],
+      ['browser', 'wasm', 'h264'],
+    ])
+  })
+
+  it('uses the browser\'s own decoder only on a secure page that has one for H.264', async () => {
+    const hardware = PLAYERS[0]!
+    const isConfigSupported = vi.fn(async () => ({ supported: true }))
+    vi.stubGlobal('VideoDecoder', { isConfigSupported })
+    vi.stubGlobal('isSecureContext', false)
+    expect(await hardware.probe()).toBe(false)
+    expect(isConfigSupported).not.toHaveBeenCalled()
+    vi.stubGlobal('isSecureContext', true)
+    expect(await hardware.probe()).toBe(true)
+    isConfigSupported.mockResolvedValueOnce({ supported: false })
+    expect(await hardware.probe()).toBe(false)
+    vi.stubGlobal('VideoDecoder', undefined)
+    expect(await hardware.probe()).toBe(false)
+  })
+
+  it('uses the WebAssembly decoder where Workers and WebAssembly exist, without loading it', async () => {
+    const browser = PLAYERS[1]!
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    vi.stubGlobal('Worker', class {})
+    expect(await browser.probe()).toBe(true)
+    vi.stubGlobal('Worker', undefined)
+    expect(await browser.probe()).toBe(false)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('keeps the order of the list, and asks each probe once per page', async () => {
+    const first = vi.fn(async () => false)
+    const second = vi.fn(async () => true)
+    const third = vi.fn(async () => {
+      throw new Error('no')
+    })
+    const fourth = vi.fn(async () => true)
+    const players = [entry('a', first), entry('b', second), entry('c', third), entry('d', fourth)]
+    expect((await usablePlayers(players)).map(player => player.name)).toEqual(['b', 'd'])
+    expect((await usablePlayers(players)).map(player => player.name)).toEqual(['b', 'd'])
+    expect(first).toHaveBeenCalledTimes(1)
+    expect(third).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes a new player in front without changing the others', async () => {
+    const later = entry('later', async () => true)
+    const players = [later, ...PLAYERS]
+    vi.stubGlobal('isSecureContext', false)
+    vi.stubGlobal('Worker', class {})
+    expect((await usablePlayers(players)).map(player => player.name)).toEqual(['later', 'browser'])
+  })
+})

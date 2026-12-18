@@ -5,10 +5,36 @@
  *
  * Types and constants only: both sides import this file.
  */
-import type { PreviewMode, PreviewSimulation, PreviewStreamFormat } from '../ffmpeg/preview.js'
-import type { Progress, StreamReport } from '../ffmpeg/probe.js'
+import type { Progress, StreamReport } from '../ffmpeg/probeTypes.js'
 
-export type { PreviewMode, PreviewSimulation, PreviewStreamFormat }
+/** What the preview runs: the whole HomeKit live view, or only a read of the camera's stream. */
+export type PreviewMode = 'homekit' | 'camera'
+
+/** The Apple devices a preview can stand in for. */
+export type PreviewSimulation = 'phone' | 'away' | 'small' | 'watch'
+
+/**
+ * The Apple devices a preview can stand in for, with what they ask a live view for. The phone and
+ * the away values come from HomeKit's requests in users' logs. The other two take the size HomeKit
+ * offers for them and the away bitrate; they are still to be checked against a real device.
+ */
+export const PREVIEW_SIMULATIONS = {
+  /** iPhone or iPad at home, on Wi-Fi. */
+  phone: { width: 1920, height: 1080, fps: 30, maxBitrate: 802 },
+  /** iPhone or iPad away from home, through a home hub. */
+  away: { width: 1280, height: 720, fps: 30, maxBitrate: 299 },
+  /** A small view, such as a camera tile or a notification. */
+  small: { width: 640, height: 360, fps: 30, maxBitrate: 299 },
+  /** Apple Watch. */
+  watch: { width: 320, height: 240, fps: 15, maxBitrate: 299 },
+} as const satisfies Record<PreviewSimulation, { width: number, height: number, fps: number, maxBitrate: number }>
+
+/**
+ * How the video reaches the browser. Each player asks for the one it plays; H.264 Annex B is what
+ * WebCodecs decoders take. A player that needs another (fragmented MP4 for a media element) adds
+ * its format here and its output in previewVideoOutput() in ffmpeg/preview.ts.
+ */
+export type PreviewStreamFormat = 'h264'
 
 /** The name of the server's events about a preview. */
 export const PREVIEW_EVENT = 'preview'
@@ -69,8 +95,8 @@ export interface PreviewIdBody {
 export type PreviewEndReason = 'stopped' | 'limit' | 'heartbeat' | 'replaced' | 'finished' | 'failed'
 
 /**
- * Why a preview failed. `slow-browser` is the page's own finding; the server finds the others in
- * FFmpeg's output.
+ * Why a preview failed. `slow-browser` and `no-player` are the page's own findings; the server
+ * finds the others in FFmpeg's output.
  */
 export type FailureKind
   = | 'ffmpeg-missing'
@@ -85,6 +111,7 @@ export type FailureKind
     | 'unreadable'
     | 'no-picture'
     | 'slow-browser'
+    | 'no-player'
     | 'unknown'
 
 export interface PreviewFailure {

@@ -20,6 +20,8 @@ export interface Host {
   onReady: (listener: () => void) => () => void
   /** Asks the page's server; rejects when the server is not running. */
   request: <T>(path: string, body?: unknown) => Promise<T>
+  /** Calls back with the data of each event the page's server sends by this name. */
+  onEvent: (name: string, listener: (data: unknown) => void) => () => void
 }
 
 /** The parts of `window.homebridge` the page uses; older Homebridge UIs lack some. */
@@ -63,5 +65,6 @@ export function connectHost(homebridge: HomebridgeUi): Host {
     onConfigChanged: listener => listen(homebridge, 'configChanged', event => listener((event as MessageEvent).data)),
     onReady: listener => listen(homebridge, 'ready', () => listener()),
     request,
+    onEvent: (name, listener) => listen(homebridge, name, event => listener((event as MessageEvent).data)),
   }
 }

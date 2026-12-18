@@ -71,4 +71,15 @@ describe('the Homebridge UI', () => {
     homebridge.dispatchEvent(new MessageEvent('configChanged', { data: [{ name: 'Again' }] }))
     expect(seen).toEqual([[{ name: 'Edited' }]])
   })
+
+  it('passes on the events of the page\'s server, by name, until told to stop', () => {
+    const homebridge = new MockHomebridgePluginUi()
+    const seen: Array<unknown> = []
+    const stop = connectHost(homebridge).onEvent('preview', data => seen.push(data))
+    homebridge.dispatchEvent(new MessageEvent('preview', { data: { t: 'stats' } }))
+    homebridge.dispatchEvent(new MessageEvent('other', { data: { t: 'other' } }))
+    stop()
+    homebridge.dispatchEvent(new MessageEvent('preview', { data: { t: 'end' } }))
+    expect(seen).toEqual([{ t: 'stats' }])
+  })
 })

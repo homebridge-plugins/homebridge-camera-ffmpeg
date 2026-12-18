@@ -11,20 +11,14 @@
  *
  * Pure functions, like args.ts: no Homebridge, no processes.
  */
+import type { PreviewMode, PreviewSimulation, PreviewStreamFormat } from '../homebridge-ui/protocol.js'
 import type { VideoConfig } from '../settings.js'
-import type { LiveVideoRequest } from './args.js'
 
+import { PREVIEW_SIMULATIONS } from '../homebridge-ui/protocol.js'
 import { liveAudio, liveVideo, splitArgs, useOpus } from './args.js'
 
-/** What the preview runs: the whole HomeKit live view, or only a read of the camera's stream. */
-export type PreviewMode = 'homekit' | 'camera'
-
-/**
- * How the video reaches the browser. Each player asks for the one it plays; H.264 Annex B is what
- * WebCodecs decoders take. A player that needs another (fragmented MP4 for a media element) adds
- * its format here and its output in {@link previewVideoOutput}.
- */
-export type PreviewStreamFormat = 'h264'
+export type { PreviewMode, PreviewSimulation, PreviewStreamFormat }
+export { PREVIEW_SIMULATIONS }
 
 export const PREVIEW_STREAM_FORMATS: ReadonlyArray<PreviewStreamFormat> = ['h264']
 
@@ -33,24 +27,6 @@ export const PREVIEW_PIPES = { video: 1, progress: 3, soundPackets: 4, pcm: 5 } 
 
 /** PCM on {@link PREVIEW_PIPES}.pcm: signed 16-bit little-endian, mono, at this rate. */
 export const PREVIEW_PCM_RATE = 16000
-
-/**
- * The Apple devices a preview can stand in for, with what they ask a live view for. The phone and
- * the away values come from HomeKit's requests in users' logs. The other two take the size HomeKit
- * offers for them and the away bitrate; they are still to be checked against a real device.
- */
-export const PREVIEW_SIMULATIONS = {
-  /** iPhone or iPad at home, on Wi-Fi. */
-  phone: { width: 1920, height: 1080, fps: 30, maxBitrate: 802 },
-  /** iPhone or iPad away from home, through a home hub. */
-  away: { width: 1280, height: 720, fps: 30, maxBitrate: 299 },
-  /** A small view, such as a camera tile or a notification. */
-  small: { width: 640, height: 360, fps: 30, maxBitrate: 299 },
-  /** Apple Watch. */
-  watch: { width: 320, height: 240, fps: 15, maxBitrate: 299 },
-} as const satisfies Record<string, LiveVideoRequest>
-
-export type PreviewSimulation = keyof typeof PREVIEW_SIMULATIONS
 
 export interface PreviewOptions {
   mode: PreviewMode

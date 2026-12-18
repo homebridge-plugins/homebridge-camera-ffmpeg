@@ -25,3 +25,26 @@ carries libav.js and every library it builds in its `sources/` folder. The scrip
 libav.js variant `camera-ffmpeg` (FFmpeg's `h264`, `aac` and `libopus` decoders, their parsers,
 and `swscale`) with libav.js's own `configs/mkconfig.js` and Makefile. To replace the decoder with
 another build, run the script, or put your own build of the same variant in that folder.
+
+## libavjs-webcodecs-polyfill
+
+The preview's decoder Worker (`dist/homebridge-ui/public/assets/decoder.worker-*.js`) includes
+[libavjs-webcodecs-polyfill](https://github.com/ennuicastr/libavjs-webcodecs-polyfill) 0.5.5,
+which puts the WebCodecs API over libav.js, and the few lines of
+[@ungap/global-this](https://github.com/ungap/global-this) 0.4.4 that it carries.
+
+libavjs-webcodecs-polyfill: Copyright (c) 2021-2024 Yahweasel. Licensed under the BSD Zero Clause
+License (0BSD).
+
+@ungap/global-this: Copyright (c) 2020, Andrea Giammarchi, @WebReflection. ISC License:
+
+> Permission to use, copy, modify, and/or distribute this software for any purpose with or without
+> fee is hereby granted, provided that the above copyright notice and this permission notice
+> appear in all copies.
+>
+> THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
+> SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
+> AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+> WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
+> NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE
+> OF THIS SOFTWARE.
