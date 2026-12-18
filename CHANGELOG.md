@@ -32,6 +32,11 @@ There are no breaking changes: the plugin reads the same config, and the setting
 * Plugin Settings for the plugin as a whole: Events over HTTP with its port, Only from this computer and a token made with GENERATE, the MQTT broker with TEST CONNECTION, a different FFmpeg with its version and encoders, which bridge the plugin runs on, and Help; a setting that is cleared leaves the config
 * SEND TEST MOTION and RING TEST DOORBELL on the Motion & Doorbell tab, and SEND TO HOMEKIT beside each trigger in Choose Events…, which send the event to the running plugin through its HTTP server on this computer, or its MQTT broker, as the saved config sets them up
 * PLAY TEST TONE on the Sound & Microphone tab, a 2-second beep through the speaker output
+* the settings page in Traditional Chinese when the Homebridge UI is set to 繁體中文 (zh-TW); every other language shows it in English
+* the settings page takes the Homebridge UI theme's colour for check boxes, radio buttons, switches and focus rings, which showed Bootstrap's blue, and text in that colour reads at 4.5:1 on all 13 themes in light and dark mode
+* keyboard and screen readers: a question asked in place takes focus and gives it back, copy results are announced, nothing moves when the system asks for less motion, and a camera that needs attention is marked by a sign rather than by colour alone
+* a phone layout: 44 px controls, larger switches, and chips and tabs that scroll sideways
+* the project's new logo on a fresh install and under Help, with the version installed
 
 ## [4.3.0](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/compare/v4.2.0...v4.3.0) (unreleased)
 
