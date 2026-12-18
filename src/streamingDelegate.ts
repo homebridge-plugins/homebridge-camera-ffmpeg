@@ -13,7 +13,7 @@ import { isIP } from 'node:net'
 import { APIEvent, AudioRecordingCodecType, AudioRecordingSamplerate, AudioStreamingCodecType, AudioStreamingSamplerate, StreamRequestTypes } from 'homebridge'
 import { pickPort } from 'pick-port'
 
-import { FfmpegProcess } from './ffmpeg.js'
+import { FfmpegProcess, ReturnAudioProcess } from './ffmpeg.js'
 import * as args from './ffmpeg/args.js'
 import { FfmpegRun } from './ffmpegRunner.js'
 import { RecordingDelegate } from './recordingDelegate.js'
@@ -44,7 +44,7 @@ export function isControllerAddress(address: unknown): address is string {
 
 export interface ActiveSession {
   mainProcess?: FfmpegProcess
-  returnProcess?: FfmpegProcess
+  returnProcess?: ReturnAudioProcess
   timeout?: NodeJS.Timeout
   socket?: Socket
 }
@@ -499,8 +499,14 @@ export class StreamingDelegate implements CameraStreamingDelegate {
           sampleRate: request.audio.sample_rate,
           channels: request.audio.channel,
         })
-        activeSession.returnProcess = new FfmpegProcess(`${this.cameraName}] [Two-way`, request.sessionID, this.videoProcessor, ffmpegReturnArgs, this.log, this.videoConfig.debugReturn, this)
-        activeSession.returnProcess.stdin.end(sdpReturnAudio)
+        activeSession.returnProcess = new ReturnAudioProcess({
+          label: `${this.cameraName}] [Two-way`,
+          videoProcessor: this.videoProcessor,
+          args: ffmpegReturnArgs,
+          sdp: sdpReturnAudio,
+          log: this.log,
+          debug: this.videoConfig.debugReturn,
+        })
       }
 
       this.ongoingSessions.set(request.sessionID, activeSession)

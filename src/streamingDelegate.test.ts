@@ -287,8 +287,7 @@ describe('streamingDelegate requests', () => {
     }
   })
 
-  async function streamArgs(videoConfig: Record<string, unknown>): Promise<Array<string>> {
-    const delegate = new StreamingDelegate(log, { name: 'Test Camera', videoConfig: { source: '-i rtsp://camera/stream', ...videoConfig } }, api, hap, {} as any)
+  async function streamArgs(videoConfig: Record<string, unknown>, delegate = new StreamingDelegate(log, { name: 'Test Camera', videoConfig: { source: '-i rtsp://camera/stream', ...videoConfig } }, api, hap, {} as any)): Promise<Array<string>> {
     await delegate.prepareStream(prepareRequest('192.168.1.20'), vi.fn())
     delegate.handleStreamRequest({
       type: 0,
@@ -325,6 +324,27 @@ describe('streamingDelegate requests', () => {
     delegate.stopStream('session-2')
 
     expect(changes).toEqual([true, false])
+  })
+
+  it('keeps the video going when the FFmpeg for talking back fails', async () => {
+    const delegate = new StreamingDelegate(log, { name: 'Test Camera', videoConfig: { source: '-i rtsp://camera/stream', returnAudioTarget: '-f rtp rtp://192.0.2.10:5656' } }, api, hap, {} as any)
+    await streamArgs({}, delegate)
+    const [main, talk] = spawned
+    expect(talk!.args).toContain('rtp://192.0.2.10:5656')
+    let quit = ''
+    main!.stdin.on('data', (data) => {
+      quit += String(data)
+    })
+
+    talk!.stderr.end('[rtp @ 0x1] [error] Connection refused\n')
+    talk!.emit('close', 1, null)
+    await new Promise(resolve => setImmediate(resolve))
+
+    expect(delegate.ongoingSessions.has('session-1')).toBe(true)
+    expect(quit).toBe('')
+    expect(main!.kill).not.toHaveBeenCalled()
+    expect(delegate.controller.forceStopStreamingSession).not.toHaveBeenCalled()
+    expect(vi.mocked(log.error).mock.calls.at(-1)![0]).toContain('the video goes on')
   })
 
   it('passes a filter with spaces to FFmpeg as one argument', async () => {

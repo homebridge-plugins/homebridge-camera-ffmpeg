@@ -11,6 +11,48 @@ import { FfmpegRun } from './ffmpegRunner.js'
 // Error lines from one live view FFmpeg that are logged without debug, when it fails.
 export const MAX_ERROR_LINES = 5
 
+/**
+ * What an FFmpeg writes on stderr, for the log. With debug, every line goes to the log as it comes.
+ * FFmpeg's error messages say what went wrong, but a working stream has some too, for example
+ * while the decoder waits for the camera's first keyframe. Without debug, they are held and shown
+ * only when FFmpeg stops on its own. A bad connection can cause one per frame, so the first few
+ * are kept, and the exit message quotes the last one.
+ */
+class StderrLog {
+  private readonly held: Array<string> = []
+  private count = 0
+  private last?: string
+
+  constructor(private readonly label: string, private readonly log: Logger, private readonly debug: boolean, private readonly debugName: string) {}
+
+  line(line: string): void {
+    if (/\[(?:panic|fatal|error)\]/.test(line)) {
+      this.last = line.replace(/^.*\[(?:panic|fatal|error)\]\s*/, '')
+      if (this.debug) {
+        this.log.error(line, this.label)
+      } else {
+        this.count++
+        if (this.held.length < MAX_ERROR_LINES) {
+          this.held.push(line)
+        }
+      }
+    } else if (this.debug) {
+      this.log.debug(line, this.label, true)
+    }
+  }
+
+  /** Logs the errors held back, and how FFmpeg exited, with its last error. */
+  exited(code: number | null, signal: NodeJS.Signals | null, after = ''): void {
+    for (const line of this.held) {
+      this.log.error(line, this.label)
+    }
+    if (this.count > this.held.length) {
+      this.log.error(`FFmpeg reported ${this.count - this.held.length} more errors. Turn on ${this.debugName} to see them all.`, this.label)
+    }
+    this.log.error(`FFmpeg exited with code: ${code} and signal: ${signal} (${code == null || code === 255 ? 'Unexpected' : 'Error'})${this.last ? `. FFmpeg said: ${this.last}` : ''}${after}`, this.label)
+  }
+}
+
 export class FfmpegProcess {
   private readonly run: FfmpegRun
   readonly stdin: Writable
@@ -20,13 +62,7 @@ export class FfmpegProcess {
 
     let started = false
     const startTime = Date.now()
-    // FFmpeg's error messages say what went wrong, but a working stream has some too, for example
-    // while the decoder waits for the camera's first keyframe. Without debug, they are held and
-    // shown only when FFmpeg stops on its own. A bad connection can cause one per frame, so the
-    // first few are kept, and the exit message quotes the last one.
-    const heldErrors: Array<string> = []
-    let errorCount = 0
-    let lastError: string | undefined
+    const stderr = new StderrLog(cameraName, log, debug, 'debug for this camera')
     let spawnFailed = false
     this.run = new FfmpegRun({
       path: videoProcessor,
@@ -36,19 +72,7 @@ export class FfmpegProcess {
           callback()
           callback = undefined
         }
-        if (/\[(?:panic|fatal|error)\]/.test(line)) {
-          lastError = line.replace(/^.*\[(?:panic|fatal|error)\]\s*/, '')
-          if (debug) {
-            log.error(line, cameraName)
-          } else {
-            errorCount++
-            if (heldErrors.length < MAX_ERROR_LINES) {
-              heldErrors.push(line)
-            }
-          }
-        } else if (debug) {
-          log.debug(line, cameraName, true)
-        }
+        stderr.line(line)
       },
     })
     const process = this.run.process
@@ -93,13 +117,7 @@ export class FfmpegProcess {
       }
 
       // FFmpeg stopped on its own, so the stream is over. Tell HomeKit instead of leaving a blank stream open.
-      for (const line of heldErrors) {
-        log.error(line, cameraName)
-      }
-      if (errorCount > heldErrors.length) {
-        log.error(`FFmpeg reported ${errorCount - heldErrors.length} more errors. Turn on debug for this camera to see them all.`, cameraName)
-      }
-      log.error(`${message} (${code == null || code === 255 ? 'Unexpected' : 'Error'})${lastError ? `. FFmpeg said: ${lastError}` : ''}`, cameraName)
+      stderr.exited(code, signal)
       delegate.stopStream(sessionId)
       if (!started && callback) {
         callback(new Error(message))
@@ -147,6 +165,59 @@ export class FfmpegProcess {
    * already read its whole input, so it gets SIGTERM instead.
    */
   public stop(): void {
+    this.run.stop()
+  }
+}
+
+export interface ReturnAudioOptions {
+  /** How the log names it, such as `Front Door] [Two-way`. */
+  label: string
+  videoProcessor: string
+  args: Array<string>
+  /** HomeKit's audio from the Home app's microphone, described as an SDP; FFmpeg reads it on stdin. */
+  sdp: string
+  log: Logger
+  /** Every line FFmpeg writes goes to the log: `debugReturn`. */
+  debug?: boolean
+  /** Hears once when FFmpeg ends without stop(): it failed, or could not start. */
+  onExit?: () => void
+}
+
+/**
+ * The FFmpeg that plays the Home app's microphone through the camera. Talking back comes on top of
+ * the live view, so when this FFmpeg fails, the log says why and the video goes on.
+ */
+export class ReturnAudioProcess {
+  private readonly run: FfmpegRun
+
+  constructor(options: ReturnAudioOptions) {
+    const { label, log, debug = false } = options
+    log.debug(`Stream command: ${options.videoProcessor} ${options.args.join(' ')}`, label, debug)
+    const stderr = new StderrLog(label, log, debug, 'debugReturn for this camera')
+    this.run = new FfmpegRun({
+      path: options.videoProcessor,
+      args: options.args,
+      stdout: false,
+      // stdin carries the SDP: stop() ends FFmpeg with SIGTERM.
+      quitOnStdin: false,
+      onStderrLine: line => stderr.line(line),
+    })
+    this.run.process.stdin!.end(options.sdp)
+    void this.run.exited.then(({ code, signal, error }) => {
+      if (error) {
+        log.error(`FFmpeg process creation failed: ${error.message}. Talking back is off for this stream; the video goes on.`, label)
+      } else if (this.run.stopping) {
+        log.debug(`FFmpeg exited with code: ${code} and signal: ${signal} (${signal === 'SIGKILL' ? 'Forced' : 'Expected'})`, label, debug)
+        return
+      } else {
+        stderr.exited(code, signal, '. Talking back stopped for this stream; the video goes on.')
+      }
+      options.onExit?.()
+    })
+  }
+
+  /** Ends FFmpeg with SIGTERM, and kills it if it is still running two seconds later. */
+  stop(): void {
     this.run.stop()
   }
 }

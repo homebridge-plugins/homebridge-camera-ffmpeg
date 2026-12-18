@@ -6,7 +6,7 @@ import { PassThrough } from 'node:stream'
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { FfmpegProcess, MAX_ERROR_LINES } from './ffmpeg.js'
+import { FfmpegProcess, MAX_ERROR_LINES, ReturnAudioProcess } from './ffmpeg.js'
 
 interface FakeProcess extends EventEmitter {
   stdin: PassThrough
@@ -124,5 +124,54 @@ describe('ffmpegProcess', () => {
     fake.stdin.end()
     expect(() => process.stop()).not.toThrow()
     fake.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }))
+  })
+})
+
+describe('the FFmpeg for talking back', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  function exit(code: number | null, signal: string | null): void {
+    fake.exitCode = code
+    fake.signalCode = signal
+    fake.emit('exit', code, signal)
+    fake.emit('close', code, signal)
+  }
+
+  const settled = (): Promise<void> => new Promise(resolve => setImmediate(resolve))
+
+  it('reads HomeKit\'s audio description on stdin', () => {
+    new ReturnAudioProcess({ label: 'Camera] [Two-way', videoProcessor: 'ffmpeg', args: ['-f', 'sdp', '-i', 'pipe:'], sdp: 'v=0\r\n', log })
+    expect(String(fake.stdin.read())).toBe('v=0\r\n')
+  })
+
+  it('says why it failed and that the video goes on, and tells whoever started it', async () => {
+    const onExit = vi.fn()
+    new ReturnAudioProcess({ label: 'Camera] [Two-way', videoProcessor: 'ffmpeg', args: [], sdp: '', log, onExit })
+    fake.stderr.write('[tcp @ 0x1] [error] Connection to tcp://192.0.2.10:8800 failed: Connection refused\n')
+    await settled()
+    expect(log.error).not.toHaveBeenCalled()
+    exit(1, null)
+    await settled()
+
+    const errors = vi.mocked(log.error).mock.calls.map(([message]) => message)
+    expect(errors).toEqual([
+      '[tcp @ 0x1] [error] Connection to tcp://192.0.2.10:8800 failed: Connection refused',
+      'FFmpeg exited with code: 1 and signal: null (Error). FFmpeg said: Connection to tcp://192.0.2.10:8800 failed: Connection refused. Talking back stopped for this stream; the video goes on.',
+    ])
+    expect(onExit).toHaveBeenCalledOnce()
+  })
+
+  it('stops quietly when asked, with SIGTERM as stdin carried the description', async () => {
+    const onExit = vi.fn()
+    const process = new ReturnAudioProcess({ label: 'Camera] [Two-way', videoProcessor: 'ffmpeg', args: [], sdp: 'v=0\r\n', log, onExit })
+    process.stop()
+    expect(fake.kill).toHaveBeenCalledWith('SIGTERM')
+    exit(null, 'SIGTERM')
+    await settled()
+
+    expect(log.error).not.toHaveBeenCalled()
+    expect(onExit).not.toHaveBeenCalled()
   })
 })
