@@ -1,13 +1,16 @@
-import type { PreviewEvent } from './protocol.js'
+import type { OnvifEvent, PreviewEvent } from './protocol.js'
 
 import process from 'node:process'
 
 import { HomebridgePluginUiServer } from '@homebridge/plugin-ui-utils'
 
 import { killAllFfmpeg } from '../ffmpegRunner.js'
+import { onvifClient } from '../onvif/adapter.js'
+import { searchNetwork } from '../onvif/discovery.js'
 import { ffmpegPathString, getVersion, PLUGIN_NAME } from '../settings.js'
-import { PREVIEW_EVENT, PREVIEW_PATHS, SNAPSHOT_TEST_PATH } from './protocol.js'
+import { ONVIF_EVENT, ONVIF_PATHS, PREVIEW_EVENT, PREVIEW_PATHS, SNAPSHOT_TEST_PATH } from './protocol.js'
 import { cachedAccessories } from './server/cachedAccessories.js'
+import { OnvifService } from './server/onvif.js'
 import { configuredFfmpeg, PreviewService, quietPreviewRequests } from './server/preview.js'
 import { runtimeAnswer } from './server/runtime.js'
 import { SnapshotTester } from './server/snapshot.js'
@@ -26,6 +29,12 @@ class PluginUiServer extends HomebridgePluginUiServer {
     ffmpegPath: () => configuredFfmpeg(this.homebridgeConfigPath, ffmpegPathString),
   })
 
+  private readonly onvif = new OnvifService({
+    client: onvifClient,
+    search: options => searchNetwork(options),
+    send: (event: OnvifEvent) => this.pushEvent(ONVIF_EVENT, event),
+  })
+
   constructor() {
     super()
     quietPreviewRequests()
@@ -36,11 +45,17 @@ class PluginUiServer extends HomebridgePluginUiServer {
     this.onRequest(PREVIEW_PATHS.extend, body => this.previews.extend(body))
     this.onRequest(PREVIEW_PATHS.stop, body => this.previews.stop(body))
     this.onRequest(SNAPSHOT_TEST_PATH, body => this.snapshots.test(body))
+    this.onRequest(ONVIF_PATHS.search, body => this.onvif.search(body))
+    this.onRequest(ONVIF_PATHS.stopSearch, () => this.onvif.stopSearch())
+    this.onRequest(ONVIF_PATHS.check, body => this.onvif.check(body))
+    this.onRequest(ONVIF_PATHS.connect, body => this.onvif.connect(body))
+    this.onRequest(ONVIF_PATHS.addresses, body => this.onvif.addresses(body))
     // The Homebridge UI sends SIGTERM when the page closes (plugin-ui-utils turns a closed channel
     // into one too). No FFmpeg, a preview's or a snapshot's, may outlive the server: kill them,
     // then exit, which a handler for SIGTERM must now do itself.
     process.on('SIGTERM', () => {
       this.previews.close()
+      this.onvif.close()
       killAllFfmpeg()
       process.exit(0)
     })

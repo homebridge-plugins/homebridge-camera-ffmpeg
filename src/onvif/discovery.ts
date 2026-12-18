@@ -7,7 +7,7 @@
  * (Profile S lets a camera name only dn:NetworkVideoTransmitter), from every IPv4 interface, and
  * sends them twice, as UDP drops packets.
  */
-import type { OnvifClient } from './client.js'
+import type { DiscoveredDevice, OnvifClient } from './client.js'
 
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
@@ -31,20 +31,6 @@ const MAX_MESSAGE_BYTES = 64 * 1024
 
 /** The ports cameras put their device service on, for an address typed without one. */
 export const USUAL_PORTS = [80, 8000, 8080, 2020]
-
-export interface DiscoveredDevice {
-  /** The camera's endpoint reference, such as urn:uuid:…, the same on every interface. */
-  id: string
-  /** The device service address to use: the one at the address that answered, if it gave several. */
-  address: string
-  /** Every device service address it gave. */
-  addresses: Array<string>
-  /** The IP address the answer came from. */
-  host: string
-  /** From its scopes: onvif://www.onvif.org/name/… and …/hardware/… */
-  name?: string
-  hardware?: string
-}
 
 export interface SearchOptions {
   /** Where the Probes go; the multicast address unless a test says otherwise. */

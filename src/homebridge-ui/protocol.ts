@@ -1,11 +1,13 @@
 /**
- * What the settings page and its server say to each other about a preview. The page asks with
- * requests (`homebridge.request(path, body)`); the server answers them and sends the pictures,
- * sound and figures as `preview` events (`pushEvent`). Both carry JSON only, so media is base64.
+ * What the settings page and its server say to each other about a preview, a snapshot and ONVIF.
+ * The page asks with requests (`homebridge.request(path, body)`); the server answers them and sends
+ * the pictures, sound and figures as `preview` events (`pushEvent`), and the progress of an ONVIF
+ * search or sign-in as `onvif` events. Both carry JSON only, so media is base64.
  *
  * Types and constants only: both sides import this file.
  */
 import type { Progress, StreamReport } from '../ffmpeg/probeTypes.js'
+import type { DiscoveredDevice, OnvifFailureKind, OnvifSession, OnvifStep } from '../onvif/client.js'
 
 /** What the preview runs: the whole HomeKit live view, or only a read of the camera's stream. */
 export type PreviewMode = 'homekit' | 'camera'
@@ -198,3 +200,80 @@ export type PreviewEvent
     | { id: string, t: 'pcm', data: string }
     | { id: string, t: 'stats', stats: PreviewStats }
     | { id: string, t: 'end', reason: PreviewEndReason, failure?: PreviewFailure }
+
+// ONVIF: finding a camera, signing in, and reading its stream addresses. The server keeps nothing:
+// each request carries what it needs from the page's draft, the password included, and no answer
+// or event carries a password back.
+
+export const ONVIF_PATHS = {
+  /** Searches the network for four seconds; each camera also comes as an event as it answers. */
+  search: '/onvif/search',
+  stopSearch: '/onvif/search/stop',
+  /** Checks a typed address. */
+  check: '/onvif/check',
+  /** Signs in and reads the camera's details and stream profiles; each step comes as an event. */
+  connect: '/onvif/connect',
+  /** Reads the stream and snapshot addresses of profiles. */
+  addresses: '/onvif/addresses',
+} as const
+
+/** The name of the server's events about ONVIF. */
+export const ONVIF_EVENT = 'onvif'
+
+export interface OnvifError {
+  kind: OnvifFailureKind
+  /** Says what went wrong in words the page can show; never holds a password. */
+  message: string
+}
+
+export type OnvifAnswer<T> = ({ ok: true } & T) | { ok: false, error: OnvifError }
+
+export interface OnvifSearchBody {
+  /** Names this search in its events. */
+  ticket: string
+}
+
+export type OnvifSearchAnswer = OnvifAnswer<{ devices: Array<DiscoveredDevice>, interfaces: number }>
+
+export interface OnvifCheckBody {
+  host: string
+  port?: number
+}
+
+export type OnvifCheckAnswer = OnvifAnswer<{ address: string, clockOffsetMs?: number }>
+
+/** Where a camera is and how to sign in to it. */
+export interface OnvifTargetBody {
+  /** The device service address. */
+  address: string
+  username?: string
+  password?: string
+}
+
+export interface OnvifConnectBody extends OnvifTargetBody {
+  /** Names this sign-in in its events. */
+  ticket: string
+}
+
+export type OnvifConnectAnswer = OnvifAnswer<{
+  session: OnvifSession
+  /** The event topics the camera offers, without prefixes; empty without an event service. */
+  eventTopics: Array<string>
+}>
+
+export interface OnvifAddressesBody extends OnvifTargetBody {
+  /** The profiles whose stream addresses are wanted. */
+  profiles: Array<string>
+  /** The profile whose snapshot address is wanted, if any. */
+  snapshot?: string
+}
+
+export type OnvifAddressesAnswer = OnvifAnswer<{
+  /** Each profile's RTSP address, as the camera gives it: with no user name or password. */
+  streams: Record<string, string>
+  snapshot?: string
+}>
+
+export type OnvifEvent
+  = | { ticket: string, t: 'found', device: DiscoveredDevice }
+    | { ticket: string, t: 'step', step: OnvifStep }

@@ -34,6 +34,21 @@ export class OnvifFailure extends Error {
   }
 }
 
+/** A camera that answered a network search. */
+export interface DiscoveredDevice {
+  /** The camera's endpoint reference, such as urn:uuid:…, the same on every interface. */
+  id: string
+  /** The device service address to use: the one at the address that answered, if it gave several. */
+  address: string
+  /** Every device service address it gave. */
+  addresses: Array<string>
+  /** The IP address the answer came from. */
+  host: string
+  /** From its scopes: onvif://www.onvif.org/name/… and …/hardware/… */
+  name?: string
+  hardware?: string
+}
+
 export interface OnvifTarget {
   /** The device service address, such as http://192.168.1.21/onvif/device_service. */
   address: string
