@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { controlCameras } from '../../../config/controls.test.helper.js'
 import { cameraList } from '../../../config/patch.js'
-import { buildCatalog } from '../catalog/build.js'
+import { buildCatalog, leaksIn, privateLiterals } from '../catalog/build.js'
 import { catalogInputs } from '../catalog/catalog.test.helper.js'
 import { privateIn, privateValuesOf, shareCamera } from './sharePage.js'
 
@@ -10,7 +10,7 @@ const INPUT = { title: 'Acme X1', date: '2026-12-18' }
 
 describe('sharing a working configuration', () => {
   it('writes every camera with words in place of what names the person, and reads back into the catalogue with nothing skipped', () => {
-    const { names } = catalogInputs()
+    const { names, pages, notPrivate } = catalogInputs()
     const tally = { shared: 0, refused: {} as Record<string, number> }
     for (const { label, draft, index } of controlCameras()) {
       const camera = cameraList(draft)[index]
@@ -22,6 +22,13 @@ describe('sharing a working configuration', () => {
       tally.shared++
       const { text } = shared
       expect(privateIn(text, privateValuesOf(camera)), label).toEqual([])
+      // And by what the catalogue's builder finds in the whole shared page, which Share does not use.
+      const page = pages.find(entry => label.startsWith(`${entry.file} `))
+      if (page) {
+        const literals = privateLiterals([page])
+        notPrivate?.forEach(value => literals.delete(value))
+        expect(leaksIn(text, literals).length, label).toBe(0)
+      }
       expect(/"(?:serialNumber|onvif|mqtt|manufacturer|model|template)":/.test(text), label).toBe(false)
       // What Share writes is a page the catalogue takes as it is: nothing skipped, nothing private.
       const { report } = buildCatalog({ pages: [{ file: 'Acme-X1.md', text }], names })
@@ -101,6 +108,19 @@ describe('sharing a working configuration', () => {
       { key: 'videoConfig.videoFilter', reason: { code: 'private' } },
       { key: 'videoConfig.returnAudioTarget', reason: { code: 'private' } },
     ])
+  })
+
+  it('puts a word in place of an id with a suffix, and leaves out any key that may hold a token', () => {
+    const text = (source: string): string | undefined => {
+      const shared = shareCamera({ videoConfig: { source } }, INPUT)
+      return 'text' in shared ? shared.text : undefined
+    }
+    expect(text('-i rtsps://192.168.1.1:7441/5a1b2c3d4e5f6a7b8c9d0e1f_0?enableSrtp')).toContain('rtsps://CAMERA-IP:7441/STREAM-ID?enableSrtp')
+    expect(text('-i rtsp://cam.local/user=alice_password=s3cret_channel=1_stream=0.sdp')).toContain('rtsp://CAMERA-IP/user=USERNAME_password=PASSWORD_channel=1_stream=0.sdp')
+    for (const query of ['apiToken=abc123', 'authKey=abc123', 'x-session-id=42', 'hash=9f', 'authbasic=YWxpY2U6czNjcmV0MQ==']) {
+      expect(shareCamera({ videoConfig: { source: `-i rtsp://cam.local/live?${query}` } }, INPUT), query).toMatchObject({ refused: { code: 'secret' } })
+    }
+    expect(shareCamera({ videoConfig: { source: '-headers "Authorization: Basic YWxpY2U=" -i http://cam.local/video' } }, INPUT)).toMatchObject({ refused: { code: 'unreadable' } })
   })
 
   it('writes nothing for a camera whose stream address it cannot read part by part', () => {
