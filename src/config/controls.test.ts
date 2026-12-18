@@ -1,14 +1,13 @@
 import type { Control } from './controls.js'
-import type { ConfigDraft } from './patch.js'
 
 import { readFileSync } from 'node:fs'
 
 import { describe, expect, it, vi } from 'vitest'
 
 import { CONTROLS, unknownSettings } from './controls.js'
+import { controlCameras as cameras } from './controls.test.helper.js'
 import { changes } from './diff.js'
-import { docConfigs } from './docSamples.test.helper.js'
-import { addCamera, cameraList, exportConfig, loadConfig } from './patch.js'
+import { cameraList, exportConfig } from './patch.js'
 
 // The settings page runs this module in the browser.
 vi.mock('homebridge', () => {
@@ -22,29 +21,6 @@ function sorted(value: unknown): string {
   return JSON.stringify(value, (_, entry: unknown) => typeof entry === 'object' && entry !== null && !Array.isArray(entry)
     ? Object.fromEntries(Object.entries(entry).sort(([a], [b]) => a.localeCompare(b)))
     : entry)
-}
-
-/** Cameras the page sees often and the shared ones miss, each in a block of its own. */
-const HAND_MADE: Array<Record<string, unknown>> = [
-  { name: 'Front Door', videoConfig: { source: '-rtsp_transport tcp -i rtsp://admin:hunter2@192.168.1.21:554/Streaming/Channels/101' } },
-  { name: 'Spaced', videoConfig: { source: '-re  -rtsp_transport   udp -i  rtsp://192.168.1.22/live', subSource: '-i rtsp://u:p@192.168.1.22/sub' } },
-  { name: 'Late transport', videoConfig: { source: '-re -rtsp_transport tcp -i RTSP://192.168.1.23/a' } },
-  { name: 'Plain', videoConfig: { source: '-i http://192.168.1.24/video.mjpg' } },
-  { name: 'Odd values', manufacturer: 7, model: null, videoConfig: { source: '-i x' } },
-  { name: 'No video settings' },
-]
-
-function cameras(): Array<{ label: string, draft: ConfigDraft, index: number }> {
-  const found: Array<{ label: string, draft: ConfigDraft, index: number }> = []
-  for (const { file, block } of docConfigs().blocks) {
-    const draft = loadConfig([block])
-    cameraList(draft).forEach((_, index) => found.push({ label: `${file} #${index}`, draft, index }))
-  }
-  HAND_MADE.forEach(camera => found.push({ label: String(camera.name), draft: loadConfig([{ platform: 'Camera-ffmpeg', cameras: [camera] }]), index: 0 }))
-  // A camera added on this visit has nothing to go back to but itself.
-  const added = addCamera(loadConfig([]), { name: 'New', videoConfig: { source: '-rtsp_transport tcp -i rtsp://192.168.1.30/live' } })
-  found.push({ label: 'new camera', draft: added, index: 0 })
-  return found
 }
 
 /** RT-3 and RT-4 for one control over every camera; returns how many changes were tried. */
@@ -94,5 +70,100 @@ describe('settings the page does not show', () => {
     camera.mqtt = Object.fromEntries(Object.keys(properties.mqtt.properties).map(key => [key, 1]))
     expect(unknownSettings(camera)).toEqual([])
     expect(unknownSettings({ ...camera, unbridge: true }).map(entry => entry.path)).toEqual([['unbridge']])
+  })
+})
+
+/**
+ * Every control of the editor's tabs in the control map (控制項對照), with the registry entries
+ * that write its keys, or why none does. Plugin Settings and the preview panel are not camera
+ * controls and come in their own milestones.
+ */
+const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<string> } | { tab: string, control: string, keys: Array<string>, none: string }> = [
+  { tab: 'Camera', control: 'Name', keys: ['name'], by: ['camera.name'] },
+  { tab: 'Camera', control: 'Stream address mode', keys: [], none: 'how the address is shown; writes no key' },
+  { tab: 'Camera', control: 'Protocol, Host, Port, Path, Username, Password', keys: ['videoConfig.source'], by: ['camera.source.protocol', 'camera.source.host', 'camera.source.port', 'camera.source.path', 'camera.source.username', 'camera.source.password'] },
+  { tab: 'Camera', control: 'Connect over', keys: ['videoConfig.source'], by: ['camera.source.transport'] },
+  { tab: 'Camera', control: 'Extra input options', keys: ['videoConfig.source'], by: ['advanced.source'] },
+  { tab: 'Camera', control: 'This camera also has a smaller stream', keys: ['videoConfig.subSource'], by: ['camera.small.protocol', 'camera.small.host', 'camera.small.port', 'camera.small.path', 'camera.small.username', 'camera.small.password', 'camera.small.transport', 'advanced.subSource'] },
+  { tab: 'Camera', control: 'ONVIF panel', keys: ['onvif'], none: 'ONVIF comes with M4 and M5' },
+  { tab: 'Camera', control: 'Set up from: <model>', keys: ['template'], none: 'templates come with M10' },
+  { tab: 'Camera', control: 'Shown in the Home app', keys: ['manufacturer', 'model', 'serialNumber', 'firmwareRevision'], by: ['camera.manufacturer', 'camera.model', 'camera.serialNumber', 'camera.firmwareRevision'] },
+  { tab: 'Video', control: 'How video reaches HomeKit', keys: ['videoConfig.vcodec'], by: ['video.encoder'] },
+  { tab: 'Video', control: 'Graphics chip options in the source', keys: ['videoConfig.source'], by: ['video.gpuDevice'] },
+  { tab: 'Video', control: 'Custom encoder', keys: ['videoConfig.vcodec'], by: ['advanced.vcodec'] },
+  { tab: 'Video', control: 'Largest picture', keys: ['videoConfig.maxWidth', 'videoConfig.maxHeight'], by: ['video.size'] },
+  { tab: 'Video', control: 'Highest frame rate', keys: ['videoConfig.maxFPS'], by: ['video.fps'] },
+  { tab: 'Video', control: 'Highest bitrate', keys: ['videoConfig.maxBitrate'], by: ['video.bitrate'] },
+  { tab: 'Video', control: 'Always use these limits', keys: ['videoConfig.forceMax'], by: ['video.forceMax'] },
+  { tab: 'Video', control: 'Viewers at the same time', keys: ['videoConfig.maxStreams'], by: ['video.maxStreams'] },
+  { tab: 'Video', control: 'Turn the picture', keys: ['videoConfig.videoFilter'], by: ['video.turn', 'advanced.videoFilter'] },
+  { tab: 'Video', control: 'Encoder options', keys: ['videoConfig.encoderOptions'], by: ['video.encoderOptions'] },
+  { tab: 'Video', control: 'Video track', keys: ['videoConfig.mapvideo'], by: ['video.mapvideo'] },
+  { tab: 'Video', control: 'Packet size', keys: ['videoConfig.packetSize'], by: ['video.packetSize'] },
+  { tab: 'Sound', control: 'Send the camera\'s sound to HomeKit', keys: ['videoConfig.audio'], by: ['sound.audio'] },
+  { tab: 'Sound', control: 'Test Sound', keys: [], none: 'starts the preview; writes no key' },
+  { tab: 'Sound', control: 'Sound format', keys: ['videoConfig.acodec'], by: ['sound.format'] },
+  { tab: 'Sound', control: 'Sound track', keys: ['videoConfig.mapaudio'], by: ['sound.mapaudio'] },
+  { tab: 'Sound', control: 'Talk back through the camera\'s speaker', keys: ['videoConfig.returnAudioTarget'], by: ['sound.talkback'] },
+  { tab: 'Sound', control: 'Speaker output', keys: ['videoConfig.returnAudioTarget'], by: ['sound.speaker'] },
+  { tab: 'Sound', control: 'Play Test Tone', keys: [], none: 'writes no key; comes with M6' },
+  { tab: 'Sound', control: 'Sound in recordings', keys: [], none: 'a note; writes no key' },
+  { tab: 'Motion & Doorbell', control: 'Motion sensor', keys: ['motion'], by: ['motion.motion'] },
+  { tab: 'Motion & Doorbell', control: 'Doorbell', keys: ['doorbell'], by: ['motion.doorbell'] },
+  { tab: 'Motion & Doorbell', control: 'The camera\'s own detection (ONVIF), motion ends, hold, end events', keys: ['onvif.events', 'onvif.motion'], none: 'ONVIF events come with M5' },
+  {
+    tab: 'Motion & Doorbell',
+    control: 'MQTT message',
+    keys: ['mqtt.motionTopic', 'mqtt.motionMessage', 'mqtt.motionMessageRegExp', 'mqtt.motionResetTopic', 'mqtt.motionResetMessage', 'mqtt.motionResetMessageRegExp', 'mqtt.doorbellTopic', 'mqtt.doorbellMessage', 'mqtt.doorbellMessageRegExp'],
+    by: ['motion.mqtt.motionTopic', 'motion.mqtt.motionMessage', 'motion.mqtt.motionMessageRegExp', 'motion.mqtt.motionResetTopic', 'motion.mqtt.motionResetMessage', 'motion.mqtt.motionResetMessageRegExp', 'motion.mqtt.doorbellTopic', 'motion.mqtt.doorbellMessage', 'motion.mqtt.doorbellMessageRegExp'],
+  },
+  { tab: 'Motion & Doorbell', control: 'HTTP request', keys: [], none: 'URLs to copy; writes no key' },
+  { tab: 'Motion & Doorbell', control: 'Video analysis in Homebridge', keys: ['ffmpegMotionDetection', 'ffmpegMotionSensitivity'], by: ['motion.analysis', 'motion.sensitivity'] },
+  { tab: 'Motion & Doorbell', control: 'Switches in the Home app', keys: ['switches'], by: ['motion.switches'] },
+  { tab: 'Motion & Doorbell', control: 'Clear motion after', keys: ['motionTimeout'], by: ['motion.timeout'] },
+  { tab: 'Motion & Doorbell', control: 'Also ring the doorbell on motion', keys: ['motionDoorbell'], by: ['motion.motionDoorbell'] },
+  { tab: 'Motion & Doorbell', control: 'Tell MQTT while the camera is streaming', keys: ['mqtt.streamTopic'], by: ['motion.mqtt.streamTopic'] },
+  { tab: 'Motion & Doorbell', control: 'Send Test Motion, Ring Test Doorbell', keys: [], none: 'test the running plugin; come with M6' },
+  { tab: 'Recording', control: 'Record with HomeKit Secure Video', keys: ['videoConfig.recording'], by: ['recording.recording'] },
+  { tab: 'Recording', control: 'Start clips a few seconds before the event', keys: ['videoConfig.prebuffer'], by: ['recording.prebuffer'] },
+  { tab: 'Recording', control: 'HomeKit camera type', keys: ['homekitForm'], none: 'HomeKit\'s newer camera form comes with M7 (4.6.0); the key is kept' },
+  { tab: 'Snapshots', control: 'Where still pictures come from', keys: ['videoConfig.stillImageSource'], by: ['snapshots.still'] },
+  { tab: 'Snapshots', control: 'Use the Camera\'s Address', keys: ['videoConfig.stillImageSource'], none: 'needs ONVIF (M4) or a template (M10)' },
+  { tab: 'Snapshots', control: 'Test Snapshot', keys: [], none: 'tests; writes no key' },
+  { tab: 'Advanced', control: 'Log FFmpeg output for this camera', keys: ['videoConfig.debug'], by: ['advanced.debug'] },
+  { tab: 'Advanced', control: 'Log FFmpeg output for talk-back', keys: ['videoConfig.debugReturn'], by: ['advanced.debugReturn'] },
+  {
+    tab: 'Advanced',
+    control: 'FFmpeg options',
+    keys: ['videoConfig.source', 'videoConfig.subSource', 'videoConfig.stillImageSource', 'videoConfig.videoFilter', 'videoConfig.encoderOptions', 'videoConfig.vcodec', 'videoConfig.mapvideo', 'videoConfig.mapaudio', 'videoConfig.returnAudioTarget'],
+    by: ['advanced.source', 'advanced.subSource', 'snapshots.still', 'advanced.videoFilter', 'video.encoderOptions', 'advanced.vcodec', 'video.mapvideo', 'sound.mapaudio', 'sound.speaker'],
+  },
+  { tab: 'Advanced', control: 'Other settings kept as they are', keys: [], none: 'a list; writes no key' },
+]
+
+describe('the control map', () => {
+  it('has a registry entry, or the reason for none, for every control, and the entries write its keys', () => {
+    const ids = Object.keys(CONTROLS)
+    for (const row of MAP) {
+      if ('none' in row) {
+        continue
+      }
+      expect(row.by.filter(id => !ids.includes(id)), row.control).toEqual([])
+      const written = new Set(row.by.flatMap(id => (CONTROLS[id as keyof typeof CONTROLS] as Control<unknown>).paths.map(path => path.join('.'))))
+      expect(row.keys.filter(key => !written.has(key)), row.control).toEqual([])
+    }
+  })
+
+  it('lists every registry entry under a control', () => {
+    const listed = new Set(MAP.flatMap(row => 'by' in row ? row.by : []))
+    expect(Object.keys(CONTROLS).filter(id => !listed.has(id))).toEqual([])
+  })
+
+  it('covers each tab', () => {
+    const covered = MAP.filter(row => 'by' in row).length
+    const left = MAP.filter(row => 'none' in row && row.keys.length > 0).map(row => row.control)
+    // Controls with keys that no entry writes yet, each for a later milestone.
+    expect(left).toEqual(['ONVIF panel', 'Set up from: <model>', 'The camera\'s own detection (ONVIF), motion ends, hold, end events', 'HomeKit camera type', 'Use the Camera\'s Address'])
+    expect(covered).toBe(37)
   })
 })
