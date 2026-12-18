@@ -13,7 +13,7 @@ import { addCamera, loadConfig, setValue } from '../../config/patch.js'
 import { listCameras } from '../../config/summary.js'
 import { CameraList } from './CameraList.js'
 import { connectHost } from './host.js'
-import { createStore } from './store.js'
+import { createStore, PLUGIN_SETTINGS } from './store.js'
 import { text } from './strings.js'
 
 const MOCK_UP = [{
@@ -33,12 +33,12 @@ describe('the camera list', () => {
   let update: ReturnType<typeof vi.spyOn>
   let save: ReturnType<typeof vi.spyOn>
 
-  async function open(config: unknown, cached: Array<object> = []): Promise<void> {
+  async function open(config: unknown, cached: Array<object> = [], props: { onOpen?: (index: number) => void, onAdd?: () => void } = {}): Promise<void> {
     homebridge.mockPluginConfig = config as never
     homebridge.getCachedAccessories = async () => cached as never
     await act(async () => {
       store = createStore(connectHost(homebridge))
-      render(<CameraList store={store} />, root)
+      render(<CameraList store={store} {...props} />, root)
     })
   }
 
@@ -130,6 +130,27 @@ describe('the camera list', () => {
     await act(() => button(text.closeClassicForm)!.click())
     expect(hide).toHaveBeenCalledTimes(1)
     expect(button(text.openClassicForm)).toBeDefined()
+  })
+
+  it('leaves the classic form to Help on Plugin Settings once that page can be opened', async () => {
+    const opened: Array<number> = []
+    const hide = vi.spyOn(homebridge, 'hideSchemaForm')
+    for (const config of [MOCK_UP, [{ platform: 'Camera-ffmpeg', cameras: [] }]]) {
+      await open(config, [], { onOpen: index => opened.push(index), onAdd: () => {} })
+      expect(button(text.openClassicForm)).toBeUndefined()
+      await act(() => button(text.pluginSettings)!.click())
+      render(null, root)
+      store.stop()
+    }
+    expect(opened).toEqual([PLUGIN_SETTINGS, PLUGIN_SETTINGS])
+
+    // Opened from Help, it can be closed from the list too.
+    await open(MOCK_UP, [], { onOpen: () => {}, onAdd: () => {} })
+    await act(() => store.showClassicForm(true))
+    expect(root.textContent).toContain(text.classicFormOpen)
+    await act(() => button(text.closeClassicForm)!.click())
+    expect(hide).toHaveBeenCalledTimes(1)
+    expect(root.textContent).not.toContain(text.classicFormOpen)
   })
 
   it('follows what the user changes in the classic form', async () => {

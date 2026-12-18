@@ -168,8 +168,8 @@ export function CameraList({ store, onOpen, onAdd, lastDelete }: {
           <div class="cf-empty-text">{text.noCamerasHint}</div>
           <div class="cf-actions">
             {onAdd && <AddButton onAdd={onAdd} primary />}
-            {/* With no Camera-ffmpeg block yet, the classic form has nothing to show: adding makes one. */}
-            {(shape !== 'empty' || !onAdd) && <ClassicFormButton store={store} primary={!onAdd} />}
+            {/* The classic form opens from Help on Plugin Settings. Without a block yet, it has nothing to show. */}
+            {!onOpen && (shape !== 'empty' || !onAdd) && <ClassicFormButton store={store} primary={!onAdd} />}
           </div>
         </div>
         <UnsavedBanner store={store} onOpen={onOpen} />
@@ -182,7 +182,7 @@ export function CameraList({ store, onOpen, onAdd, lastDelete }: {
         <h5 class="cf-title">{text.cameras}</h5>
         <span class="cf-count">{cameras.length}</span>
         <div class="cf-actions">
-          <ClassicFormButton store={store} />
+          {!onOpen && <ClassicFormButton store={store} />}
           {onAdd && <AddButton onAdd={onAdd} />}
           {onOpen && <SettingsButton onOpen={onOpen} />}
         </div>
@@ -204,7 +204,17 @@ export function CameraList({ store, onOpen, onAdd, lastDelete }: {
           )
         })}
       </ul>
-      {store.classicFormOpen.value && <p class="cf-muted cf-note" role="status">{text.classicFormOpen}</p>}
+      {store.classicFormOpen.value && (
+        <p class="cf-muted cf-note" role="status">
+          {text.classicFormOpen}
+          {onOpen && (
+            <>
+              {' '}
+              <button type="button" class="btn btn-link cf-link" onClick={() => store.showClassicForm(false)}>{text.closeClassicForm}</button>
+            </>
+          )}
+        </p>
+      )}
       <UnsavedBanner store={store} onOpen={onOpen} />
     </div>
   )
