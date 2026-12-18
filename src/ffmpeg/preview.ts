@@ -4,7 +4,8 @@
  * page's server:
  *
  * - fd 1: the video, H.264 Annex B with an access unit delimiter before each picture and the
- *   parameter sets before each keyframe
+ *   parameter sets before each keyframe; for the `jpeg` format, the video in NUT, whatever its
+ *   codec, for a second FFmpeg that makes the pictures (see pictureArgs())
  * - fd 3: `-progress` blocks
  * - fd 4: sound packets as FFmpeg encoded or received them, in Matroska
  * - fd 5: sound as 16 kHz mono 16-bit PCM, for what a browser cannot decode
@@ -20,13 +21,16 @@ import { liveAudio, liveVideo, splitArgs, useOpus } from './args.js'
 export type { PreviewMode, PreviewSimulation, PreviewStreamFormat }
 export { PREVIEW_SIMULATIONS }
 
-export const PREVIEW_STREAM_FORMATS: ReadonlyArray<PreviewStreamFormat> = ['h264']
+export const PREVIEW_STREAM_FORMATS: ReadonlyArray<PreviewStreamFormat> = ['h264', 'jpeg']
 
 /** The pipes of a preview, by file descriptor. */
 export const PREVIEW_PIPES = { video: 1, progress: 3, soundPackets: 4, pcm: 5 } as const
 
 /** PCM on {@link PREVIEW_PIPES}.pcm: signed 16-bit little-endian, mono, at this rate. */
 export const PREVIEW_PCM_RATE = 16000
+
+/** The pictures of the `jpeg` format: at most this many a second, at most this wide. */
+export const PREVIEW_PICTURES = { fps: 10, width: 640 } as const
 
 export interface PreviewOptions {
   mode: PreviewMode
@@ -48,6 +52,11 @@ export interface PreviewSound {
 
 export interface PreviewCommand {
   args: Array<string>
+  /**
+   * For the `jpeg` format, a second FFmpeg: it reads the first one's video on stdin and writes the
+   * pictures on stdout. The other formats have none.
+   */
+  pictures?: Array<string>
   /** The video as the live view sends it; 0 means the camera's own value. */
   video: { vcodec: string, width: number, height: number, fps: number, bitrate: number }
   /** Missing when the camera's audio is off. */
@@ -63,7 +72,51 @@ export function previewVideoOutput(format: PreviewStreamFormat): Array<string> {
       // it is. The delimiters let the page's server find where each picture starts without parsing
       // slices.
       return ['-bsf:v', 'h264_mp4toannexb,h264_metadata=aud=insert', '-f', 'h264', `pipe:${PREVIEW_PIPES.video}`]
+    case 'jpeg':
+      // NUT holds any codec as it is, H.265 too, and needs no filter that knows the codec.
+      return ['-f', 'nut', `pipe:${PREVIEW_PIPES.video}`]
   }
+}
+
+/**
+ * The second FFmpeg of the `jpeg` format: decodes the first one's video, whatever it is, into JPEG
+ * pictures, at most ten a second and 640 pixels wide, as multipart JPEG on stdout. Its own
+ * messages are errors only: the stream lines the page shows are the first FFmpeg's.
+ */
+export function pictureArgs(): Array<string> {
+  return [
+    '-hide_banner',
+    '-loglevel',
+    'level+error',
+    '-nostats',
+    // NUT's header says what the video is; reading on to find out only delays the first picture.
+    '-probesize',
+    '4096',
+    '-analyzeduration',
+    '0',
+    // Each picture as soon as it is decoded, not a few later as the decoder's threads would.
+    '-flags',
+    'low_delay',
+    '-f',
+    'nut',
+    '-i',
+    'pipe:0',
+    '-map',
+    '0:v:0',
+    // Full range: the MJPEG encoder takes nothing else from every source.
+    '-filter:v',
+    `fps=${PREVIEW_PICTURES.fps},scale='min(${PREVIEW_PICTURES.width},iw)':-2,format=yuvj420p`,
+    '-codec:v',
+    'mjpeg',
+    '-q:v',
+    '5',
+    // One thread: more would each hold a picture back.
+    '-threads',
+    '1',
+    '-f',
+    'mpjpeg',
+    'pipe:1',
+  ]
 }
 
 function soundSelection(videoConfig: VideoConfig): Array<string> {
@@ -84,6 +137,8 @@ export function previewCommand(videoConfig: VideoConfig, options: PreviewOptions
   const args: Array<string> = []
   let video: PreviewCommand['video']
   let sound: PreviewSound | undefined
+  // A player that takes JPEG pictures decodes nothing: its sound comes as PCM.
+  const pcmOnly = options.format === 'jpeg'
   if (options.mode === 'homekit') {
     const live = liveVideo(videoConfig, PREVIEW_SIMULATIONS[options.simulate])
     video = { vcodec: live.vcodec, width: live.width, height: live.height, fps: live.fps, bitrate: live.bitrate }
@@ -92,12 +147,12 @@ export function previewCommand(videoConfig: VideoConfig, options: PreviewOptions
       // HomeKit takes the one codec the plugin offers it; see StreamingDelegate.
       const opus = useOpus(videoConfig.acodec)
       args.push(...liveAudio(videoConfig, { codec: opus ? 'opus' : 'aac-eld', sampleRate: opus ? 24 : 16, bitrate: 24, channels: 1 }))
-      if (opus) {
+      if (opus && !pcmOnly) {
         args.push(...soundPacketsOutput())
         sound = { packets: 'opus', pcm: false }
       } else {
         // Browsers cannot decode AAC-ELD. The encoder still runs, as for HomeKit, and the page
-        // hears the same sound as PCM.
+        // hears the same sound as PCM; so does a page that decodes no sound.
         args.push('-', ...pcmOutput(videoConfig))
         sound = { pcm: true }
       }
@@ -111,7 +166,10 @@ export function previewCommand(videoConfig: VideoConfig, options: PreviewOptions
       'copy',
       ...previewVideoOutput(options.format),
     )
-    if (videoConfig.audio) {
+    if (videoConfig.audio && pcmOnly) {
+      args.push(...pcmOutput(videoConfig))
+      sound = { pcm: true }
+    } else if (videoConfig.audio) {
       // Both: the server forwards the packets when the browser can decode the camera's codec, and
       // the PCM when it cannot.
       args.push(...soundSelection(videoConfig), '-codec:a', 'copy', ...soundPacketsOutput(), ...pcmOutput(videoConfig))
@@ -119,5 +177,5 @@ export function previewCommand(videoConfig: VideoConfig, options: PreviewOptions
     }
   }
   args.push('-hide_banner', '-loglevel', 'level+info', '-nostats', '-progress', `pipe:${PREVIEW_PIPES.progress}`)
-  return { args, video, sound }
+  return { args, ...(options.format === 'jpeg' ? { pictures: pictureArgs() } : {}), video, sound }
 }

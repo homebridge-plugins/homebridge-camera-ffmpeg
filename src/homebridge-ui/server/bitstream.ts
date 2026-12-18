@@ -1,7 +1,8 @@
 /**
  * Cuts the preview's FFmpeg output into pieces the page can use: H.264 into access units (one
- * picture each) and Matroska sound into packets, and both into messages small enough for the
- * Homebridge UI's channel, which carries JSON only and at most 1 MB a message.
+ * picture each), multipart JPEG into pictures and Matroska sound into packets, and all of them
+ * into messages small enough for the Homebridge UI's channel, which carries JSON only and at most
+ * 1 MB a message.
  */
 import { Buffer } from 'node:buffer'
 
@@ -104,6 +105,52 @@ export class AccessUnitSplitter {
     }
     // first_mb_in_slice is 0, written as the single bit 1, only in a picture's first slice.
     return (type === NAL.slice || type === NAL.idr) && (next & 0x80) !== 0
+  }
+}
+
+const HEADER_END = Buffer.from('\r\n\r\n')
+
+/**
+ * Splits FFmpeg's multipart JPEG (`-f mpjpeg`) into pictures as it arrives. Each part is a
+ * boundary line, headers with the picture's length, an empty line, the picture and a line end.
+ */
+export class MultipartJpegSplitter {
+  private pending: Buffer = Buffer.alloc(0)
+
+  /**
+   * @param maxBytes A part that grows past this without an end is dropped: the stream has lost
+   * its framing.
+   */
+  constructor(private readonly maxBytes = 8 * 1024 * 1024) {}
+
+  /** Adds data; returns the pictures it completes. */
+  push(data: Buffer): Array<Buffer> {
+    this.pending = this.pending.length === 0 ? data : Buffer.concat([this.pending, data])
+    const pictures: Array<Buffer> = []
+    for (;;) {
+      const headerEnd = this.pending.indexOf(HEADER_END)
+      if (headerEnd < 0) {
+        break
+      }
+      const length = /content-length:\s*(\d+)/i.exec(this.pending.toString('latin1', 0, headerEnd))
+      if (!length) {
+        // Not a part this splitter knows: skip to the next boundary, if there is one.
+        const next = this.pending.indexOf('--', headerEnd)
+        this.pending = next < 0 ? Buffer.alloc(0) : this.pending.subarray(next)
+        continue
+      }
+      const start = headerEnd + HEADER_END.length
+      const end = start + Number(length[1])
+      if (end > this.pending.length) {
+        break
+      }
+      pictures.push(this.pending.subarray(start, end))
+      this.pending = this.pending.subarray(end)
+    }
+    if (this.pending.length > this.maxBytes) {
+      this.pending = Buffer.alloc(0)
+    }
+    return pictures
   }
 }
 

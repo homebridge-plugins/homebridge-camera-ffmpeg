@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { previewCommand } from '../../ffmpeg/preview.js'
+import { pictureArgs, previewCommand } from '../../ffmpeg/preview.js'
 import { killAllFfmpeg, runningFfmpegCount } from '../../ffmpegRunner.js'
 import { MatroskaSoundReader } from './bitstream.js'
 import { configuredFfmpeg, packetFormat, PreviewRequestError, PreviewService, quietPreviewRequests } from './preview.js'
@@ -18,18 +18,41 @@ import { configuredFfmpeg, packetFormat, PreviewRequestError, PreviewService, qu
 const fixtures = fileURLToPath(new URL('./fixtures/', import.meta.url))
 const ffmpegFixtures = fileURLToPath(new URL('../../ffmpeg/fixtures/', import.meta.url))
 
-// A stand-in for FFmpeg that behaves by its source: `-i fake://<behaviour>`.
+// A stand-in for FFmpeg that behaves by its source: `-i fake://<behaviour>`. With `-i pipe:0`, it
+// is the Compatibility view's second FFmpeg: a picture for each piece of video it reads, each twice,
+// as FFmpeg repeats pictures to keep ten a second.
 function fakeFfmpeg(argsFile: string) {
   return `#!${execPath}
 const fs = require('node:fs')
 const args = process.argv.slice(2)
-fs.writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify(args))
 const source = args[args.indexOf('-i') + 1]
+fs.writeFileSync(${JSON.stringify(argsFile)} + (source === 'pipe:0' ? '.pictures' : ''), JSON.stringify(args))
 const err = line => process.stderr.write(line + '\\n')
 const write = (fd, data) => { try { fs.writeSync(fd, data) } catch {} }
-if (source === 'fake://stubborn') {
+if (source === 'pipe:0') {
+  let pieces = 0
+  let stubborn = false
+  process.stdin.on('data', (data) => {
+    if (String(data).includes('stubborn') && !stubborn) {
+      stubborn = true
+      process.on('SIGTERM', () => {})
+      setInterval(() => {}, 1000)
+    }
+    if (String(data).includes('undecodable')) {
+      err('[h264 @ 0x1] [error] no frame!')
+      err('[vist#0:0/h264 @ 0x2] [error] Decoding error: Invalid data found when processing input')
+      process.exit(187)
+    }
+    const jpeg = Buffer.from('\\xff\\xd8 picture ' + Math.ceil(++pieces / 2) + ' \\xff\\xd9', 'latin1')
+    write(1, '--ffmpeg\\r\\nContent-type: image/jpeg\\r\\nContent-length: ' + jpeg.length + '\\r\\n\\r\\n')
+    write(1, jpeg)
+    write(1, '\\r\\n')
+  })
+  process.stdin.on('end', () => stubborn || process.exit(0))
+} else if (source === 'fake://stubborn') {
   process.on('SIGTERM', () => {})
   process.stdin.resume()
+  write(1, 'stubborn')
   setInterval(() => {}, 1000)
 } else {
   process.stdin.on('data', data => String(data).includes('q') && process.exit(0))
@@ -43,6 +66,10 @@ if (source === 'fake://fail') {
 if (source === 'fake://silent') {
   err("[info] Input #0, rtsp, from 'rtsp://camera/live':")
   setInterval(() => {}, 1000)
+}
+if (source === 'fake://undecodable') {
+  err("[info] Input #0, rtsp, from 'rtsp://camera/live':")
+  setInterval(() => write(1, 'undecodable'), 100)
 }
 if (source === 'fake://stream' || source === 'fake://mulaw') {
   process.stderr.write(fs.readFileSync(${JSON.stringify(join(ffmpegFixtures, 'homekit-h264-aac.stderr.txt'))}))
@@ -262,6 +289,74 @@ describe('the preview', () => {
     expect(of('video').slice(from).every(event => event.key)).toBe(true)
   })
 
+  it('sends JPEG pictures from a second FFmpeg, and the sound as PCM, for the Compatibility view', async () => {
+    const previews = service()
+    const videoConfig = { audio: true, acodec: 'libopus' }
+    const started = await previews.start(body('fake://stream', videoConfig, { stream: 'jpeg' }))
+    await vi.waitFor(() => expect(of('video').length).toBeGreaterThan(5), { timeout: 3000 })
+    const command = previewCommand({ source: '-i fake://stream', ...videoConfig }, { mode: 'homekit', simulate: 'away', format: 'jpeg' })
+    expect(JSON.parse(readFileSync(argsFile, 'utf8'))).toEqual(command.args)
+    expect(JSON.parse(readFileSync(`${argsFile}.pictures`, 'utf8'))).toEqual(pictureArgs())
+    const pictures = of('video')
+    expect(pictures.every(event => event.key && event.of === 1)).toBe(true)
+    expect(Buffer.from(pictures[0]!.data, 'base64').subarray(0, 2)).toEqual(Buffer.from([0xFF, 0xD8]))
+    // A picture FFmpeg repeats is sent once.
+    for (let i = 1; i < pictures.length; i++) {
+      expect(pictures[i]!.data).not.toBe(pictures[i - 1]!.data)
+    }
+    expect(of('sound-format')[0]!.format).toEqual({ codec: 'pcm', sampleRate: 16000, channels: 1 })
+    await vi.waitFor(() => expect(of('pcm').length).toBeGreaterThan(1))
+    expect(of('sound')).toEqual([])
+    // The figures are the first FFmpeg's, the one that runs the live view's command.
+    expect(of('stats')[0]!.stats.report!.streams[0]).toMatchObject({ direction: 'input', codec: 'h264', width: 1920 })
+    expect(runningFfmpegCount()).toBe(2)
+    previews.stop({ id: started.id })
+    expect(ended()).toEqual({ id: started.id, t: 'end', reason: 'stopped' })
+    await vi.waitFor(() => expect(runningFfmpegCount()).toBe(0))
+  })
+
+  it('leaves out JPEG pictures the page has no room for, and sends again once it has', async () => {
+    const previews = service({ backlogMs: 150 })
+    const { id } = await previews.start(body('fake://stream', {}, { stream: 'jpeg' }))
+    await vi.waitFor(() => expect(of('stats').at(-1)?.stats.dropped).toBeGreaterThan(3), { timeout: 4000 })
+    const sent = of('video').length
+    previews.ack({ id, shown: of('video').at(-1)!.n })
+    await vi.waitFor(() => expect(of('video').length).toBeGreaterThan(sent))
+  })
+
+  it('sends a JPEG now and then while the channel stays backed up', async () => {
+    const previews = service({ backedUpMs: 300 })
+    const { id } = await previews.start(body('fake://stream', {}, { stream: 'jpeg' }))
+    const keepUp = setInterval(() => previews.ack({ id, shown: of('video').at(-1)?.n ?? 0 }), 20)
+    await vi.waitFor(() => expect(of('video').length).toBeGreaterThan(0))
+    accept = false
+    const from = of('video').length
+    await vi.waitFor(() => expect(of('stats').at(-1)?.stats.dropped).toBeGreaterThan(5), { timeout: 4000 })
+    clearInterval(keepUp)
+    const late = of('video').slice(from)
+    expect(late.length).toBeGreaterThan(0)
+    for (let i = 1; i < late.length; i++) {
+      expect(late[i]!.at - late[i - 1]!.at).toBeGreaterThanOrEqual(300)
+    }
+  })
+
+  it('fails with the first FFmpeg\'s lines when it fails, not the second one\'s', async () => {
+    const previews = service()
+    await previews.start(body('fake://fail', {}, { stream: 'jpeg' }))
+    await vi.waitFor(() => expect(ended()).toBeDefined())
+    expect(ended()!.failure).toMatchObject({ kind: 'auth', exit: { code: 1 } })
+    await vi.waitFor(() => expect(runningFfmpegCount()).toBe(0))
+  })
+
+  it('fails with the second FFmpeg\'s last line when only it fails', async () => {
+    const previews = service()
+    await previews.start(body('fake://undecodable', {}, { stream: 'jpeg' }))
+    await vi.waitFor(() => expect(ended()).toBeDefined(), { timeout: 2000 })
+    expect(ended()!.failure).toMatchObject({ kind: 'unknown', exit: { code: 187 }, line: 'Decoding error: Invalid data found when processing input' })
+    expect(ended()!.failure!.output.at(-1)).toContain('Decoding error')
+    await vi.waitFor(() => expect(runningFfmpegCount()).toBe(0))
+  })
+
   it('fails with FFmpeg\'s last lines, passwords hidden', async () => {
     const previews = service()
     await previews.start(body('fake://fail'))
@@ -296,6 +391,15 @@ describe('the preview', () => {
     await vi.waitFor(() => expect(readFileSync(argsFile, 'utf8')).toContain('stubborn'))
     previews.close()
     killAllFfmpeg()
+    await vi.waitFor(() => expect(runningFfmpegCount()).toBe(0), { timeout: 500 })
+  })
+
+  it('leaves neither FFmpeg of the Compatibility view behind when the server closes', async () => {
+    const previews = service()
+    await previews.start(body('fake://stubborn', {}, { stream: 'jpeg' }))
+    await vi.waitFor(() => expect(runningFfmpegCount()).toBe(2))
+    await new Promise(resolve => setTimeout(resolve, 200))
+    previews.close()
     await vi.waitFor(() => expect(runningFfmpegCount()).toBe(0), { timeout: 500 })
   })
 

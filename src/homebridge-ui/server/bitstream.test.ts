@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 
 import { describe, expect, it } from 'vitest'
 
-import { AccessUnitSplitter, base64Chunks, MatroskaSoundReader, MAX_CHUNK_BYTES } from './bitstream.js'
+import { AccessUnitSplitter, base64Chunks, MatroskaSoundReader, MAX_CHUNK_BYTES, MultipartJpegSplitter } from './bitstream.js'
 
 // Made by FFmpeg 8.0 as the preview makes them: 2 s of 320 x 240 at 10 fps with a keyframe every
 // second, and sound written to a pipe, so with the sizes a live Matroska stream leaves unknown.
@@ -70,6 +70,35 @@ describe('access units', () => {
     const splitter = new AccessUnitSplitter(1024)
     expect(splitter.push(Buffer.alloc(4096, 7))).toEqual([])
     expect(splitter.flush()).toEqual([])
+  })
+})
+
+describe('multipart JPEG', () => {
+  // Three pictures of 160 x 120, as the Compatibility view's second FFmpeg writes them.
+  const stream = fixture('testsrc.mpjpeg')
+  const isJpeg = (picture: Buffer) => picture[0] === 0xFF && picture[1] === 0xD8 && picture.at(-2) === 0xFF && picture.at(-1) === 0xD9
+
+  it('is split into whole pictures, whatever the pieces it arrives in', () => {
+    const whole = new MultipartJpegSplitter().push(stream)
+    expect(whole).toHaveLength(3)
+    expect(whole.every(isJpeg)).toBe(true)
+    for (const size of [1, 7, 100, 4096]) {
+      const splitter = new MultipartJpegSplitter()
+      const pictures: Array<Buffer> = []
+      for (let offset = 0; offset < stream.length; offset += size) {
+        pictures.push(...splitter.push(stream.subarray(offset, offset + size)))
+      }
+      expect(pictures.map(picture => picture.toString('base64'))).toEqual(whole.map(picture => picture.toString('base64')))
+    }
+  })
+
+  it('skips a part without a length, and drops one that never ends', () => {
+    const odd = Buffer.from('--ffmpeg\r\nContent-type: text/plain\r\n\r\nhello\r\n')
+    expect(new MultipartJpegSplitter().push(Buffer.concat([odd, stream]))).toHaveLength(3)
+    const splitter = new MultipartJpegSplitter(1000)
+    expect(splitter.push(Buffer.from('--ffmpeg\r\nContent-length: 5000\r\n\r\n'))).toEqual([])
+    expect(splitter.push(Buffer.alloc(1200))).toEqual([])
+    expect(splitter.push(stream)).toHaveLength(3)
   })
 })
 

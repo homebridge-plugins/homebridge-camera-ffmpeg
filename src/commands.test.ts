@@ -339,4 +339,12 @@ describe('preview', () => {
   it('camera stream only, with sound and maps', () => {
     expect(previewCommand({ source, audio: true, mapvideo: '0:0', mapaudio: '0:2', acodec: 'libopus' }, { mode: 'camera', simulate: 'phone', format: 'h264' })).toMatchSnapshot()
   })
+
+  it('what HomeKit gets, as pictures for the compatibility view, with Opus sound', () => {
+    expect(previewCommand({ source, audio: true, acodec: 'libopus' }, { mode: 'homekit', simulate: 'away', format: 'jpeg' })).toMatchSnapshot()
+  })
+
+  it('camera stream only, as pictures for the compatibility view, with sound and maps', () => {
+    expect(previewCommand({ source, audio: true, mapvideo: '0:0', mapaudio: '0:2' }, { mode: 'camera', simulate: 'phone', format: 'jpeg' })).toMatchSnapshot()
+  })
 })

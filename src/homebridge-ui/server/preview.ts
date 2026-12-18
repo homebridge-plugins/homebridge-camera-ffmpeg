@@ -1,3 +1,13 @@
+/**
+ * The preview's server side: runs the preview's FFmpeg command for the page and sends what comes out
+ * as `preview` events. One preview at a time, which is one per settings window, since the Homebridge
+ * UI starts a server for each. A preview stops on its own after a minute (the page can extend it to
+ * five), when the page stops acknowledging pictures, and when the server is told to close.
+ *
+ * The Compatibility view's `jpeg` format runs two: the preview's own FFmpeg, and a second one that
+ * reads its video and makes the pictures. The first one's messages and exit say how it went.
+ */
+import type { FfmpegExit } from '../../ffmpegRunner.js'
 import type { VideoConfig } from '../../settings.js'
 import type {
   PreviewAckAnswer,
@@ -9,12 +19,6 @@ import type {
   PreviewStarted,
   SoundCodec,
 } from '../protocol.js'
-/**
- * The preview's server side: runs the preview's FFmpeg command for the page and sends what comes out
- * as `preview` events. One preview at a time, which is one per settings window, since the Homebridge
- * UI starts a server for each. A preview stops on its own after a minute (the page can extend it to
- * five), when the page stops acknowledging pictures, and when the server is told to close.
- */
 import type { AccessUnit, SoundTrack } from './bitstream.js'
 
 import { Buffer } from 'node:buffer'
@@ -23,11 +27,11 @@ import { readFile } from 'node:fs/promises'
 import readline from 'node:readline'
 
 import { PREVIEW_PCM_RATE, PREVIEW_PIPES, PREVIEW_SIMULATIONS, PREVIEW_STREAM_FORMATS, previewCommand } from '../../ffmpeg/preview.js'
-import { ProgressReader, StreamReportReader } from '../../ffmpeg/probe.js'
+import { ProgressReader, StreamReportReader, stripLogPrefix } from '../../ffmpeg/probe.js'
 import { FfmpegRun } from '../../ffmpegRunner.js'
 import { redactCredentials } from '../../logger.js'
 import { PLATFORM_NAME } from '../../settings.js'
-import { AccessUnitSplitter, base64Chunks, MatroskaSoundReader } from './bitstream.js'
+import { AccessUnitSplitter, base64Chunks, MatroskaSoundReader, MultipartJpegSplitter } from './bitstream.js'
 import { classifyFailure } from './failures.js'
 
 export const PREVIEW_LIMITS = {
@@ -51,6 +55,9 @@ export type PreviewLimits = typeof PREVIEW_LIMITS
 
 /** PCM is sent in pieces of a tenth of a second. */
 const PCM_PIECE = PREVIEW_PCM_RATE / 10 * 2
+
+/** How long the pictures' FFmpeg, having failed, waits for the preview's own to say why. */
+const PICTURES_FAILED_WAIT_MS = 500
 
 export class PreviewRequestError extends Error {}
 
@@ -123,6 +130,13 @@ class PreviewSession {
   readonly startedAt = Date.now()
   readonly started: PreviewStarted
   private readonly run: FfmpegRun
+  /** The second FFmpeg of the `jpeg` format, which makes the pictures. */
+  private readonly pictures?: FfmpegRun
+  private readonly picturesOutput: Array<string> = []
+  /** The last JPEG sent: the same picture again is not sent again. */
+  private lastJpeg?: Buffer
+  /** When the last picture was sent. */
+  private lastSentAt = 0
   private deadline: number
   private ended = false
   private readonly timers = new Map<string, NodeJS.Timeout>()
@@ -162,8 +176,23 @@ class PreviewSession {
       extraPipes: 3,
       onStderrLine: line => this.stderrLine(line),
     })
-    // Every pipe is read to its end, used or not: FFmpeg stops when one fills up.
-    this.run.process.stdout!.on('data', (data: Buffer) => this.video(this.splitter.push(data)))
+    if (command.pictures) {
+      const pictures = new FfmpegRun({
+        path: ffmpegPath,
+        args: command.pictures,
+        // Its stdin carries the video.
+        quitOnStdin: false,
+        onStderrLine: line => this.picturesLine(line),
+      })
+      this.pictures = pictures
+      this.run.process.stdout!.pipe(pictures.process.stdin!)
+      const jpegs = new MultipartJpegSplitter()
+      pictures.process.stdout!.on('data', (data: Buffer) => this.video(jpegs.push(data).map(jpeg => ({ data: jpeg, key: true }))))
+      void pictures.exited.then(exit => this.picturesExited(exit))
+    } else {
+      // Every pipe is read to its end, used or not: FFmpeg stops when one fills up.
+      this.run.process.stdout!.on('data', (data: Buffer) => this.video(this.splitter.push(data)))
+    }
     readline.createInterface({ input: this.run.pipe(PREVIEW_PIPES.progress)!, terminal: false }).on('line', line => this.progressLine(line))
     this.run.pipe(PREVIEW_PIPES.soundPackets)!.on('data', (data: Buffer) => this.soundPackets(data))
     this.run.pipe(PREVIEW_PIPES.pcm)!.on('data', (data: Buffer) => this.pcmData(data))
@@ -218,6 +247,7 @@ class PreviewSession {
     if (this.ended) {
       if (kill) {
         this.run.kill()
+        this.pictures?.kill()
       }
       return
     }
@@ -228,8 +258,10 @@ class PreviewSession {
     }
     if (kill) {
       this.run.kill()
+      this.pictures?.kill()
     } else {
       this.run.stop()
+      this.pictures?.stop()
     }
     this.onEnd(this)
   }
@@ -250,6 +282,35 @@ class PreviewSession {
     if (this.report.line(line)) {
       this.reportChanged = true
     }
+  }
+
+  private picturesLine(raw: string): void {
+    this.picturesOutput.push(redactCredentials(raw))
+    if (this.picturesOutput.length > this.limits.outputLines) {
+      this.picturesOutput.shift()
+    }
+  }
+
+  /**
+   * The pictures' FFmpeg ends when the preview's own does, having read all of its video. Failing
+   * on its own, it fails the preview with its last line; but when the preview's own FFmpeg has
+   * failed first, which leaves the second without video, the first one's lines say why.
+   */
+  private async picturesExited(exit: FfmpegExit): Promise<void> {
+    if (this.ended || exit.code === 0) {
+      return
+    }
+    await Promise.race([this.run.exited, new Promise(resolve => setTimeout(resolve, PICTURES_FAILED_WAIT_MS).unref())])
+    if (this.ended || !this.run.running) {
+      return
+    }
+    const line = this.picturesOutput.at(-1)
+    this.end('failed', {
+      exit: { code: exit.code, signal: exit.signal, error: exit.error?.message },
+      output: [...this.output, ...this.picturesOutput],
+      kind: exit.error && /ENOENT|EACCES/.test(exit.error.message) ? 'ffmpeg-missing' : 'unknown',
+      ...(line ? { line: stripLogPrefix(line).trim() } : {}),
+    })
   }
 
   private progressLine(line: string): void {
@@ -293,6 +354,34 @@ class PreviewSession {
     if (this.keyframesOnly && !unit.key) {
       return
     }
+    if (this.pictures && this.lastJpeg?.equals(unit.data)) {
+      // FFmpeg repeats a picture to keep ten a second; the page has it already.
+      return
+    }
+    if (this.pictures ? !this.roomForJpeg(now) : !this.roomForAccessUnit(unit, now)) {
+      this.dropped += 1
+      return
+    }
+    const chunks = base64Chunks(unit.data)
+    let backedUp = false
+    chunks.forEach((data, i) => {
+      backedUp = !this.emit({ id: this.id, t: 'video', n: this.sequence, key: unit.key, i, of: chunks.length, at: now, data }) || backedUp
+    })
+    this.sent += 1
+    this.lastSentAt = now
+    if (this.pictures) {
+      this.lastJpeg = unit.data
+    }
+    this.unacknowledged.push([this.sequence, now])
+    if (!backedUp) {
+      this.backedUpSince = undefined
+    } else if (this.backedUpSince === undefined) {
+      this.backedUpSince = now
+    }
+  }
+
+  /** Whether to send this access unit: once the page is behind, only from the next keyframe on. */
+  private roomForAccessUnit(unit: AccessUnit, now: number): boolean {
     const oldest = this.unacknowledged[0]
     if (oldest && now - oldest[1] > this.limits.backlogMs) {
       this.catchingUp = true
@@ -305,25 +394,27 @@ class PreviewSession {
     }
     if (this.catchingUp) {
       if (!unit.key) {
-        this.dropped += 1
-        return
+        return false
       }
       // Start again from this keyframe, and give the page time to show it.
       this.catchingUp = false
       this.unacknowledged.length = 0
     }
-    const chunks = base64Chunks(unit.data)
-    let backedUp = false
-    chunks.forEach((data, i) => {
-      backedUp = !this.emit({ id: this.id, t: 'video', n: this.sequence, key: unit.key, i, of: chunks.length, at: now, data }) || backedUp
-    })
-    this.sent += 1
-    this.unacknowledged.push([this.sequence, now])
-    if (!backedUp) {
-      this.backedUpSince = undefined
-    } else if (this.backedUpSince === undefined) {
-      this.backedUpSince = now
+    return true
+  }
+
+  /**
+   * Whether to send this JPEG. Each stands alone: one the page has no room for is left out, and
+   * the next can go. While the channel is backed up, one goes now and then to see whether it
+   * still is.
+   */
+  private roomForJpeg(now: number): boolean {
+    const oldest = this.unacknowledged[0]
+    if ((oldest && now - oldest[1] > this.limits.backlogMs)
+      || (this.backedUpSince !== undefined && now - this.lastSentAt < this.limits.backedUpMs)) {
+      return false
     }
+    return true
   }
 
   private routeSound(route: 'packets' | 'pcm', format?: PreviewSoundFormat): void {
