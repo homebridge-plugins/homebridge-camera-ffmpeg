@@ -4,6 +4,7 @@
  *
  *   ?theme=orange   any Homebridge UI theme (default deep-purple)
  *   ?dark           dark mode
+ *   ?lang=zh-TW     the language the Homebridge UI reports (default en)
  *   ?config=empty   no cameras; also `odd` (cameras the plugin cannot use) and `broken`
  */
 import { MockHomebridgePluginUi } from '@homebridge/plugin-ui-utils/ui.mock'
@@ -39,6 +40,8 @@ const theme = params.get('theme') ?? 'deep-purple'
 const dark = params.has('dark')
 
 const homebridge = new MockHomebridgePluginUi()
+const lang = params.get('lang') ?? 'en'
+homebridge.i18nCurrentLang = async () => lang
 homebridge.mockPluginConfig = CONFIGS[params.get('config') ?? 'cameras'] as never
 homebridge.getCachedAccessories = async () => [{ displayName: 'Garage' }] as never
 // The Homebridge UI shows its form under the page.

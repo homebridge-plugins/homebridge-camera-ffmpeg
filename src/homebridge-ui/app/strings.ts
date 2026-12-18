@@ -1,6 +1,8 @@
 /**
- * Every text the settings page shows, in one place, so the wording can be read as a whole and
- * translated later. The Homebridge UI shows button labels in capitals.
+ * Every text the settings page shows, in one place, so the wording can be read as a whole. These
+ * are the English texts; `strings.zh-TW.ts` has the same in Traditional Chinese, and
+ * `setLanguage()` puts a language's texts in place before the page is drawn. The Homebridge UI
+ * shows button labels in capitals.
  */
 import type { CameraAddress, CameraRow } from '../../config/summary.js'
 import type { FailureKind, MqttFailureKind, PreviewMode, SnapshotFetchedBy, TestToneFailureKind, TriggerFailureKind } from '../protocol.js'
@@ -60,14 +62,15 @@ export const unsavedText = {
 } as const
 
 /** Why the plugin leaves a camera out of HomeKit, in the few words the list has room for. */
-const BLOCKED: Partial<Record<NonNullable<CameraRow['blockedBy']>, string>> = {
+const blockedTexts = {
   videoConfigMissing: 'No video settings',
   sourceMissing: 'No video source',
   nameDuplicate: 'Name used twice',
-}
+  other: 'Not set up',
+} satisfies Partial<Record<NonNullable<CameraRow['blockedBy']> | 'other', string>>
 
 export function blockedText(code: NonNullable<CameraRow['blockedBy']>): string {
-  return BLOCKED[code] ?? 'Not set up'
+  return (blockedTexts as Partial<Record<string, string>>)[code] ?? blockedTexts.other
 }
 
 /**
@@ -505,13 +508,24 @@ export const addText = {
   fixFirst: 'Put the marked fields right to add the camera.',
 } as const
 
+/** Days, hours and minutes, as a time is written in a sentence. */
+const clockTexts = {
+  days: (days: number) => `${days} d`,
+  hours: (hours: number) => `${hours} h`,
+  minutes: (minutes: number) => `${minutes} min`,
+}
+
 /** How far a camera's clock is off, as in "2 h 13 min". */
 export function clockOffText(offsetMs: number): string {
   const minutes = Math.round(Math.abs(offsetMs) / 60_000)
   const days = Math.floor(minutes / 1440)
   const hours = Math.floor((minutes % 1440) / 60)
   const rest = minutes % 60
-  return [days > 0 && `${days} d`, hours > 0 && `${hours} h`, (rest > 0 || minutes === 0) && `${rest} min`].filter(Boolean).join(' ')
+  return [
+    days > 0 && clockTexts.days(days),
+    hours > 0 && clockTexts.hours(hours),
+    (rest > 0 || minutes === 0) && clockTexts.minutes(rest),
+  ].filter(Boolean).join(' ')
 }
 
 /** Adding a camera found through ONVIF: find it, sign in, choose its streams, check and name it. */
@@ -838,8 +852,13 @@ export const previewText = {
     dropped: 'Dropped',
     player: 'Player',
   },
+  realTime: (speed: string) => `${speed} real time`,
+  frames: (count: number) => `${count} ${count === 1 ? 'frame' : 'frames'}`,
+  leftOut: (count: number) => `${count} left out to keep up`,
+  uncompressed: 'Uncompressed',
   none: 'None',
   passedThrough: 'Passed through',
+  passedThroughValue: 'passed through',
   slowEncoder: (speed: string) => `This computer cannot convert the video fast enough (${speed}). Choose a smaller picture or pass the video through.`,
   players: {
     hardware: 'Hardware decoder',
@@ -859,48 +878,73 @@ export const previewText = {
   },
 } as const
 
+/** Why a preview failed, and what to do about it, by the kind of failure. */
+const failureTexts = {
+  rtspTcp: 'If the camera\'s address is RTSP, try -rtsp_transport tcp before -i.',
+  auth: { title: 'The camera rejected the user name or password.', hint: 'Check the user name and password in the camera\'s address.' },
+  unreachable: {
+    title: (host?: string) => host ? `Could not reach the camera at ${host}.` : 'Could not reach the camera.',
+    hint: 'Check the address and that the camera is on.',
+  },
+  notFound: { title: 'The camera does not have a stream at this path.', hint: 'Check the path in the camera\'s address.' },
+  busy: { title: 'The camera refused another connection.', hint: 'It may already have as many viewers as it allows.' },
+  encoder: { title: (encoder: string) => `This FFmpeg does not have the encoder "${encoder}".`, hint: 'Choose another encoder for this camera\'s video.' },
+  codecCamera: { title: (codec: string) => `The camera sends ${codec}. This preview shows H.264 only.`, hint: 'Choose What HomeKit gets to see the video as HomeKit gets it.' },
+  codecCopied: { title: (codec: string) => `The camera sends ${codec}, and the video is passed through. HomeKit needs H.264.`, hint: 'Let FFmpeg convert the video: choose an encoder instead of copy.' },
+  noSound: { title: 'The camera\'s stream has no sound.', hint: 'Turn sound off for this camera, or turn it on in the camera.' },
+  unreadable: 'The stream could not be understood.',
+  noPicture: 'Connected, but no picture arrived.',
+  ffmpegMissing: {
+    title: (path?: string) => path ? `FFmpeg was not found at ${path}.` : 'FFmpeg was not found.',
+    hint: 'Check the FFmpeg path in the plugin\'s settings.',
+  },
+  slowBrowser: {
+    title: 'This browser cannot decode the video fast enough.',
+    hardware: 'Choose a smaller picture under Simulate.',
+    browser: 'Choose a smaller picture under Simulate, or open the Homebridge UI over HTTPS to use the hardware decoder.',
+  },
+  noPlayer: { title: 'This browser cannot play the preview.', hint: 'Use a current Chrome, Edge, Firefox or Safari.' },
+  undecodableCamera: { title: 'The camera\'s video could not be decoded.', hint: 'Try What HomeKit gets, where FFmpeg encodes the video unless this camera copies it.' },
+  undecodable: { title: 'The video could not be decoded.', hint: 'If this camera copies its video, let FFmpeg encode it: choose an encoder instead of copy.' },
+  other: 'The preview failed.',
+}
+
 /** Why a preview failed, and what to do about it. */
 export function failureText(failure: { kind: FailureKind, host?: string, encoder?: string, codec?: string, path?: string }, mode: PreviewMode, player?: 'hardware' | 'browser'): { title: string, hint?: string } {
-  const rtspTcp = 'If the camera\'s address is RTSP, try -rtsp_transport tcp before -i.'
+  const t = failureTexts
   switch (failure.kind) {
     case 'auth':
-      return { title: 'The camera rejected the user name or password.', hint: 'Check the user name and password in the camera\'s address.' }
+      return { ...t.auth }
     case 'unreachable':
-      return { title: failure.host ? `Could not reach the camera at ${failure.host}.` : 'Could not reach the camera.', hint: 'Check the address and that the camera is on.' }
+      return { title: t.unreachable.title(failure.host), hint: t.unreachable.hint }
     case 'not-found':
-      return { title: 'The camera does not have a stream at this path.', hint: 'Check the path in the camera\'s address.' }
+      return { ...t.notFound }
     case 'busy':
-      return { title: 'The camera refused another connection.', hint: 'It may already have as many viewers as it allows.' }
+      return { ...t.busy }
     case 'encoder':
-      return { title: `This FFmpeg does not have the encoder "${failure.encoder ?? '?'}".`, hint: 'Choose another encoder for this camera\'s video.' }
+      return { title: t.encoder.title(failure.encoder ?? '?'), hint: t.encoder.hint }
     case 'h265':
     case 'not-h264': {
       const codec = failure.kind === 'h265' ? 'H.265' : codecName(failure.codec ?? '')
-      return mode === 'camera'
-        ? { title: `The camera sends ${codec}. This preview shows H.264 only.`, hint: 'Choose What HomeKit gets to see the video as HomeKit gets it.' }
-        : { title: `The camera sends ${codec}, and the video is passed through. HomeKit needs H.264.`, hint: 'Let FFmpeg convert the video: choose an encoder instead of copy.' }
+      const texts = mode === 'camera' ? t.codecCamera : t.codecCopied
+      return { title: texts.title(codec), hint: texts.hint }
     }
     case 'no-sound':
-      return { title: 'The camera\'s stream has no sound.', hint: 'Turn sound off for this camera, or turn it on in the camera.' }
+      return { ...t.noSound }
     case 'unreadable':
-      return { title: 'The stream could not be understood.', hint: rtspTcp }
+      return { title: t.unreadable, hint: t.rtspTcp }
     case 'no-picture':
-      return { title: 'Connected, but no picture arrived.', hint: rtspTcp }
+      return { title: t.noPicture, hint: t.rtspTcp }
     case 'ffmpeg-missing':
-      return { title: failure.path ? `FFmpeg was not found at ${failure.path}.` : 'FFmpeg was not found.', hint: 'Check the FFmpeg path in the plugin\'s settings.' }
+      return { title: t.ffmpegMissing.title(failure.path), hint: t.ffmpegMissing.hint }
     case 'slow-browser':
-      return {
-        title: 'This browser cannot decode the video fast enough.',
-        hint: player === 'hardware' ? 'Choose a smaller picture under Simulate.' : 'Choose a smaller picture under Simulate, or open the Homebridge UI over HTTPS to use the hardware decoder.',
-      }
+      return { title: t.slowBrowser.title, hint: player === 'hardware' ? t.slowBrowser.hardware : t.slowBrowser.browser }
     case 'no-player':
-      return { title: 'This browser cannot play the preview.', hint: 'Use a current Chrome, Edge, Firefox or Safari.' }
+      return { ...t.noPlayer }
     case 'undecodable':
-      return mode === 'camera'
-        ? { title: 'The camera\'s video could not be decoded.', hint: 'Try What HomeKit gets, where FFmpeg encodes the video unless this camera copies it.' }
-        : { title: 'The video could not be decoded.', hint: 'If this camera copies its video, let FFmpeg encode it: choose an encoder instead of copy.' }
+      return { ...(mode === 'camera' ? t.undecodableCamera : t.undecodable) }
     default:
-      return { title: 'The preview failed.' }
+      return { title: t.other }
   }
 }
 
@@ -917,8 +961,8 @@ export function codecName(codec: string): string {
     pcm_alaw: 'G.711 A-law',
     libx264: 'H.264',
     libfdk_aac: 'AAC',
-    rawvideo: 'Uncompressed',
-    wrapped_avframe: 'Uncompressed',
+    rawvideo: previewText.uncompressed,
+    wrapped_avframe: previewText.uncompressed,
     pcm_s16le: 'PCM',
   }
   return names[codec] ?? codec.toUpperCase()
@@ -948,4 +992,105 @@ export const triggerText = {
     'plugin': (_port?: number, message?: string) => `The plugin answered: ${message} If this camera was saved since Homebridge started, restart it.`,
     'other': (_port?: number, message?: string) => `The event did not reach the plugin${message ? ` (${message})` : ''}.`,
   } satisfies Record<Exclude<TriggerFailureKind, 'mqtt'>, (port?: number, message?: string) => string>,
+}
+
+/** Every text above, by its name: what a translation gives in its own language. */
+const texts = {
+  text,
+  unsavedText,
+  blockedTexts,
+  offerText,
+  cameraTabText,
+  onvifPanelText,
+  videoTabText,
+  soundTabText,
+  motionTabText,
+  onvifEventsText,
+  recordingTabText,
+  snapshotsTabText,
+  advancedTabText,
+  addText,
+  clockTexts,
+  onvifAddText,
+  streamText,
+  fieldText,
+  editorText,
+  settingsText,
+  snapshotText,
+  previewText,
+  failureTexts,
+  triggerText,
+}
+
+/** The shape of the English texts, with any words where they have words. */
+type Translated<T> = T extends (...args: infer A) => infer R
+  ? (...args: A) => Translated<R>
+  : T extends string
+    ? string
+    : T extends object
+      ? { [K in keyof T]: Translated<T[K]> }
+      : T
+
+/** Every text of the page in another language. */
+export type Translation = Translated<typeof texts>
+
+/** The languages the page can show. */
+export type Language = 'en' | 'zh-TW'
+
+/**
+ * The page's language for the code the Homebridge UI gives for its own, such as `zh-TW`:
+ * Traditional Chinese for zh-TW (or zh-Hant), English for any other.
+ */
+export function pageLanguage(code: unknown): Language {
+  return typeof code === 'string' && /^zh[-_](?:tw|hant)(?:$|[-_])/i.test(code) ? 'zh-TW' : 'en'
+}
+
+type Tree = Record<string, unknown>
+
+function isTree(value: unknown): value is Tree {
+  return typeof value === 'object' && value !== null
+}
+
+function copyTree<T>(tree: T): T {
+  if (!isTree(tree)) {
+    return tree
+  }
+  const copy: Tree = Array.isArray(tree) ? [] as unknown as Tree : {}
+  for (const [key, value] of Object.entries(tree)) {
+    copy[key] = copyTree(value)
+  }
+  return copy as T
+}
+
+/** Writes `source` over `target`, key by key, so that every object stays the one modules imported. */
+function pour(target: Tree, source: Tree): void {
+  for (const [key, value] of Object.entries(source)) {
+    const current = target[key]
+    if (isTree(value) && isTree(current)) {
+      pour(current, value)
+    } else {
+      target[key] = value
+    }
+  }
+}
+
+/** The English texts as written above, kept apart from the ones the page shows; translations are checked against them. */
+export const englishTexts: Translation = copyTree(texts)
+
+/**
+ * Puts a language's texts in place of the ones above, and answers the language now shown. Call it
+ * before the page is drawn: the page reads its texts as it draws. The Traditional Chinese texts are
+ * a file of their own, fetched only for that language; if that fails, the page stays in English.
+ */
+export async function setLanguage(language: Language): Promise<Language> {
+  let translation = englishTexts
+  if (language === 'zh-TW') {
+    try {
+      translation = (await import('./strings.zh-TW.js')).zhTW
+    } catch {
+      language = 'en'
+    }
+  }
+  pour(texts as unknown as Tree, translation as unknown as Tree)
+  return language
 }

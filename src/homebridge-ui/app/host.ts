@@ -31,7 +31,15 @@ export interface Host {
   onEvent: (name: string, listener: (data: unknown) => void) => () => void
   /** Whether Homebridge runs in Docker, where a network search may not reach the cameras. */
   runningInDocker: () => boolean
+  /**
+   * The language the Homebridge UI shows, such as `zh-TW`; undefined when it cannot say, or does
+   * not within a second.
+   */
+  language: () => Promise<string | undefined>
 }
+
+/** How long the page waits for the Homebridge UI to name its language before it draws in English. */
+export const LANGUAGE_WAIT_MS = 1000
 
 /** The parts of `window.homebridge` the page uses; older Homebridge UIs lack some. */
 export type HomebridgeUi = Partial<IHomebridgePluginUi> & Pick<IHomebridgePluginUi, 'addEventListener' | 'removeEventListener'>
@@ -89,5 +97,22 @@ export function connectHost(homebridge: HomebridgeUi): Host {
     request,
     onEvent: (name, listener) => listen(homebridge, name, event => listener((event as MessageEvent).data)),
     runningInDocker: () => homebridge.serverEnv?.env?.runningInDocker === true,
+    language: async () => {
+      if (!homebridge.i18nCurrentLang) {
+        return undefined
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        const late = new Promise<undefined>((resolve) => {
+          timer = setTimeout(resolve, LANGUAGE_WAIT_MS, undefined)
+        })
+        const language: unknown = await Promise.race([homebridge.i18nCurrentLang(), late])
+        return typeof language === 'string' ? language : undefined
+      } catch {
+        return undefined
+      } finally {
+        clearTimeout(timer)
+      }
+    },
   }
 }

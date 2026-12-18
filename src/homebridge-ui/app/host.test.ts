@@ -3,7 +3,7 @@ import type { HomebridgeUi } from './host.js'
 import { MockHomebridgePluginUi } from '@homebridge/plugin-ui-utils/ui.mock'
 import { describe, expect, it, vi } from 'vitest'
 
-import { connectHost } from './host.js'
+import { connectHost, LANGUAGE_WAIT_MS } from './host.js'
 
 function oldHomebridgeUi(): HomebridgeUi {
   const target = new EventTarget()
@@ -105,5 +105,29 @@ describe('the Homebridge UI', () => {
     stop()
     homebridge.dispatchEvent(new MessageEvent('preview', { data: { t: 'end' } }))
     expect(seen).toEqual([{ t: 'stats' }])
+  })
+
+  it('names the language the Homebridge UI shows, or nothing when it cannot say in time', async () => {
+    const homebridge = new MockHomebridgePluginUi()
+    homebridge.i18nCurrentLang = async () => 'zh-TW'
+    expect(await connectHost(homebridge).language()).toBe('zh-TW')
+    expect(await connectHost(oldHomebridgeUi()).language()).toBeUndefined()
+
+    homebridge.i18nCurrentLang = async () => {
+      throw new Error('no answer')
+    }
+    expect(await connectHost(homebridge).language()).toBeUndefined()
+    homebridge.i18nCurrentLang = async () => 42 as never
+    expect(await connectHost(homebridge).language()).toBeUndefined()
+
+    vi.useFakeTimers()
+    try {
+      homebridge.i18nCurrentLang = () => new Promise(() => {})
+      const language = connectHost(homebridge).language()
+      await vi.advanceTimersByTimeAsync(LANGUAGE_WAIT_MS)
+      expect(await language).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

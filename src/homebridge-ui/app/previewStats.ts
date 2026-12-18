@@ -5,7 +5,7 @@
 import type { StreamLine } from '../../ffmpeg/probeTypes.js'
 import type { PreviewMode, PreviewStats } from '../protocol.js'
 
-import { codecName, previewText } from './strings.js'
+import { codecName, previewText, soundTabText } from './strings.js'
 
 export interface StatRow {
   label: string
@@ -31,10 +31,6 @@ function rate(sampleRate: number): string {
   return `${Number((sampleRate / 1000).toFixed(1))} kHz`
 }
 
-function channels(count: number): string {
-  return count === 1 ? 'mono' : count === 2 ? 'stereo' : `${count} channels`
-}
-
 function videoLine(stream: StreamLine): string {
   return [
     `${codecName(stream.codec)}${stream.profile ? ` ${stream.profile}` : ''}`,
@@ -47,7 +43,7 @@ function soundLine(stream: StreamLine): string {
   return [
     `${codecName(stream.codec)}${stream.profile ? ` ${stream.profile}` : ''}`,
     stream.sampleRate ? rate(stream.sampleRate) : undefined,
-    stream.channels ? channels(stream.channels) : undefined,
+    stream.channels ? soundTabText.channels(stream.channels) : undefined,
   ].filter(Boolean).join(' · ')
 }
 
@@ -78,10 +74,10 @@ export function statRows({ stats, mode, player }: StatInput): Array<StatRow> {
 
   const encoder: StatRow = { label: text.encoder, value: NO_VALUE }
   if (copied && report) {
-    encoder.value = `${previewText.none} · ${previewText.passedThrough.toLowerCase()}`
+    encoder.value = `${previewText.none} · ${previewText.passedThroughValue}`
   } else if (mapping?.encoder || progress?.speed !== undefined) {
     const speed = progress?.speed !== undefined ? `${progress.speed.toFixed(2)}×` : undefined
-    encoder.value = [mapping?.encoder, speed && `${speed} real time`].filter(Boolean).join(' · ')
+    encoder.value = [mapping?.encoder, speed && previewText.realTime(speed)].filter(Boolean).join(' · ')
     if (speed && progress!.speed! < SLOW_SPEED && (progress!.outTimeUs ?? 0) > SLOW_AFTER_US) {
       encoder.warning = previewText.slowEncoder(speed)
     }
@@ -94,7 +90,7 @@ export function statRows({ stats, mode, player }: StatInput): Array<StatRow> {
     label: text.dropped,
     value: dropped === undefined
       ? NO_VALUE
-      : `${dropped} ${dropped === 1 ? 'frame' : 'frames'}${stats?.dropped ? ` · ${stats.dropped} left out to keep up` : ''}`,
+      : `${previewText.frames(dropped)}${stats?.dropped ? ` · ${previewText.leftOut(stats.dropped)}` : ''}`,
   })
   rows.push({ label: text.player, value: player ? `${player.label} · ${player.fps} fps` : NO_VALUE })
   return rows
