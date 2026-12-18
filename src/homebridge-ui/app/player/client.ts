@@ -53,6 +53,8 @@ export interface PlayerOptions {
 const BEHIND_MS = 1500
 const BEHIND_FOR_MS = 2000
 const SLOW_FOR_MS = 5000
+/** A decoder that has had a keyframe this long and shown nothing cannot play this stream. */
+const SILENT_MS = 5000
 
 function defaultWorker(): Worker {
   return new Worker(new URL('./decoder.worker.ts', import.meta.url), { type: 'module' })
@@ -91,6 +93,8 @@ export class PreviewPlayer {
   private waitForKey = true
   /** Pictures handed to the decoder and not yet shown: number and when. */
   private pending: Array<[number, number]> = []
+  /** When the current player was handed its first picture. */
+  private firstPostedAt?: number
   private behindSince?: number
   private shownTimes: Array<number> = []
   private ackTimer?: ReturnType<typeof setInterval>
@@ -147,7 +151,10 @@ export class PreviewPlayer {
         this.id = started.id
         this.started.value = started
         this.remainingSeconds.value = started.limitSeconds
-        this.ackTimer = setInterval(() => this.acknowledge(), 1000)
+        this.ackTimer = setInterval(() => {
+          this.checkSilent()
+          this.acknowledge()
+        }, 1000)
         const early = this.early
         this.early = []
         early.forEach(event => this.event(event))
@@ -168,6 +175,8 @@ export class PreviewPlayer {
     clearInterval(this.ackTimer)
     this.pieces.clear()
     this.pending = []
+    this.firstPostedAt = undefined
+    this.lastSent = 0
     this.waitForKey = true
     this.phase.value = 'loading'
     void this.tryPlayers(this.run, this.index + 1, message)
@@ -216,6 +225,7 @@ export class PreviewPlayer {
     this.pending = []
     this.lastShown = 0
     this.lastSent = 0
+    this.firstPostedAt = undefined
     this.waitForKey = true
     this.behindSince = undefined
     this.shownTimes = []
@@ -344,6 +354,7 @@ export class PreviewPlayer {
     this.waitForKey = false
     const data = toArrayBuffer(joinBase64(pieces))
     this.pending.push([event.n, this.now()])
+    this.firstPostedAt ??= this.now()
     this.post({ t: 'video', n: event.n, key: event.key, data }, [data])
     this.checkBehind()
   }
@@ -418,6 +429,16 @@ export class PreviewPlayer {
       this.acknowledge()
     } else if (this.keyframesOnly.value && behindFor > SLOW_FOR_MS) {
       this.fail({ kind: 'slow-browser' })
+    }
+  }
+
+  /**
+   * A decoder can take pictures and give back neither a picture nor an error, as one that does not
+   * take this stream's form may. Before the first picture, that hands over to the next player.
+   */
+  private checkSilent(): void {
+    if (this.phase.value === 'connecting' && this.firstPostedAt !== undefined && this.now() - this.firstPostedAt > SILENT_MS) {
+      this.fallThrough('The decoder showed no picture.')
     }
   }
 

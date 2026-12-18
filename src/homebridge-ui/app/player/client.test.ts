@@ -152,6 +152,32 @@ describe('the preview player', () => {
     expect(workers[0]!.terminated).toBe(true)
   })
 
+  it('goes on to the next player when the first shows nothing at all', async () => {
+    create()
+    await player.start(request)
+    send(picture(1, true), picture(2, false))
+    clock += 3000
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(player.player.value?.name).toBe('hardware')
+    clock += 3000
+    await vi.advanceTimersByTimeAsync(1000)
+    await vi.waitFor(() => expect(player.player.value?.name).toBe('browser'))
+    expect(requests.filter(([path]) => path === PREVIEW_PATHS.start)).toHaveLength(2)
+    expect(workers[0]!.terminated).toBe(true)
+    send(picture(1, true))
+    expect(workers[1]!.videos().map(video => video.n)).toEqual([1])
+  })
+
+  it('fails when no player is left to show a picture', async () => {
+    create([browser])
+    await player.start(request)
+    send(picture(1, true))
+    clock += 6000
+    await vi.advanceTimersByTimeAsync(1000)
+    await vi.waitFor(() => expect(player.phase.value).toBe('failed'))
+    expect(player.failure.value).toEqual({ kind: 'no-player', line: 'The decoder showed no picture.' })
+  })
+
   it('joins the pieces of a picture and starts at a keyframe', async () => {
     create()
     await player.start(request)
