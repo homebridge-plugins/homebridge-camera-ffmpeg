@@ -216,6 +216,16 @@ describe('plugin Settings', () => {
     expect(update).toHaveBeenCalled()
   })
 
+  it('asks the browser not to fill in a password it keeps for the Homebridge UI', async () => {
+    await open([{ platform: 'Camera-ffmpeg', porthttp: 8080, mqtt: '127.0.0.1', cameras: [CAMERA] }])
+    const secrets = [...page.root.querySelectorAll('input[type="password"]')]
+    expect(secrets.map(input => input.id.split('-').pop())).toEqual(['settings.token', 'settings.mqttPassword'])
+    for (const input of secrets) {
+      expect(input.getAttribute('autocomplete')).toBe('new-password')
+    }
+    expect(page.field(t.labels.username).getAttribute('autocomplete')).toBe('off')
+  })
+
   it('makes tokens of 128 random bits', () => {
     const tokens = new Set(Array.from({ length: 50 }, () => newToken()))
     expect(tokens.size).toBe(50)

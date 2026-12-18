@@ -112,6 +112,14 @@ describe('the Camera tab', () => {
     expect(homebridge.mockPluginConfig[0].cameras[0].videoConfig.source).toBe('-i rtsp://admin:a@b@192.168.1.31:8554/live/main')
   })
 
+  it('asks the browser not to fill in a password it keeps for the Homebridge UI', async () => {
+    await open('Front Door')
+    const password = field(`${cameraTabText.streamAddress}: ${streamText.password}`)
+    expect(password.type).toBe('password')
+    expect(password.getAttribute('autocomplete')).toBe('new-password')
+    expect(field(`${cameraTabText.streamAddress}: ${streamText.username}`).getAttribute('autocomplete')).toBe('off')
+  })
+
   it('takes FFmpeg options as text, and shows a device as them', async () => {
     await open('Webcam')
     expect(button(streamText.modes.raw)!.className).toContain('btn-primary')
