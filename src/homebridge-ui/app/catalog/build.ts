@@ -186,7 +186,7 @@ function normalizeUrl(fields: UrlSource): { fields: UrlSource, ports: Record<str
     next.password = '{password}'
   }
   if (fields.port !== undefined) {
-    if (/^\d+$/.test(fields.port)) {
+    if (/^\d+$/.test(fields.port) && Number(fields.port) > 0 && Number(fields.port) < 65536) {
       ports[scheme] = Number(fields.port)
       next.port = '{port}'
     } else if (fields.port === '') {
@@ -586,7 +586,10 @@ function communityTemplates(input: BuildInput, report: Report): Array<Template> 
     if (lead.template.variants.length === 0) {
       delete lead.template.variants
     }
-    lead.template.ports = { ...other.template.ports, ...lead.template.ports }
+    const ports = { ...other.template.ports, ...lead.template.ports }
+    if (Object.keys(ports).length > 0) {
+      lead.template.ports = ports
+    }
     lead.template.notes ??= other.template.notes
     drafts.set(template.id, lead)
   }

@@ -3,8 +3,8 @@
 Written by `scripts/build-catalog.mjs`; do not edit.
 
 - Shared configurations read: 167, with 172 cameras
-- Templates: 155 (142 from shared configurations, 13 brand patterns)
-- Configurations left out: 19
+- Templates: 154 (141 from shared configurations, 13 brand patterns)
+- Configurations left out: 20
 
 ## Configurations left out
 
@@ -28,6 +28,7 @@ Written by `scripts/build-catalog.mjs`; do not edit.
 | Reolink-camera.md | its JSON does not parse |
 | Sercomm-iCamera2.md | the address has a space in it |
 | Toadi-Automatic-Mower.md | the source uses an FFmpeg option the settings page keeps as text |
+| Vivint-Doorbell-Camera-Pro.md | the address has a port that is not a number |
 | Zoneminder.md | the address has a space in it |
 
 ## Settings left out of a template

@@ -1,58 +1,17 @@
 // RT-6: what the page writes passes config.schema.json, as the Homebridge UI's own form would check it.
 import type { Control } from './controls.js'
+import type { Schema } from './schema.test.helper.js'
 
-import { readFileSync } from 'node:fs'
-
-import Ajv from 'ajv'
 import { describe, expect, it } from 'vitest'
 
 import { blockOf, CONTROLS, PLUGIN_CONTROLS } from './controls.js'
 import { controlBlocks, controlCameras } from './controls.test.helper.js'
 import { addCamera, cameraList, exportConfig, loadConfig, removeCamera } from './patch.js'
 import { saveProblems } from './saveCheck.js'
+import { schemaErrors, schemaFile } from './schema.test.helper.js'
 
-type Schema = Record<string, unknown>
-
-/**
- * The plugin's schema as JSON Schema. Homebridge marks a required property with `required: true`
- * on the property itself; JSON Schema lists them on the object. A required property with a
- * default is filled in by the form, so it counts as there.
- */
-export function asJsonSchema(node: unknown): unknown {
-  if (Array.isArray(node)) {
-    return node.map(asJsonSchema)
-  }
-  if (typeof node !== 'object' || node === null) {
-    return node
-  }
-  const result: Schema = {}
-  for (const [key, value] of Object.entries(node)) {
-    if (key === 'required' && typeof value === 'boolean') {
-      continue
-    }
-    result[key] = key === 'properties' && typeof value === 'object' && value !== null
-      ? Object.fromEntries(Object.entries(value).map(([name, property]) => [name, asJsonSchema(property)]))
-      : asJsonSchema(value)
-  }
-  const properties = (node as Schema).properties as Record<string, Schema> | undefined
-  if (properties) {
-    const required = Object.entries(properties).filter(([, property]) => property.required === true && !('default' in property)).map(([name]) => name)
-    if (required.length > 0) {
-      result.required = required
-    }
-  }
-  return result
-}
-
-const file = JSON.parse(readFileSync(new URL('../../config.schema.json', import.meta.url), 'utf8')) as { pluginAlias: string, schema: Schema }
-const blockSchema = asJsonSchema({ type: 'object', properties: { platform: { type: 'string' }, ...file.schema } })
-const validate = new Ajv({ strict: false, allErrors: true }).compile(blockSchema as Schema)
-
-/** What the schema finds wrong with a block, as paths and keywords. */
-function errors(block: unknown): Array<string> {
-  validate(block)
-  return (validate.errors ?? []).map(error => `${error.instancePath} ${error.keyword} ${JSON.stringify(error.params)}`)
-}
+const file = schemaFile
+const errors = schemaErrors()
 
 describe('the schema as the tests read it', () => {
   it('requires a camera\'s name and source, and lets the form fill in what has a default', () => {
