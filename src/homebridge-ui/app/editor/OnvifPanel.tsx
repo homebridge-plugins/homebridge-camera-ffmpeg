@@ -17,6 +17,7 @@ import { atReachedHost, linkOf, pickMain, pickSmall, profileOfSource, readsStrea
 import { ONVIF_PATHS } from '../../protocol.js'
 import { Icon } from '../icons.js'
 import { ask, problemText, readCamera } from '../onvifRequests.js'
+import { useQuestionFocus } from '../questionFocus.js'
 import { onvifAddText, onvifPanelText as t } from '../strings.js'
 import { useMounted } from '../useMounted.js'
 import { Field, SettingRow, TextField, wholeNumber } from './rows.js'
@@ -251,6 +252,7 @@ export function OnvifPanel({ store, host, index }: { store: Store, host: Host, i
   const [reading, setReading] = useState(false)
   const [failure, setFailure] = useState<OnvifError>()
   const [unlinking, setUnlinking] = useState(false)
+  const { opener: unlinkButton, safe: keepLink } = useQuestionFocus(unlinking)
   const mounted = useMounted()
 
   if (!CONTROLS['camera.onvif.link'].usable(camera)) {
@@ -381,13 +383,13 @@ export function OnvifPanel({ store, host, index }: { store: Store, host: Host, i
       {video.length === 0 && <div class="cf-row-hint">{t.profilesHint}</div>}
       <div class="cf-actions">
         <button type="button" class="btn btn-control cf-button" disabled={reading} onClick={() => void refresh()}>{t.refresh}</button>
-        <button type="button" class="btn btn-control cf-button cf-delete" onClick={() => setUnlinking(true)}>{t.unlink}</button>
+        <button type="button" class="btn btn-control cf-button cf-delete" ref={unlinkButton} disabled={unlinking} onClick={() => setUnlinking(true)}>{t.unlink}</button>
       </div>
       {unlinking && (
         <div class="cf-onvif-offer" role="alert">
           <span>{t.unlinkConfirm}</span>
           <button type="button" class="btn btn-control cf-button cf-delete" onClick={() => store.edit(next => CONTROLS['camera.onvif.link'].write(next, index, undefined))}>{t.unlink}</button>
-          <button type="button" class="btn btn-control cf-button" onClick={() => setUnlinking(false)}>{t.cancel}</button>
+          <button type="button" class="btn btn-control cf-button" ref={keepLink} onClick={() => setUnlinking(false)}>{t.cancel}</button>
         </div>
       )}
       {reading && (

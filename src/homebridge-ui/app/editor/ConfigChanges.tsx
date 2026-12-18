@@ -25,7 +25,7 @@ export function ConfigChanges({ before, camera }: { before: unknown, camera: Rea
           <Icon name={open ? 'chevronDown' : 'chevronRight'} />
           {editorText.configChanges(count)}
         </button>
-        <span class="cf-muted cf-note">{copied === undefined ? editorText.includesPasswords : copied ? editorText.copied : editorText.copyFailed}</span>
+        <span class="cf-muted cf-note" role="status">{copied === undefined ? editorText.includesPasswords : copied ? editorText.copied : editorText.copyFailed}</span>
         <button
           type="button"
           class="btn btn-control cf-button"

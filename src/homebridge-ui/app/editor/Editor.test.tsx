@@ -111,6 +111,18 @@ describe('a camera opened from the list', () => {
     expect(tabs().filter(tab => tab.querySelector('.cf-tab-dot'))).toHaveLength(2)
   })
 
+  it('tells an edited camera from one that needs attention by shape, not by colour alone', async () => {
+    await act(async () => button('Front Door')!.click())
+    await act(() => store.edit(draft => setValue(draft, ['cameras', 0, 'videoConfig', 'maxFPS'], 30)))
+    await act(() => store.edit(draft => setValue(draft, ['cameras', 1, 'videoConfig', 'source'], undefined)))
+    const chip = (name: string): HTMLElement => [...root.querySelectorAll<HTMLElement>('.cf-nav-chip')].find(item => item.title === name)!
+    expect(chip('Front Door').querySelector('.cf-dot')?.getAttribute('aria-label')).toBe(text.edited)
+    expect(chip('Garage').querySelector('.cf-dot')).toBeNull()
+    const attention = chip('Garage').querySelector('.cf-chip-attention')
+    expect(attention?.getAttribute('aria-label')).toBe(text.needsAttention)
+    expect(attention?.querySelector('svg')).not.toBeNull()
+  })
+
   it('reverts the camera after asking in place', async () => {
     await act(async () => button('Front Door')!.click())
     expect(button(editorText.revert)!.disabled).toBe(true)
@@ -121,9 +133,14 @@ describe('a camera opened from the list', () => {
     expect(document.activeElement?.textContent).toBe(editorText.cancel)
     await act(() => button(editorText.cancel)!.click())
     expect(store.changed.value).toBe(true)
+    // Focus goes back to the button that asked.
+    expect(document.activeElement).toBe(button(editorText.revert))
     await act(() => button(editorText.revert)!.click())
     await act(() => [...root.querySelectorAll<HTMLButtonElement>('.cf-titlebar-confirm button')].pop()!.click())
     expect(store.changed.value).toBe(false)
+    // REVERT has nothing left to do, so the camera's name takes focus.
+    expect(button(editorText.revert)!.disabled).toBe(true)
+    expect(document.activeElement).toBe(root.querySelector('.cf-editor-title'))
   })
 
   it('shows the camera\'s JSON with what changed, passwords hidden, and copies it whole', async () => {

@@ -11,7 +11,7 @@ import { copyText } from '../clipboard.js'
 import { EventsView } from '../events/EventsView.js'
 import { OnvifTrigger } from '../events/OnvifTrigger.js'
 import { Icon } from '../icons.js'
-import { onvifEventsText, motionTabText as t } from '../strings.js'
+import { editorText, onvifEventsText, motionTabText as t } from '../strings.js'
 import { Collapsible, decimal, SettingRow, SwitchRow, TextField, wholeNumber } from './rows.js'
 import { triggerReadiness, TriggerTest } from './TriggerTest.js'
 
@@ -38,6 +38,7 @@ function UrlLine({ url, token, what }: { url: string, token?: string, what: stri
       <button type="button" class="cf-icon-button" aria-label={t.copyUrl(what)} title={t.copyUrl(what)} onClick={() => void copyText(full).then(setCopied)}>
         <Icon name={copied ? 'check' : 'copy'} />
       </button>
+      <span class="visually-hidden" role="status">{copied === undefined ? '' : copied ? editorText.copied : editorText.copyFailed}</span>
     </div>
   )
 }

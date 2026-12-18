@@ -4,13 +4,14 @@ import type { UrlPart } from '../../../config/controls.js'
 import type { UrlSource } from '../../../config/sourceParser.js'
 import type { Held, Parsed } from './rows.js'
 
-import { useEffect, useId, useRef, useState } from 'preact/hooks'
+import { useEffect, useId, useState } from 'preact/hooks'
 
 import { isRtsp, partOf, PROTOCOLS, sameAddress, withPart, withScheme } from '../../../config/controls.js'
 import { hidePasswords } from '../../../config/secrets.js'
 import { parseSource, serializeSource, transportOf, withTransport } from '../../../config/sourceParser.js'
 import { splitArgs } from '../../../ffmpeg/splitArgs.js'
 import { Icon } from '../icons.js'
+import { useQuestionFocus } from '../questionFocus.js'
 import { streamText } from '../strings.js'
 import { Field, Segmented } from './rows.js'
 
@@ -96,12 +97,7 @@ export function StreamAddress({ value, loaded, template, modes, held, hold, onAd
   const fields = value && !fresh ? asAddress(value) : undefined
   const guidedPossible = !value || fresh || fields !== undefined
   const [mode, setMode] = useState<AddressMode>(guidedPossible ? 'guided' : 'raw')
-  const confirmCancel = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (confirming) {
-      confirmCancel.current?.focus()
-    }
-  }, [confirming])
+  const { opener: startOver, safe: confirmCancel } = useQuestionFocus(confirming)
   useEffect(() => {
     if (fresh && asAddress(value) !== undefined) {
       setFresh(false)
@@ -154,7 +150,7 @@ export function StreamAddress({ value, loaded, template, modes, held, hold, onAd
           options={{ multiline: true, mono: true, placeholder: streamText.rawPlaceholder, mask: text => hidePasswords(text, MASK), label: streamText.rawLabel }}
         />
         {reason && !confirming && (
-          <button type="button" class="cf-link cf-start-over" onClick={() => setConfirming(true)}>{streamText.startOver}</button>
+          <button type="button" class="cf-link cf-start-over" ref={startOver} onClick={() => setConfirming(true)}>{streamText.startOver}</button>
         )}
         {confirming && (
           <div class="alert alert-warning cf-alert cf-confirm" role="group" aria-label={streamText.confirmStartOver}>

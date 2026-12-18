@@ -1,4 +1,4 @@
-import type { JSX } from 'preact'
+import type { JSX, RefObject } from 'preact'
 
 import type { PreviewMode } from '../../protocol.js'
 import type { LastDelete } from '../deletion.js'
@@ -15,6 +15,7 @@ import { DeleteButton } from '../deletion.js'
 import { rememberReport } from '../facts.js'
 import { Icon } from '../icons.js'
 import { PreviewPanel } from '../PreviewPanel.js'
+import { useQuestionFocus } from '../questionFocus.js'
 import { editorText } from '../strings.js'
 import { UnsavedBanner } from '../UnsavedBanner.js'
 import { AdvancedTab } from './AdvancedTab.js'
@@ -32,18 +33,14 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function RevertButton({ store, index, name }: { store: Store, index: number, name: string }): JSX.Element {
+function RevertButton({ store, index, name, title }: { store: Store, index: number, name: string, title: RefObject<HTMLElement | null> }): JSX.Element {
   const [asking, setAsking] = useState(false)
-  const cancel = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (asking) {
-      cancel.current?.focus()
-    }
-  }, [asking])
+  // REVERT is disabled once the camera is back as loaded, so focus goes to the camera's name then.
+  const { opener, safe } = useQuestionFocus(asking, title)
   const changed = store.cameras.value[index]?.state === 'edited'
   return (
     <>
-      <button type="button" class="btn btn-control cf-button" disabled={!changed || asking} onClick={() => setAsking(true)}>
+      <button type="button" class="btn btn-control cf-button" ref={opener} disabled={!changed || asking} onClick={() => setAsking(true)}>
         <Icon name="revert" />
         {editorText.revert}
       </button>
@@ -51,7 +48,7 @@ function RevertButton({ store, index, name }: { store: Store, index: number, nam
         <div class="alert alert-warning cf-alert cf-confirm cf-titlebar-confirm" role="group" aria-label={editorText.confirmRevert(name)}>
           <div class="cf-confirm-text cf-confirm-title">{editorText.confirmRevert(name)}</div>
           <div class="cf-confirm-buttons">
-            <button type="button" class="btn btn-control cf-button" ref={cancel} onClick={() => setAsking(false)}>{editorText.cancel}</button>
+            <button type="button" class="btn btn-control cf-button" ref={safe} onClick={() => setAsking(false)}>{editorText.cancel}</button>
             <button
               type="button"
               class="btn btn-primary cf-button"
@@ -89,6 +86,7 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
   const row = store.cameras.value[index]
   const camera = cameraList(store.draft.value)[index]
   const [soundCheck, setSoundCheck] = useState<{ count: number, mode: PreviewMode }>()
+  const title = useRef<HTMLHeadingElement>(null)
   const gone = !row || !camera
   const videoConfig = camera && isObject(camera.videoConfig) ? camera.videoConfig : undefined
 
@@ -112,10 +110,10 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
       <ChipBar store={store} selected={index} onList={onList} onOpen={onOpen} onAdd={onAdd} />
       <UnsavedBanner store={store} onOpen={onOpen} />
       <div class="cf-titlebar">
-        <h5 class="cf-title cf-editor-title">{row.name}</h5>
+        <h5 class="cf-title cf-editor-title" ref={title} tabIndex={-1}>{row.name}</h5>
         <CameraState camera={row} />
         <div class="cf-titlebar-actions">
-          <RevertButton key={index} store={store} index={index} name={row.name} />
+          <RevertButton key={index} store={store} index={index} name={row.name} title={title} />
           {onDeleted && <DeleteButton key={`d${index}`} store={store} index={index} name={row.name} onDeleted={onDeleted} />}
         </div>
       </div>

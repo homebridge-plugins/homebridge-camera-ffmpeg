@@ -3,11 +3,12 @@ import type { JSX } from 'preact'
 import type { Problem, Store } from './store.js'
 import type { TabId } from './strings.js'
 
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useState } from 'preact/hooks'
 
 import { unsavedChanges } from '../../config/summary.js'
 import { tabOf } from './editor/Tabs.js'
 import { Icon } from './icons.js'
+import { useQuestionFocus } from './questionFocus.js'
 import { PLUGIN_SETTINGS } from './store.js'
 import { unsavedText } from './strings.js'
 
@@ -28,12 +29,7 @@ export function problemText(problem: Problem): string {
 export function UnsavedBanner({ store, onOpen }: { store: Store, onOpen?: (index: number, tab?: TabId) => void }): JSX.Element | null {
   const [reviewing, setReviewing] = useState(false)
   const [confirming, setConfirming] = useState(false)
-  const cancel = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (confirming) {
-      cancel.current?.focus()
-    }
-  }, [confirming])
+  const { opener, safe } = useQuestionFocus(confirming)
 
   const problems = store.problems.value
   if (!store.changed.value && problems.length === 0) {
@@ -78,7 +74,7 @@ export function UnsavedBanner({ store, onOpen }: { store: Store, onOpen?: (index
         {!confirming && (
           <div class="cf-confirm-buttons">
             <button type="button" class="btn btn-control cf-button" aria-expanded={reviewing} onClick={() => setReviewing(!reviewing)}>{unsavedText.review}</button>
-            <button type="button" class="btn btn-control cf-button" onClick={() => setConfirming(true)}>{unsavedText.discardAll}</button>
+            <button type="button" class="btn btn-control cf-button" ref={opener} onClick={() => setConfirming(true)}>{unsavedText.discardAll}</button>
           </div>
         )}
       </div>
@@ -104,7 +100,7 @@ export function UnsavedBanner({ store, onOpen }: { store: Store, onOpen?: (index
         <div class="cf-confirm cf-banner-confirm" role="group" aria-label={unsavedText.confirmDiscard}>
           <div class="cf-confirm-text cf-confirm-title">{unsavedText.confirmDiscard}</div>
           <div class="cf-confirm-buttons">
-            <button type="button" class="btn btn-control cf-button" ref={cancel} onClick={() => setConfirming(false)}>{unsavedText.cancel}</button>
+            <button type="button" class="btn btn-control cf-button" ref={safe} onClick={() => setConfirming(false)}>{unsavedText.cancel}</button>
             <button
               type="button"
               class="btn btn-danger cf-button"

@@ -36,13 +36,13 @@ export function ChipBar({ store, selected, onList, onOpen, onAdd }: {
             onClick={() => onOpen(camera.index)}
           >
             <span class="cf-nav-chip-name">{camera.name}</span>
-            {(camera.state || camera.attention) && (
-              <span
-                class={`cf-dot${camera.attention ? ' cf-dot-attention' : ''}`}
-                role="img"
-                aria-label={camera.attention ? text.needsAttention : camera.state === 'new' ? text.added : text.edited}
-              />
-            )}
+            {camera.attention
+              ? (
+                  <span class="cf-chip-attention" role="img" aria-label={text.needsAttention}>
+                    <Icon name="warning" size={12} />
+                  </span>
+                )
+              : camera.state && <span class="cf-dot" role="img" aria-label={camera.state === 'new' ? text.added : text.edited} />}
           </button>
         ))}
       </div>

@@ -177,6 +177,8 @@ describe('the camera\'s own detection', () => {
     await page.click(page.button(t.chooseEvents)!)
     await settle()
     expect(view().textContent).toContain(t.confirm)
+    // The question takes focus, on the answer that changes nothing.
+    expect(document.activeElement?.textContent).toBe(t.cancel)
 
     await page.click(page.button(t.listenAnyway)!)
     await settle()

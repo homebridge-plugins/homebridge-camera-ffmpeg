@@ -17,6 +17,7 @@ import { normalizeTopic } from '../../../onvif/topics.js'
 import { ONVIF_EVENT, ONVIF_PATHS } from '../../protocol.js'
 import { triggerReadiness, TriggerResult, useTriggerTest } from '../editor/TriggerTest.js'
 import { ask, newTicket, problemText } from '../onvifRequests.js'
+import { useQuestionFocus } from '../questionFocus.js'
 import { clockOffText, onvifEventsText as t, triggerText } from '../strings.js'
 import { useMounted } from '../useMounted.js'
 import { cameraRules, kindOf, lastSeen, ruleCondition, ruleFrom, sameEvent, stopTimes, timeText, topicName, verdictOf, wouldText } from './judge.js'
@@ -73,6 +74,8 @@ export function EventsView({ store, host, index, onDone }: { store: Store, host:
     }
   })()
   const [phase, setPhase] = useState<Phase>('connecting')
+  // The plugin listens to this camera already: the question takes focus, on its safe answer.
+  const { safe: notNow } = useQuestionFocus(phase === 'confirm')
   const [ended, setEnded] = useState<Ended>()
   const [lost, setLost] = useState<string>()
   const [clock, setClock] = useState<string>()
@@ -354,7 +357,7 @@ export function EventsView({ store, host, index, onDone }: { store: Store, host:
           <p>{t.confirm}</p>
           <div class="cf-inline-buttons">
             <button type="button" class="btn btn-primary cf-button" onClick={() => void listen(true)}>{t.listenAnyway}</button>
-            <button type="button" class="btn btn-control cf-button" onClick={() => onDone()}>{t.cancel}</button>
+            <button type="button" class="btn btn-control cf-button" ref={notNow} onClick={() => onDone()}>{t.cancel}</button>
           </div>
         </div>
       )}

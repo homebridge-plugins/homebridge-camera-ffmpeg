@@ -126,6 +126,7 @@ describe('the Camera tab', () => {
     expect(document.activeElement?.textContent).toBe(streamText.cancel)
     await act(() => button(streamText.cancel)!.click())
     expect(root.textContent).not.toContain(streamText.confirmStartOver)
+    expect(document.activeElement).toBe(button(streamText.startOver))
     await act(() => button(streamText.startOver)!.click())
     await act(() => root.querySelectorAll<HTMLButtonElement>('.cf-address .cf-confirm button')[1].click())
     // The options stay until the new address is complete; SAVE waits for it.

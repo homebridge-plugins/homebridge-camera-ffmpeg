@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { followHostTheme, readHostTheme } from './theme.js'
+import { accentColours, ACCENTS, contrast, followHostTheme, parseColour, readHostTheme, TEXT_CONTRAST } from './theme.js'
 
 // What the Homebridge UI's style sheets do to a primary button, for two of its themes.
 const HOST_STYLES = `
@@ -40,6 +40,23 @@ describe('the Homebridge UI theme', () => {
     stop = followHostTheme(root).stop
     expect(root.getAttribute('data-bs-theme')).toBe('light')
     expect(root.style.getPropertyValue('--cf-accent')).toBe('rgb(103, 58, 183)')
+    expect(root.style.getPropertyValue('--cf-accent-rgb')).toBe('103, 58, 183')
+    expect(root.style.getPropertyValue('--cf-accent-text')).toBe('rgb(103, 58, 183)')
+    expect(root.style.getPropertyValue('--cf-on-accent')).toBe('#ffffff')
+  })
+
+  it('makes a light accent darker for text, and puts black on it', async () => {
+    document.head.innerHTML = ''
+    document.body.className = 'config-ui-x-orange'
+    stop = followHostTheme(root).stop
+    expect(root.style.getPropertyValue('--cf-accent')).toBe('#ff9800')
+    expect(root.style.getPropertyValue('--cf-accent-text')).not.toBe('rgb(255, 152, 0)')
+    expect(root.style.getPropertyValue('--cf-on-accent')).toBe('#000000')
+    document.body.className = 'config-ui-x-some-new-theme'
+    await changesSeen()
+    for (const property of ['--cf-accent', '--cf-accent-rgb', '--cf-accent-text', '--cf-on-accent']) {
+      expect(root.style.getPropertyValue(property), property).toBe('')
+    }
   })
 
   it('follows the body when the user changes the theme', async () => {
@@ -97,5 +114,44 @@ describe('the Homebridge UI theme', () => {
     await changesSeen()
     expect(root.getAttribute('data-bs-theme')).toBe('light')
     expect(root.querySelector('.cf-accent-probe')).toBeNull()
+  })
+})
+
+describe('the theme\'s colours', () => {
+  it('reads the colours a style sheet gives', () => {
+    expect(parseColour('#ff9800')).toEqual([255, 152, 0])
+    expect(parseColour('#FFF')).toEqual([255, 255, 255])
+    expect(parseColour('rgb(103, 58, 183)')).toEqual([103, 58, 183])
+    expect(parseColour('rgba(103, 58, 183, 0.5)')).toEqual([103, 58, 183])
+    expect(parseColour('rgb(103 58 183 / 50%)')).toEqual([103, 58, 183])
+    expect(parseColour('rgba(0, 0, 0, 0)')).toBeUndefined()
+    expect(parseColour('transparent')).toBeUndefined()
+    expect(parseColour('')).toBeUndefined()
+  })
+
+  it('counts contrast as WCAG does', () => {
+    expect(contrast([0, 0, 0], [255, 255, 255])).toBeCloseTo(21, 5)
+    expect(contrast([255, 255, 255], [255, 255, 255])).toBe(1)
+    expect(contrast([0x76, 0x76, 0x76], [255, 255, 255])).toBeCloseTo(4.54, 2)
+  })
+
+  // Text in the accent sits on the card and the panel, and on the accent's own light tint.
+  const BACKGROUNDS = { light: ['#ffffff', '#efefef'], dark: ['#333333', '#2b2b2b', '#242424'] }
+
+  it.each(Object.entries(ACCENTS).flatMap(([name, accents]) => (['light', 'dark'] as const).map(mode => [name, mode, accents[mode]] as const)))(
+    'reads at 4.5:1 in %s, %s',
+    (_name, mode, accent) => {
+      const colours = accentColours(parseColour(accent)!, mode === 'dark')
+      const text = parseColour(colours.text)!
+      for (const background of BACKGROUNDS[mode]) {
+        expect(contrast(text, parseColour(background)!), `${colours.text} on ${background}`).toBeGreaterThanOrEqual(TEXT_CONTRAST)
+      }
+      expect(contrast(parseColour(colours.on)!, parseColour(accent)!)).toBeGreaterThanOrEqual(TEXT_CONTRAST)
+      expect(colours.rgb).toBe(parseColour(accent)!.join(', '))
+    },
+  )
+
+  it('keeps an accent that reads already as it is', () => {
+    expect(accentColours([103, 58, 183], false).text).toBe('rgb(103, 58, 183)')
   })
 })

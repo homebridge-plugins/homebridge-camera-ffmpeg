@@ -89,6 +89,7 @@ describe('the unsaved-changes banner', () => {
 
     await act(() => button(unsavedText.cancel)!.click())
     expect(store.changed.value).toBe(true)
+    expect(document.activeElement).toBe(button(unsavedText.discardAll))
 
     await act(() => button(unsavedText.discardAll)!.click())
     await act(() => button(unsavedText.discard)!.click())

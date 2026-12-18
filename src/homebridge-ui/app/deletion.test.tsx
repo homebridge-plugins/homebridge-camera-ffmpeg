@@ -33,11 +33,13 @@ describe('deleting a camera', () => {
     expect(document.activeElement?.textContent).toBe(editorText.cancel)
     await page.click(page.button(editorText.cancel)!)
     expect(names()).toEqual(['Front Door', 'Garage 2', 'Backyard'])
+    expect(document.activeElement).toBe(page.button(editorText.delete))
     await page.click(page.button(editorText.delete)!)
     await page.click(confirmButton())
     expect(names()).toEqual(['Front Door', 'Backyard'])
-    // Back on the list, with the line and UNDO.
+    // Back on the list, with the line and UNDO, which has focus.
     expect(page.root.textContent).toContain(unsavedText.willBeDeleted('Garage 2'))
+    expect(document.activeElement).toBe(page.button(unsavedText.undo))
     await page.click(page.button(unsavedText.undo)!)
     expect(names()).toEqual(['Front Door', 'Garage 2', 'Backyard'])
     expect(page.root.textContent).not.toContain(unsavedText.willBeDeleted('Garage 2'))

@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { cameraState, loadedCamera, removeCamera, removedCameras, restoreCamera } from '../../config/patch.js'
 import { Icon } from './icons.js'
+import { useQuestionFocus } from './questionFocus.js'
 import { editorText, unsavedText } from './strings.js'
 
 /** The last camera deleted on this visit, with the draft from before, for an exact UNDO. */
@@ -23,6 +24,9 @@ export interface LastDelete {
   after: ConfigDraft
 }
 
+/** The deletions whose UNDO has had focus once already. */
+const undoOffered = new WeakSet<LastDelete>()
+
 /** DELETE… for the open camera, with its question in place. */
 export function DeleteButton({ store, index, name, onDeleted }: {
   store: Store
@@ -31,16 +35,11 @@ export function DeleteButton({ store, index, name, onDeleted }: {
   onDeleted: (deleted: LastDelete) => void
 }): JSX.Element {
   const [asking, setAsking] = useState(false)
-  const cancel = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (asking) {
-      cancel.current?.focus()
-    }
-  }, [asking])
+  const { opener, safe } = useQuestionFocus(asking)
   const isNew = cameraState(store.draft.value, index) === 'new'
   return (
     <>
-      <button type="button" class="btn btn-control cf-button cf-delete" disabled={asking} onClick={() => setAsking(true)}>
+      <button type="button" class="btn btn-control cf-button cf-delete" ref={opener} disabled={asking} onClick={() => setAsking(true)}>
         <Icon name="trash" />
         {editorText.delete}
       </button>
@@ -52,7 +51,7 @@ export function DeleteButton({ store, index, name, onDeleted }: {
             <div>{isNew ? editorText.deleteNewHint : editorText.deleteHint}</div>
           </div>
           <div class="cf-confirm-buttons">
-            <button type="button" class="btn btn-control cf-button" ref={cancel} onClick={() => setAsking(false)}>{editorText.cancel}</button>
+            <button type="button" class="btn btn-control cf-button" ref={safe} onClick={() => setAsking(false)}>{editorText.cancel}</button>
             <button
               type="button"
               class="btn btn-danger cf-button"
@@ -81,12 +80,20 @@ export function DeleteButton({ store, index, name, onDeleted }: {
 export function DeletedLines({ store, last }: { store: Store, last?: LastDelete }): JSX.Element | null {
   const draft = store.draft.value
   const exact = last && last.after === draft ? last : undefined
-  const lines: Array<{ key: string, name: string, undo: () => void }> = removedCameras(draft).map((origin) => {
+  // Focus was on the question that deleted the camera, which has gone; UNDO is the next thing to do.
+  const undo = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (exact && !undoOffered.has(exact)) {
+      undoOffered.add(exact)
+      undo.current?.focus()
+    }
+  }, [exact])
+  const lines: Array<{ key: string, name: string, exact?: boolean, undo: () => void }> = removedCameras(draft).map((origin) => {
     const camera = loadedCamera(draft, origin)
     const loaded = typeof camera === 'object' && camera !== null ? (camera as Record<string, unknown>).name : undefined
     const name = typeof loaded === 'string' && loaded.trim() !== '' ? loaded : unsavedText.unnamed
     return exact?.origin === origin
-      ? { key: `o${origin}`, name: exact.name, undo: () => store.editCameras(() => exact.before, { added: exact.index }) }
+      ? { key: `o${origin}`, name: exact.name, exact: true, undo: () => store.editCameras(() => exact.before, { added: exact.index }) }
       : {
           key: `o${origin}`,
           name,
@@ -97,7 +104,7 @@ export function DeletedLines({ store, last }: { store: Store, last?: LastDelete 
         }
   })
   if (exact && exact.origin === undefined) {
-    lines.push({ key: 'new', name: exact.name, undo: () => store.editCameras(() => exact.before, { added: exact.index }) })
+    lines.push({ key: 'new', name: exact.name, exact: true, undo: () => store.editCameras(() => exact.before, { added: exact.index }) })
   }
   if (lines.length === 0) {
     return null
@@ -108,7 +115,7 @@ export function DeletedLines({ store, last }: { store: Store, last?: LastDelete 
         <div class="cf-deleted-line" key={line.key} role="status">
           <Icon name="info" />
           <span>{unsavedText.willBeDeleted(line.name)}</span>
-          <button type="button" class="btn btn-control cf-button cf-small-button" onClick={line.undo}>
+          <button type="button" class="btn btn-control cf-button cf-small-button" ref={line.exact ? undo : undefined} onClick={line.undo}>
             <Icon name="revert" />
             {unsavedText.undo}
           </button>
