@@ -21,6 +21,7 @@ import { checkCameras } from './config/validate.js'
 import { probeFfmpeg } from './ffmpeg/probe.js'
 import { FfmpegRun, stopAllFfmpeg } from './ffmpegRunner.js'
 import { Logger } from './logger.js'
+import { mqttConnection } from './mqttConnection.js'
 import { mayCarryImage, postedJpeg, readBody } from './postedImage.js'
 import { RUNTIME_FACTS_SCHEMA, runtimeFactsPath, writeRuntimeFacts } from './runtimeFacts.js'
 import { ffmpegPathString, getVersion, PLATFORM_NAME, PLUGIN_NAME, withInputOptions } from './settings.js'
@@ -674,12 +675,9 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     if (this.shuttingDown) {
       return
     }
-    const portmqtt = this.config.portmqtt || '1883'
     this.log.info('Setting up MQTT connection...')
-    const client = mqtt.connect(`${(this.config.tlsmqtt ? 'mqtts://' : 'mqtt://') + this.config.mqtt}:${portmqtt}`, {
-      username: this.config.usermqtt,
-      password: this.config.passmqtt,
-    })
+    const { url, options } = mqttConnection(this.config)
+    const client = mqtt.connect(url, options)
     this.mqttClient = client
     // The client retries every second; log each new problem once instead of every retry.
     let lastMqttError: string | undefined

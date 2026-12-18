@@ -66,6 +66,31 @@ export type FfmpegInfoAnswer
   /** Nothing answered at that path as FFmpeg would. */
     | { ok: false, path: string, bundled: boolean }
 
+/** Test Connection: one connection to the MQTT broker, made as the plugin makes it. */
+export const MQTT_TEST_PATH = '/mqtt/test'
+
+/** The draft's MQTT settings, under the keys of the config. */
+export interface MqttTestBody {
+  mqtt?: string
+  portmqtt?: number | string
+  tlsmqtt?: boolean
+  usermqtt?: string
+  passmqtt?: string
+}
+
+/**
+ * Why a connection failed: nothing listens there (`refused`), the name is unknown (`not-found`),
+ * no answer in time (`timeout`), no route (`unreachable`), the broker refused the sign-in
+ * (`auth`), TLS failed (`tls`), the broker hung up before it answered (`closed`), or other. Before
+ * any connection: no broker address (`no-broker`), or a password without a user name (`no-username`).
+ */
+export type MqttFailureKind = 'no-broker' | 'no-username' | 'refused' | 'not-found' | 'timeout' | 'unreachable' | 'auth' | 'tls' | 'closed' | 'other'
+
+export type MqttTestAnswer
+  /** `host` is host:port, never a user name or password. */
+  = | { ok: true, host: string }
+    | { ok: false, host: string, kind: MqttFailureKind, message?: string }
+
 /**
  * How the snapshot came: downloaded from a picture address (`address`), by FFmpeg from
  * stillImageSource (`ffmpeg`), or as a frame of the video stream (`stream`).

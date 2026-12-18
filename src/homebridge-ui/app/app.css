@@ -2145,3 +2145,38 @@
   gap: 8px;
   font-size: 12.6px;
 }
+
+/* A test action on Plugin Settings or a camera tab, and what it answered. */
+.cf-test-action {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.cf-test-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.cf-test-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14.4px;
+}
+
+.cf-test-result > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.cf-test-ok > svg {
+  color: var(--cf-good);
+}
+
+.cf-test-failed {
+  color: var(--cf-bad);
+}

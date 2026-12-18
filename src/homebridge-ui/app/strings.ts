@@ -3,7 +3,7 @@
  * translated later. The Homebridge UI shows button labels in capitals.
  */
 import type { CameraAddress, CameraRow } from '../../config/summary.js'
-import type { FailureKind, PreviewMode, SnapshotFetchedBy } from '../protocol.js'
+import type { FailureKind, MqttFailureKind, PreviewMode, SnapshotFetchedBy } from '../protocol.js'
 
 export const text = {
   cameras: 'Cameras',
@@ -708,6 +708,23 @@ export const settingsText = {
     ffmpegPath: 'FFmpeg path',
     name: 'Plugin name',
   },
+  testConnection: 'Test Connection',
+  testConnectionHint: 'Connects once with the settings above, saved or not.',
+  mqttTesting: (host: string) => `Connecting to ${host}…`,
+  mqttResult: {
+    'ok': (host: string) => `Connected to ${host}.`,
+    'no-broker': () => 'Enter the broker\'s address first.',
+    'no-username': () => 'Enter a username too: MQTT sends a password only with one.',
+    'refused': (host: string) => `Nothing answered at ${host}. Check the address and port, and that the broker is running.`,
+    'not-found': (host: string) => `No computer answers to the name in ${host}. Check the address.`,
+    'timeout': (host: string) => `${host} did not answer in time. Check the address, the port and any firewall between.`,
+    'unreachable': (host: string) => `This computer has no way to reach ${host}.`,
+    'auth': (host: string) => `The broker at ${host} turned down the username or password.`,
+    'tls': (host: string, detail?: string) => `TLS failed with ${host}${detail ? ` (${detail})` : ''}. Check that this port takes TLS, or turn TLS off.`,
+    'closed': (host: string) => `${host} hung up before it answered. If the broker wants TLS, turn on Use TLS.`,
+    'other': (host: string, detail?: string) => `Could not connect to ${host}${detail ? `: ${detail}` : '.'}`,
+  } satisfies Record<'ok' | MqttFailureKind, (host: string, detail?: string) => string>,
+  noServer: 'The settings page\'s server did not answer. Try again in a moment.',
   ffmpeg: 'FFmpeg',
   otherFfmpeg: 'Use a different FFmpeg',
   otherFfmpegHint: 'The plugin comes with its own FFmpeg. Turn this on to use another one, such as a build with your graphics chip\'s encoder.',

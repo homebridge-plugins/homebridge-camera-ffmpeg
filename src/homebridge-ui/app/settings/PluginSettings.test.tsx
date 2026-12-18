@@ -4,7 +4,7 @@ import type { Page } from '../editor/harness.test.helper.js'
 import { act } from 'preact/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { FFMPEG_INFO_PATH } from '../../protocol.js'
+import { FFMPEG_INFO_PATH, MQTT_TEST_PATH } from '../../protocol.js'
 import { mountPage } from '../editor/harness.test.helper.js'
 import { editorText, settingsText as t, text, unsavedText } from '../strings.js'
 import { newToken } from './PluginSettings.js'
@@ -151,6 +151,59 @@ describe('plugin Settings', () => {
     await page.type(page.field(t.labels.ffmpegPath), '/opt/missing')
     await settle()
     expect(info()).toBe(t.ffmpegMissing('/opt/missing'))
+  })
+
+  it('tests the MQTT connection with the settings shown, saved or not', async () => {
+    const asked: Array<unknown> = []
+    let answer: unknown = { ok: true, host: '127.0.0.1:18883' }
+    page = await mountPage([{ platform: 'Camera-ffmpeg', mqtt: '127.0.0.1', portmqtt: 18883, usermqtt: 'homebridge', passmqtt: 'mqtt-sentinel-pass', cameras: [CAMERA] }], (homebridge) => {
+      update = vi.spyOn(homebridge, 'updatePluginConfig')
+      vi.spyOn(homebridge, 'request').mockImplementation(async (path: string, body?: unknown) => {
+        if (path === MQTT_TEST_PATH) {
+          asked.push(body)
+          if (answer instanceof Error) {
+            throw answer
+          }
+          return answer
+        }
+        return { ok: false, path: '', bundled: true }
+      })
+    })
+    await page.click(page.button(text.pluginSettings)!)
+    const test = (): HTMLButtonElement => page.button(t.testConnection) as HTMLButtonElement
+    const result = (): string => page.root.querySelector('.cf-test-result')?.textContent ?? ''
+    await page.click(test())
+    await settle()
+    expect(asked).toEqual([{ mqtt: '127.0.0.1', portmqtt: 18883, tlsmqtt: false, usermqtt: 'homebridge', passmqtt: 'mqtt-sentinel-pass' }])
+    expect(result()).toBe(t.mqttResult.ok('127.0.0.1:18883'))
+    expect(page.root.textContent).not.toContain('mqtt-sentinel-pass')
+
+    // An unsaved change is what the next test uses; the last result goes with the change.
+    await page.click(switchFor(t.tls))
+    expect(result()).toBe('')
+    answer = { ok: false, host: '127.0.0.1:18883', kind: 'tls', message: 'wrong version number' }
+    await page.click(test())
+    await settle()
+    expect(asked[1]).toMatchObject({ tlsmqtt: true })
+    expect(result()).toBe(t.mqttResult.tls('127.0.0.1:18883', 'wrong version number'))
+    answer = { ok: false, host: '127.0.0.1:18883', kind: 'auth' }
+    await page.click(test())
+    await settle()
+    expect(result()).toBe(t.mqttResult.auth('127.0.0.1:18883'))
+    answer = new Error('gone')
+    await page.click(test())
+    await settle()
+    expect(result()).toBe(t.noServer)
+
+    // Not without a broker, nor while a field holds text back.
+    await page.type(page.field(t.labels.mqttPort), '99999')
+    expect(test().disabled).toBe(true)
+    await page.type(page.field(t.labels.mqttPort), '1884')
+    expect(test().disabled).toBe(false)
+    await page.type(page.field(t.labels.broker), '')
+    expect(test().disabled).toBe(true)
+    expect(asked).toHaveLength(4)
+    expect(update).toHaveBeenCalled()
   })
 
   it('makes tokens of 128 random bits', () => {

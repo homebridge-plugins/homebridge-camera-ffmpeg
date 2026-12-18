@@ -1,6 +1,7 @@
 import type { ComponentChildren, JSX } from 'preact'
 
 import type { Control, PluginControlId } from '../../../config/controls.js'
+import type { MqttTestBody } from '../../protocol.js'
 import type { Host } from '../host.js'
 import type { Store } from '../store.js'
 import type { TabId } from '../strings.js'
@@ -15,6 +16,7 @@ import { pendingKey, PLUGIN_SETTINGS } from '../store.js'
 import { settingsText as t } from '../strings.js'
 import { UnsavedBanner } from '../UnsavedBanner.js'
 import { FfmpegInfo } from './FfmpegInfo.js'
+import { MqttTest } from './MqttTest.js'
 
 /**
  * A token for Events over HTTP: 128 random bits as hex. `getRandomValues` works on plain HTTP,
@@ -43,6 +45,9 @@ function Section({ title, children }: { title: string, children: ComponentChildr
  * Plugin Settings (S23): the settings of the plugin as a whole, in the platform block. A setting
  * cleared here leaves the block; the Homebridge UI is told so with the key set to undefined.
  */
+/** The MQTT fields; while one holds text back, the test would not use what is shown. */
+const MQTT_FIELDS: Array<PluginControlId> = ['settings.broker', 'settings.mqttPort', 'settings.mqttUser', 'settings.mqttPassword']
+
 export function PluginSettings({ store, host, onList, onOpen, onAdd }: {
   store: Store
   host: Host
@@ -94,6 +99,14 @@ export function PluginSettings({ store, host, onList, onOpen, onAdd }: {
   const videoProcessor = control('settings.videoProcessor')
   const pathHeld = pending.has(pendingKey(PLUGIN_SETTINGS, 'settings.videoProcessor'))
   const otherFfmpeg = videoProcessor.read(block).trim() !== '' || pathHeld
+  const broker = control('settings.broker').read(block)
+  const mqttSettings: MqttTestBody = {
+    mqtt: broker,
+    portmqtt: control('settings.mqttPort').read(block),
+    tlsmqtt: control('settings.mqttTls').read(block),
+    usermqtt: control('settings.mqttUser').read(block),
+    passmqtt: control('settings.mqttPassword').read(block),
+  }
   const bridge = valueIn(block, ['_bridge'])
   const shape = store.draft.value.shape
   const classicFormOpen = store.classicFormOpen.value
@@ -180,6 +193,11 @@ export function PluginSettings({ store, host, onList, onOpen, onAdd }: {
             {field('settings.mqttPassword', t.labels.password, { secret: true })}
           </div>
         </div>
+        <MqttTest
+          host={host}
+          settings={mqttSettings}
+          disabled={broker.trim() === '' || MQTT_FIELDS.some(key => pending.has(pendingKey(PLUGIN_SETTINGS, key)))}
+        />
       </Section>
 
       <Section title={t.ffmpeg}>

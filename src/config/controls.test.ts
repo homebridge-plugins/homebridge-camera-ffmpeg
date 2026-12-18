@@ -231,6 +231,7 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
   { tab: 'Plugin Settings', control: 'Name', keys: ['name'], by: ['settings.name'] },
   { tab: 'Plugin Settings', control: 'Runs on its own child bridge, Runs on the main bridge', keys: [], none: 'read-only: `_bridge` belongs to the Homebridge UI; writes no key' },
   { tab: 'Plugin Settings', control: 'Open the Classic Form', keys: [], none: 'shows the schema form; writes no key' },
+  { tab: 'Plugin Settings', control: 'Test Connection (MQTT)', keys: [], none: 'connects once with the draft\'s settings; writes no key' },
   { tab: 'Plugin Settings', control: 'Share a Working Configuration', keys: [], none: 'comes with M10; writes no key' },
 ]
 
