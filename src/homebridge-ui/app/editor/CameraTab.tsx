@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 
 import type { SourceKey } from '../../../config/controls.js'
+import type { Host } from '../host.js'
 import type { Store } from '../store.js'
 
 import { useState } from 'preact/hooks'
@@ -10,6 +11,7 @@ import { originalAt } from '../../../config/patch.js'
 import { parseSource } from '../../../config/sourceParser.js'
 import { pendingKey } from '../store.js'
 import { cameraTabText as t } from '../strings.js'
+import { FillFromCamera, OnvifPanel } from './OnvifPanel.js'
 import { Collapsible, SettingRow, SwitchRow, TextField } from './rows.js'
 import { asAddress, blankAddress, partLabel, StreamAddress } from './StreamAddress.js'
 
@@ -42,8 +44,8 @@ function CameraAddress({ store, index, sourceKey, field, label, template }: {
   )
 }
 
-/** The Camera tab: name, stream address, smaller stream, and what the Home app shows. */
-export function CameraTab({ store, index }: { store: Store, index: number }): JSX.Element {
+/** The Camera tab: name, stream address, smaller stream, the link to ONVIF, and what the Home app shows. */
+export function CameraTab({ store, host, index }: { store: Store, host: Host, index: number }): JSX.Element {
   const draft = store.draft.value
   const camera = cameraAt(draft, index)
   const original = originalAt(draft, ['cameras', index])
@@ -114,8 +116,10 @@ export function CameraTab({ store, index }: { store: Store, index: number }): JS
           }}
         />
       </SwitchRow>
+      <OnvifPanel store={store} host={host} index={index} />
       <Collapsible title={t.homeApp}>
         <div class="cf-row-hint">{t.homeAppHint}</div>
+        <FillFromCamera store={store} host={host} index={index} />
         {([
           ['manufacturer', t.manufacturer, 'Homebridge'],
           ['model', t.model, 'Camera FFmpeg'],

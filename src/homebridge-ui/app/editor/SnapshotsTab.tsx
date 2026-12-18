@@ -10,6 +10,7 @@ import { hidePasswords } from '../../../config/secrets.js'
 import { SnapshotTest } from '../SnapshotTest.js'
 import { snapshotsTabText as t } from '../strings.js'
 import { automationUrls } from './MotionTab.js'
+import { UseCameraAddress } from './OnvifPanel.js'
 import { ChoiceCard, TextField } from './rows.js'
 
 const MASK = '\u2022\u2022\u2022\u2022\u2022\u2022'
@@ -111,6 +112,7 @@ export function SnapshotsTab({ store, host, index }: { store: Store, host: Host,
           />
         </ChoiceCard>
       </div>
+      {usable && <UseCameraAddress store={store} host={host} index={index} />}
       <div class="cf-snapshot-test">
         <SnapshotTest host={host} camera={{ name, videoConfig: typeof videoConfig === 'object' && videoConfig !== null ? videoConfig as Record<string, unknown> : undefined }} />
       </div>

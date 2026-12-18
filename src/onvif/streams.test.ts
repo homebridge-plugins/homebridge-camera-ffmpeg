@@ -3,7 +3,7 @@ import type { OnvifProfile } from './client.js'
 import { describe, expect, it, vi } from 'vitest'
 
 import { checkCamera } from '../config/validate.js'
-import { atReachedHost, isAdded, offersDoorbell, offersMotion, onlyH265, onvifCamera, pickMain, pickSmall, snapshotSource, streamSource, suggestedName, withCredentials } from './streams.js'
+import { atReachedHost, isAdded, linkOf, offersDoorbell, offersMotion, onlyH265, onvifCamera, pickMain, pickSmall, profileOfSource, readsStream, refreshedSource, snapshotSource, streamSource, suggestedName, withCredentials, withNewPassword } from './streams.js'
 
 // The settings page runs this module in the browser.
 vi.mock('homebridge', () => {
@@ -134,5 +134,39 @@ describe('a camera that is already added', () => {
     expect(isAdded(cameras, { host: '192.168.1.30' })).toBe(true)
     expect(isAdded(cameras, { id: 'urn:uuid:b', host: '192.168.1.99' })).toBe(true)
     expect(isAdded(cameras, { id: 'urn:uuid:c', host: '192.168.1.22' })).toBe(false)
+  })
+})
+
+describe('a camera linked to ONVIF', () => {
+  it('reads the link from the onvif block, and none without an address', () => {
+    expect(linkOf({ onvif: { address: 'http://192.168.1.21/onvif/device_service', username: 'admin', password: '', profile: 'Profile_1', events: true } }))
+      .toEqual({ address: 'http://192.168.1.21/onvif/device_service', username: 'admin', password: '', profile: 'Profile_1' })
+    for (const camera of [{}, { onvif: {} }, { onvif: 'x' }, { onvif: [] }, null, { onvif: { address: 5 } }]) {
+      expect(linkOf(camera)).toBeUndefined()
+    }
+  })
+
+  it('puts the camera\'s stream address into a source, keeping its options and its user name', () => {
+    const uri = 'rtsp://192.168.1.21:554/Streaming/Channels/102'
+    expect(refreshedSource('-rtsp_transport tcp -re -i rtsp://viewer:pw@192.168.1.20/old -an', uri, 'admin', 'x')).toBe('-rtsp_transport tcp -re -i rtsp://viewer:pw@192.168.1.21:554/Streaming/Channels/102 -an')
+    expect(refreshedSource('-i rtsp://192.168.1.20/old', uri, 'admin', 'x')).toBe('-i rtsp://admin:x@192.168.1.21:554/Streaming/Channels/102')
+    expect(refreshedSource(undefined, uri, 'admin', 'x')).toBe('-rtsp_transport tcp -i rtsp://admin:x@192.168.1.21:554/Streaming/Channels/102')
+    expect(refreshedSource('-f lavfi -i testsrc', uri)).toBe('-rtsp_transport tcp -i rtsp://192.168.1.21:554/Streaming/Channels/102')
+  })
+
+  it('knows which profile a source reads', () => {
+    const streams = { Profile_1: 'rtsp://192.168.1.21:554/main', Profile_2: 'rtsp://192.168.1.21:554/sub' }
+    expect(profileOfSource('-rtsp_transport tcp -i rtsp://admin:pw@192.168.1.21:554/sub', streams)).toBe('Profile_2')
+    expect(profileOfSource('-i rtsp://192.168.1.21/sub', streams)).toBeUndefined()
+    expect(readsStream('-i rtsp://192.168.1.21:554/main', 'rtsp://192.168.1.21:554/main?x=1')).toBe(false)
+  })
+
+  it('changes a password where the old one is, and nowhere else', () => {
+    expect(withNewPassword('-rtsp_transport tcp -i rtsp://admin:old@192.168.1.21/live', 'old', 'new')).toBe('-rtsp_transport tcp -i rtsp://admin:new@192.168.1.21/live')
+    expect(withNewPassword('http://admin:old@192.168.1.21/snap.jpg', 'old', 'new')).toBe('http://admin:new@192.168.1.21/snap.jpg')
+    expect(withNewPassword('-i rtsp://admin:other@192.168.1.21/live', 'old', 'new')).toBe('-i rtsp://admin:other@192.168.1.21/live')
+    expect(withNewPassword('-i rtsp://192.168.1.21/live', 'old', 'new')).toBe('-i rtsp://192.168.1.21/live')
+    expect(withNewPassword(undefined, 'old', 'new')).toBeUndefined()
+    expect(withNewPassword('-i rtsp://admin:@192.168.1.21/live', '', 'new')).toBe('-i rtsp://admin:@192.168.1.21/live')
   })
 })

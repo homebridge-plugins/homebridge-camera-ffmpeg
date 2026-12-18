@@ -11,9 +11,9 @@ import { atReachedHost, isH264, isH265, onlyH265, pickMain, pickSmall } from '..
 import { ONVIF_PATHS } from '../../../protocol.js'
 import { ChoiceCard } from '../../editor/rows.js'
 import { Icon } from '../../icons.js'
+import { ask, problemText } from '../../onvifRequests.js'
 import { profileSoundText, profileVideoText, onvifAddText as t } from '../../strings.js'
 import { useMounted } from '../../useMounted.js'
-import { ask, problemText } from './OnvifAdd.js'
 
 function ProfileHint({ profile, warn }: { profile: OnvifProfile, warn: boolean }): JSX.Element {
   return (

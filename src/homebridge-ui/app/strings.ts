@@ -114,6 +114,48 @@ export const cameraTabText = {
   firmwareRevision: 'Firmware version',
 } as const
 
+/** The ONVIF panel of the Camera tab, and what a linked camera fills in on other tabs. */
+export const onvifPanelText = {
+  linked: 'Linked to ONVIF',
+  notLinked: 'ONVIF',
+  notLinkedHint: 'Link this camera to ONVIF to read its stream addresses and details from the camera.',
+  link: 'Link to ONVIF\u2026',
+  linkGo: 'Link',
+  linking: 'Linking\u2026',
+  cancel: 'Cancel',
+  address: 'ONVIF address',
+  addressHint: 'The camera\'s device service, such as http://192.168.1.21/onvif/device_service.',
+  username: 'ONVIF username',
+  password: 'ONVIF password',
+  mainProfile: 'Main stream profile',
+  smallProfile: 'Small stream profile',
+  none: 'None',
+  profilesHint: 'Refresh from the camera to choose among its profiles.',
+  refresh: 'Refresh from Camera',
+  reading: 'Reading from the camera\u2026',
+  matches: 'Everything here matches what the camera says.',
+  differences: 'The camera says otherwise:',
+  apply: 'Apply Changes',
+  keep: 'Keep As It Is',
+  unlink: 'Unlink',
+  unlinkConfirm: 'Unlink this camera from ONVIF? Its stream addresses stay as they are.',
+  passwordOffer: 'Also update the password in this camera\'s stream addresses?',
+  passwordUpdate: 'Update Them',
+  fillFromCamera: 'Fill from Camera',
+  useCameraAddress: 'Use the Camera\'s Address',
+  noSnapshot: 'The camera has no snapshot address. Still pictures come from the video stream.',
+  changed: (label: string) => `${label}:`,
+  empty: '(empty)',
+  fields: {
+    source: 'Stream address',
+    subSource: 'Small stream address',
+    manufacturer: 'Manufacturer',
+    model: 'Model',
+    serialNumber: 'Serial number',
+    firmwareRevision: 'Firmware version',
+  } as Record<string, string>,
+} as const
+
 /** The Video tab. */
 export const videoTabText = {
   how: 'How video reaches HomeKit',

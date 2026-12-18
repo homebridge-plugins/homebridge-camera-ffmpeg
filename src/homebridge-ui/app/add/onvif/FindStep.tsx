@@ -14,9 +14,9 @@ import { isAdded } from '../../../../onvif/streams.js'
 import { ONVIF_PATHS } from '../../../protocol.js'
 import { Field, wholeNumber } from '../../editor/rows.js'
 import { Icon } from '../../icons.js'
+import { ask, foundName, newTicket, problemText } from '../../onvifRequests.js'
 import { onvifAddText as t } from '../../strings.js'
 import { useMounted } from '../../useMounted.js'
-import { ask, foundName, newTicket, problemText } from './OnvifAdd.js'
 
 // A host name or address as typed: no scheme, path or spaces.
 const HOST = /^(?:[\w.-]+|\[[\da-f:.]+\])$/i

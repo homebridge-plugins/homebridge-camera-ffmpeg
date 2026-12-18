@@ -515,6 +515,37 @@ function mqttControls(): Record<`motion.mqtt.${string}`, Control<string>> {
   return Object.fromEntries(Object.values(MQTT_KEYS).flat().map(key => [`motion.mqtt.${key}`, text(['mqtt', key], key.endsWith('RegExp') ? '^on$' : 'camera/1')]))
 }
 
+// ONVIF.
+
+/** A camera's onvif block, as a whole; undefined for a camera not linked to ONVIF. */
+export type OnvifBlock = Readonly<Record<string, unknown>> | undefined
+
+/** Linking a camera to ONVIF, and unlinking it: the onvif block, written or taken away whole. */
+function onvifLink(): Control<OnvifBlock> {
+  const path: ConfigPath = ['onvif']
+  return owned<OnvifBlock>({
+    paths: [path],
+    read: (camera) => {
+      const value = valueIn(camera, path)
+      return isObject(value) ? value : undefined
+    },
+    write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value),
+    usable: camera => valueIn(camera, path) === undefined || isObject(valueIn(camera, path)),
+    others: (camera) => {
+      const value = valueIn(camera, path)
+      return isObject(value)
+        ? [undefined, { ...value, profile: 'Profile_9' }]
+        : [{ address: 'http://192.0.2.10/onvif/device_service', username: 'admin', password: 's3cret', profile: 'Profile_1' }]
+    },
+  })
+}
+
+/** A setting of the onvif block, for a camera that has one. */
+function onvifText(key: string, sample: string): Control<string> {
+  const control = text(['onvif', key], sample)
+  return { ...control, usable: camera => isObject(valueIn(camera, ['onvif'])) && control.usable(camera) }
+}
+
 // Settings the page does not show.
 
 /** The keys of a camera the plugin reads, by section, as config.schema.json lists them. */
@@ -560,6 +591,12 @@ export const CONTROLS = {
   'camera.model': text(['model']),
   'camera.serialNumber': text(['serialNumber']),
   'camera.firmwareRevision': text(['firmwareRevision']),
+  'camera.onvif.link': onvifLink(),
+  'camera.onvif.address': onvifText('address', 'http://192.0.2.11/onvif/device_service'),
+  'camera.onvif.username': onvifText('username', 'onvif'),
+  'camera.onvif.password': onvifText('password', 'n3w-pass'),
+  'camera.onvif.profile': onvifText('profile', 'Profile_2'),
+  'camera.onvif.subProfile': onvifText('subProfile', 'Profile_3'),
   'video.encoder': encoder(),
   'video.gpuDevice': gpuDevice(),
   'video.size': pictureSize(),
@@ -593,7 +630,7 @@ export const CONTROLS = {
   'advanced.subSource': sourceText('subSource'),
   'advanced.videoFilter': text(['videoConfig', 'videoFilter'], 'hflip'),
   'advanced.vcodec': text(['videoConfig', 'vcodec'], 'libx264'),
-} satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize> | Control<SoundFormat>>
+} satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize> | Control<SoundFormat> | Control<OnvifBlock>>
 
 export type ControlId = keyof typeof CONTROLS
 

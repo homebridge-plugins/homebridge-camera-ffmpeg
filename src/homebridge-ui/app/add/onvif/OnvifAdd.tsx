@@ -1,7 +1,7 @@
 import type { JSX } from 'preact'
 
 import type { DiscoveredDevice, OnvifSession, OnvifStep } from '../../../../onvif/client.js'
-import type { OnvifAnswer, OnvifError, OnvifEvent } from '../../../protocol.js'
+import type { OnvifEvent } from '../../../protocol.js'
 import type { Host } from '../../host.js'
 import type { PlayerOptions } from '../../player/client.js'
 import type { Store } from '../../store.js'
@@ -55,48 +55,6 @@ export interface Search {
 
 const STEPS = ['find', 'signin', 'streams', 'check'] as const
 type Step = typeof STEPS[number]
-
-/** A name for this page's requests, so that their events find them. */
-export function newTicket(): string {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
-}
-
-/** Asks the page's server; a server that is not running answers as a failure. */
-export async function ask<T>(host: Host, path: string, body: unknown): Promise<OnvifAnswer<T>> {
-  try {
-    const answer = await host.request<OnvifAnswer<T>>(path, body)
-    return typeof answer === 'object' && answer !== null && 'ok' in answer ? answer : { ok: false, error: { kind: 'unknown', message: t.noServer } }
-  } catch {
-    return { ok: false, error: { kind: 'unknown', message: t.noServer } }
-  }
-}
-
-/** What went wrong, in the page's words where it has them. */
-export function problemText(error: OnvifError, host: string): string {
-  switch (error.kind) {
-    case 'auth':
-      return t.rejected
-    case 'timeout':
-    case 'unreachable':
-      return t.noAnswer(host)
-    case 'not-onvif':
-      return t.notOnvif
-    case 'no-video':
-      return t.noVideo
-    default:
-      return error.message
-  }
-}
-
-/** How a camera the search found is named: its scope name and hardware, as the camera gives them. */
-export function foundName(device: { name?: string, hardware?: string }): string {
-  const name = device.name?.trim() ?? ''
-  const hardware = device.hardware?.trim() ?? ''
-  if (!name) {
-    return hardware || t.unnamed
-  }
-  return hardware && !name.toLowerCase().includes(hardware.toLowerCase()) ? `${name} ${hardware}` : name
-}
 
 function Stepper({ step }: { step: Step }): JSX.Element {
   const at = STEPS.indexOf(step)

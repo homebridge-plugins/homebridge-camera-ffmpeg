@@ -12,9 +12,9 @@ import { ONVIF_PATHS } from '../../../protocol.js'
 import { Field } from '../../editor/rows.js'
 import { TRICKY_PASSWORD } from '../../editor/StreamAddress.js'
 import { Icon } from '../../icons.js'
+import { ask, foundName, newTicket, problemText } from '../../onvifRequests.js'
 import { clockOffText, streamText, onvifAddText as t } from '../../strings.js'
 import { useMounted } from '../../useMounted.js'
-import { ask, foundName, newTicket, problemText } from './OnvifAdd.js'
 
 const STEPS: Array<OnvifStep> = ['reached', 'signed-in', 'details', 'streams']
 

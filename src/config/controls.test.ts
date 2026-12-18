@@ -26,7 +26,6 @@ function sorted(value: unknown): string {
 /** RT-3 and RT-4 for one control over every camera; returns how many changes were tried. */
 function check(id: string, control: Control<unknown>): number {
   let tried = 0
-  const declared = control.paths.map(path => text(path))
   for (const { label, draft, index } of cameras()) {
     const camera = cameraList(draft)[index]!
     if (!control.usable(camera)) {
@@ -38,10 +37,11 @@ function check(id: string, control: Control<unknown>): number {
       tried++
       const changed = control.write(draft, index, value)
       const where = `${id} ${label} → ${text(value)}`
-      // RT-4: the change is the control's own keys, and only them.
-      const paths = changes(cameraList(draft)[index], cameraList(changed)[index]).map(change => text(change.path))
+      // RT-4: the change is the control's own keys, and only them; a control that owns a section,
+      // such as onvif, owns the keys in it.
+      const paths = changes(cameraList(draft)[index], cameraList(changed)[index]).map(change => change.path)
       expect(paths.length, where).toBeGreaterThan(0)
-      expect(paths.filter(path => !declared.includes(path)), where).toEqual([])
+      expect(paths.filter(path => !control.paths.some(own => text(path.slice(0, own.length)) === text(own))).map(path => text(path)), where).toEqual([])
       expect(text(cameraList(changed).filter((_, at) => at !== index)), where).toBe(text(cameraList(draft).filter((_, at) => at !== index)))
       expect(control.read(cameraList(changed)[index]!), where).toEqual(value)
       // RT-3: putting the value back gives the camera back as it was. A camera added on this visit
@@ -92,7 +92,12 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
   { tab: 'Camera', control: 'Connect over', keys: ['videoConfig.source'], by: ['camera.source.transport'] },
   { tab: 'Camera', control: 'Extra input options', keys: ['videoConfig.source'], by: ['advanced.source'] },
   { tab: 'Camera', control: 'This camera also has a smaller stream', keys: ['videoConfig.subSource'], by: ['camera.small.protocol', 'camera.small.host', 'camera.small.port', 'camera.small.path', 'camera.small.username', 'camera.small.password', 'camera.small.transport', 'advanced.subSource'] },
-  { tab: 'Camera', control: 'ONVIF panel', keys: ['onvif'], none: 'ONVIF comes with M4 and M5' },
+  { tab: 'Camera', control: 'Link to ONVIF\u2026, Unlink', keys: ['onvif'], by: ['camera.onvif.link'] },
+  { tab: 'Camera', control: 'ONVIF address, user name and password', keys: ['onvif.address', 'onvif.username', 'onvif.password'], by: ['camera.onvif.address', 'camera.onvif.username', 'camera.onvif.password'] },
+  { tab: 'Camera', control: 'Main stream profile, Small stream profile', keys: ['onvif.profile', 'onvif.subProfile'], by: ['camera.onvif.profile', 'camera.onvif.subProfile'] },
+  { tab: 'Camera', control: 'Also update the password in the stream addresses', keys: ['videoConfig.source', 'videoConfig.subSource', 'videoConfig.stillImageSource'], by: ['advanced.source', 'advanced.subSource', 'snapshots.still'] },
+  { tab: 'Camera', control: 'Refresh from Camera', keys: ['videoConfig.source', 'videoConfig.subSource', 'manufacturer', 'model', 'serialNumber', 'firmwareRevision'], by: ['advanced.source', 'advanced.subSource', 'camera.manufacturer', 'camera.model', 'camera.serialNumber', 'camera.firmwareRevision'] },
+  { tab: 'Camera', control: 'Fill from Camera', keys: ['manufacturer', 'model', 'serialNumber', 'firmwareRevision'], by: ['camera.manufacturer', 'camera.model', 'camera.serialNumber', 'camera.firmwareRevision'] },
   { tab: 'Camera', control: 'Set up from: <model>', keys: ['template'], none: 'templates come with M10' },
   { tab: 'Camera', control: 'Shown in the Home app', keys: ['manufacturer', 'model', 'serialNumber', 'firmwareRevision'], by: ['camera.manufacturer', 'camera.model', 'camera.serialNumber', 'camera.firmwareRevision'] },
   { tab: 'Video', control: 'How video reaches HomeKit', keys: ['videoConfig.vcodec'], by: ['video.encoder'] },
@@ -135,7 +140,7 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
   { tab: 'Recording', control: 'Start clips a few seconds before the event', keys: ['videoConfig.prebuffer'], by: ['recording.prebuffer'] },
   { tab: 'Recording', control: 'HomeKit camera type', keys: ['homekitForm'], none: 'HomeKit\'s newer camera form comes with M7 (4.6.0); the key is kept' },
   { tab: 'Snapshots', control: 'Where still pictures come from', keys: ['videoConfig.stillImageSource'], by: ['snapshots.still'] },
-  { tab: 'Snapshots', control: 'Use the Camera\'s Address', keys: ['videoConfig.stillImageSource'], none: 'needs ONVIF (M4) or a template (M10)' },
+  { tab: 'Snapshots', control: 'Use the Camera\'s Address', keys: ['videoConfig.stillImageSource'], by: ['snapshots.still'] },
   { tab: 'Snapshots', control: 'Test Snapshot', keys: [], none: 'tests; writes no key' },
   { tab: 'Advanced', control: 'Log FFmpeg output for this camera', keys: ['videoConfig.debug'], by: ['advanced.debug'] },
   { tab: 'Advanced', control: 'Log FFmpeg output for talk-back', keys: ['videoConfig.debugReturn'], by: ['advanced.debugReturn'] },
@@ -170,7 +175,7 @@ describe('the control map', () => {
     const covered = MAP.filter(row => 'by' in row).length
     const left = MAP.filter(row => 'none' in row && row.keys.length > 0).map(row => row.control)
     // Controls with keys that no entry writes yet, each for a later milestone.
-    expect(left).toEqual(['ONVIF panel', 'Set up from: <model>', 'The camera\'s own detection (ONVIF), motion ends, hold, end events', 'HomeKit camera type', 'Use the Camera\'s Address'])
-    expect(covered).toBe(37)
+    expect(left).toEqual(['Set up from: <model>', 'The camera\'s own detection (ONVIF), motion ends, hold, end events', 'HomeKit camera type'])
+    expect(covered).toBe(44)
   })
 })

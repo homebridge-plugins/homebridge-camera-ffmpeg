@@ -134,7 +134,7 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
         soundCheck={soundCheck}
       />
       <Tabs selected={tab} onSelect={onTab} withErrors={withErrors}>
-        {tab === 'camera' && <CameraTab key={index} store={store} index={index} />}
+        {tab === 'camera' && <CameraTab key={index} store={store} host={host} index={index} />}
         {tab === 'video' && <VideoTab key={index} store={store} host={host} index={index} />}
         {tab === 'recording' && <RecordingTab key={index} store={store} index={index} />}
         {tab === 'advanced' && <AdvancedTab key={index} store={store} index={index} />}

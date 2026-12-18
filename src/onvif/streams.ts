@@ -197,3 +197,79 @@ export function suggestedName(device: OnvifDeviceInfo, found?: { name?: string, 
   const both = model.toLowerCase().startsWith(make.toLowerCase()) ? model : `${make} ${model}`
   return both.trim() || found?.name?.trim() || found?.hardware?.trim() || ''
 }
+
+/** A camera's link to ONVIF, as its onvif block gives it; undefined for a camera that has none. */
+export interface OnvifLink {
+  address: string
+  username?: string
+  password?: string
+  deviceId?: string
+  profile?: string
+  subProfile?: string
+}
+
+export function linkOf(camera: unknown): OnvifLink | undefined {
+  const block = typeof camera === 'object' && camera !== null ? (camera as Record<string, unknown>).onvif : undefined
+  if (typeof block !== 'object' || block === null || Array.isArray(block)) {
+    return undefined
+  }
+  const entry = block as Record<string, unknown>
+  const text = (key: string): string | undefined => typeof entry[key] === 'string' && entry[key] !== '' ? entry[key] : undefined
+  const address = text('address')
+  return address === undefined
+    ? undefined
+    : { address, username: text('username'), password: typeof entry.password === 'string' ? entry.password : undefined, deviceId: text('deviceId'), profile: text('profile'), subProfile: text('subProfile') }
+}
+
+/** The address of a stream, as the plugin reads it from a source: undefined when it is not one URL. */
+function addressIn(source: unknown): UrlSource | undefined {
+  const fields = parseSource(source).fields
+  return fields?.kind === 'url' ? fields : undefined
+}
+
+/**
+ * A source with the camera's stream address in it. FFmpeg options around the address stay, and so
+ * does a user name and password written in it; one without them gets the link's.
+ */
+export function refreshedSource(current: unknown, uri: string, username?: string, password?: string): string {
+  const now = addressIn(current)
+  const given = asFields(uri)
+  if (!now || !given) {
+    return streamSource(uri, username, password)
+  }
+  const credentials = now.username !== undefined ? { username: now.username, password: now.password } : { username: username || undefined, password: username ? password || undefined : undefined }
+  return serializeSource({ ...now, scheme: given.scheme, host: given.host, port: given.port, rest: given.rest, ...credentials })
+}
+
+/** Whether a source already reads the stream at this address, whatever user name and options it has. */
+export function readsStream(current: unknown, uri: string): boolean {
+  const now = addressIn(current)
+  const given = asFields(uri)
+  return now !== undefined && given !== undefined
+    && now.scheme.toLowerCase() === given.scheme.toLowerCase()
+    && now.host.toLowerCase() === given.host.toLowerCase()
+    && (now.port ?? '') === (given.port ?? '')
+    && now.rest === given.rest
+}
+
+/** Of the profiles' stream addresses, the one a source reads; undefined if none. */
+export function profileOfSource(current: unknown, streams: Readonly<Record<string, string>>): string | undefined {
+  return Object.entries(streams).find(([, uri]) => readsStream(current, uri))?.[0]
+}
+
+/**
+ * A source or picture address with a new password in place of an old one, for the same user. Text
+ * that does not hold the old password comes back as it is.
+ */
+export function withNewPassword(value: unknown, oldPassword: string | undefined, newPassword: string): unknown {
+  if (typeof value !== 'string' || !oldPassword) {
+    return value
+  }
+  const bare = !value.trim().startsWith('-')
+  const fields = addressIn(bare ? `-i ${value.trim()}` : value)
+  if (!fields || fields.password !== oldPassword) {
+    return value
+  }
+  const next = serializeSource({ ...fields, password: newPassword || undefined })
+  return bare ? next.replace(/^-i /, '') : next
+}

@@ -1505,6 +1505,62 @@
   margin-left: auto;
 }
 
+/* A camera's link to ONVIF, on the Camera tab. */
+.cf-onvif-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 8px;
+}
+
+.cf-onvif-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cf-onvif-panel-head > .cf-group-title {
+  margin: 0;
+}
+
+.cf-onvif-panel-go {
+  margin-left: auto;
+}
+
+.cf-onvif-link-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cf-onvif-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+
+.cf-onvif-changes ul {
+  margin: 4px 0 12px;
+  padding-left: 20px;
+}
+
+.cf-onvif-changes li > span {
+  overflow-wrap: anywhere;
+}
+
+.cf-onvif-change-label {
+  margin-right: 6px;
+}
+
+.cf-onvif-change-from {
+  color: var(--cf-muted);
+}
+
 /* Adding a camera through ONVIF. */
 .cf-onvif-alert {
   text-align: left;

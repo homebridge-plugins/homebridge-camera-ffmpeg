@@ -1,0 +1,483 @@
+import type { JSX } from 'preact'
+
+import type { ConfigDraft } from '../../../config/patch.js'
+import type { OnvifProfile } from '../../../onvif/client.js'
+import type { OnvifLink } from '../../../onvif/streams.js'
+import type { OnvifError } from '../../protocol.js'
+import type { Host } from '../host.js'
+import type { CameraRead } from '../onvifRequests.js'
+import type { Store } from '../store.js'
+
+import { useId, useState } from 'preact/hooks'
+
+import { cameraAt, CONTROLS, valueIn } from '../../../config/controls.js'
+import { originalAt } from '../../../config/patch.js'
+import { hidePasswords } from '../../../config/secrets.js'
+import { atReachedHost, linkOf, pickMain, pickSmall, profileOfSource, readsStream, refreshedSource, snapshotSource, suggestedName, withNewPassword } from '../../../onvif/streams.js'
+import { ONVIF_PATHS } from '../../protocol.js'
+import { Icon } from '../icons.js'
+import { ask, problemText, readCamera } from '../onvifRequests.js'
+import { onvifAddText, onvifPanelText as t } from '../strings.js'
+import { useMounted } from '../useMounted.js'
+import { Field, SettingRow, TextField, wholeNumber } from './rows.js'
+
+const MASK = '\u2022\u2022\u2022\u2022\u2022\u2022'
+const DEVICE_KEYS = ['manufacturer', 'model', 'serialNumber', 'firmwareRevision'] as const
+type DeviceKey = typeof DEVICE_KEYS[number]
+
+/** A setting the camera says otherwise about, and what it says. */
+export interface CameraChange {
+  key: 'source' | 'subSource' | DeviceKey
+  from: string
+  to: string
+}
+
+function hostOf(address: string): string {
+  try {
+    return new URL(address).hostname
+  } catch {
+    return address
+  }
+}
+
+/** Where the camera's settings differ from what the camera says: its stream addresses and its details. */
+export function cameraChanges(camera: unknown, link: OnvifLink, read: CameraRead): Array<CameraChange> {
+  const found: Array<CameraChange> = []
+  for (const [key, profile] of [['source', link.profile], ['subSource', link.subProfile]] as const) {
+    const uri = profile ? read.streams[profile] : undefined
+    const current = valueIn(camera, ['videoConfig', key])
+    if (!uri) {
+      continue
+    }
+    const reached = atReachedHost(uri, link.address).uri
+    if (!readsStream(current, reached)) {
+      found.push({ key, from: typeof current === 'string' ? current : '', to: refreshedSource(current, reached, link.username, link.password) })
+    }
+  }
+  for (const key of DEVICE_KEYS) {
+    const said = (key === 'firmwareRevision' ? read.session.device.firmwareVersion : read.session.device[key]).trim()
+    const current = CONTROLS[`camera.${key}`].read(camera as Record<string, unknown>)
+    if (said !== '' && said !== current) {
+      found.push({ key, from: current, to: said })
+    }
+  }
+  return found
+}
+
+/** Writes what the camera says, through the controls that own the keys. */
+export function applyChanges(draft: ConfigDraft, index: number, changes: ReadonlyArray<CameraChange>): ConfigDraft {
+  return changes.reduce((next, change) => {
+    switch (change.key) {
+      case 'source':
+        return CONTROLS['advanced.source'].write(next, index, change.to)
+      case 'subSource':
+        return CONTROLS['advanced.subSource'].write(next, index, change.to)
+      default:
+        return CONTROLS[`camera.${change.key}`].write(next, index, change.to)
+    }
+  }, draft)
+}
+
+/** Puts a new ONVIF password in the stream and picture addresses that hold the old one. */
+export function updatePasswords(draft: ConfigDraft, index: number, oldPassword: string, newPassword: string): ConfigDraft {
+  const camera = cameraAt(draft, index)
+  const keys = [['source', 'advanced.source'], ['subSource', 'advanced.subSource'], ['stillImageSource', 'snapshots.still']] as const
+  return keys.reduce((next, [key, id]) => {
+    const value = valueIn(camera, ['videoConfig', key])
+    const updated = withNewPassword(value, oldPassword, newPassword)
+    return updated === value ? next : CONTROLS[id].write(next, index, updated as string)
+  }, draft)
+}
+
+/** Whether any address of the camera still holds the old password. */
+export function holdsPassword(camera: unknown, oldPassword: string | undefined, newPassword: string): boolean {
+  return oldPassword !== undefined && oldPassword !== '' && oldPassword !== newPassword
+    && (['source', 'subSource', 'stillImageSource'] as const).some((key) => {
+      const value = valueIn(camera, ['videoConfig', key])
+      return withNewPassword(value, oldPassword, newPassword) !== value
+    })
+}
+
+function profileLabel(profile: OnvifProfile): string {
+  return profile.name && profile.name !== profile.token ? `${profile.name} (${profile.token})` : profile.token
+}
+
+function Changes({ changes, onApply, onKeep }: { changes: ReadonlyArray<CameraChange>, onApply: () => void, onKeep: () => void }): JSX.Element {
+  if (changes.length === 0) {
+    return <div class="cf-info-line cf-good-line" role="status"><Icon name="check" /><span>{t.matches}</span></div>
+  }
+  const shown = (text: string): string => text === '' ? t.empty : hidePasswords(text, MASK)
+  return (
+    <div class="cf-onvif-changes" role="status">
+      <div>{t.differences}</div>
+      <ul>
+        {changes.map(change => (
+          <li key={change.key}>
+            <span class="cf-onvif-change-label">{t.changed(t.fields[change.key]!)}</span>
+            <span class="cf-mono cf-onvif-change-from">{shown(change.from)}</span>
+            <span aria-hidden="true">{' \u2192 '}</span>
+            <span class="cf-mono">{shown(change.to)}</span>
+          </li>
+        ))}
+      </ul>
+      <div class="cf-actions">
+        <button type="button" class="btn btn-primary cf-button" onClick={onApply}>{t.apply}</button>
+        <button type="button" class="btn btn-control cf-button" onClick={onKeep}>{t.keep}</button>
+      </div>
+    </div>
+  )
+}
+
+/** Linking a camera that is not linked: where its ONVIF service is, and how to sign in to it. */
+function LinkForm({ store, host, index, onLinked, onCancel }: {
+  store: Store
+  host: Host
+  index: number
+  onLinked: (read: CameraRead, changes: Array<CameraChange>) => void
+  onCancel: () => void
+}): JSX.Element {
+  const id = useId()
+  const camera = cameraAt(store.draft.value, index)
+  const own = CONTROLS['camera.source.host'].usable(camera)
+    ? { host: CONTROLS['camera.source.host'].read(camera), username: CONTROLS['camera.source.username'].read(camera), password: CONTROLS['camera.source.password'].read(camera) }
+    : { host: '', username: '', password: '' }
+  const [address, setAddress] = useState(own.host)
+  const [port, setPort] = useState<number>()
+  const [portHeld, setPortHeld] = useState<{ text: string, problem: string }>()
+  const [username, setUsername] = useState(own.username)
+  const [password, setPassword] = useState(own.password)
+  const [running, setRunning] = useState(false)
+  const [failure, setFailure] = useState<string>()
+  const mounted = useMounted()
+
+  const link = async (): Promise<void> => {
+    const typed = address.trim()
+    if (!/^(?:[\w.-]+|\[[\da-f:.]+\])$/i.test(typed) || portHeld) {
+      setFailure(onvifAddText.hostWrong)
+      return
+    }
+    setRunning(true)
+    setFailure(undefined)
+    const checked = await ask<{ address: string }>(host, ONVIF_PATHS.check, { host: typed, ...(port !== undefined && { port }) })
+    if (!mounted.current) {
+      return
+    }
+    if (!checked.ok) {
+      setRunning(false)
+      setFailure(problemText(checked.error, port === undefined ? typed : `${typed}:${port}`))
+      return
+    }
+    const target: OnvifLink = { address: checked.address, ...(username !== '' && { username, password }) }
+    const read = await readCamera(host, target, session => ({ profiles: session.profiles.filter(profile => profile.video).map(profile => profile.token) }))
+    // Cancel, another camera, or the camera deleted: the link is not written.
+    if (!mounted.current) {
+      return
+    }
+    setRunning(false)
+    if (!read.ok) {
+      setFailure(problemText(read.error, typed))
+      return
+    }
+    // The profiles the camera's addresses already read, or the ones the add flow would choose.
+    const now = cameraAt(store.draft.value, index)
+    const video = read.session.profiles.filter(profile => profile.video)
+    const reached = Object.fromEntries(Object.entries(read.streams).map(([token, uri]) => [token, atReachedHost(uri, checked.address).uri]))
+    const profile = profileOfSource(valueIn(now, ['videoConfig', 'source']), reached) ?? pickMain(video)
+    const hasSmall = valueIn(now, ['videoConfig', 'subSource']) !== undefined
+    const subProfile = profileOfSource(valueIn(now, ['videoConfig', 'subSource']), reached) ?? (hasSmall ? pickSmall(video, profile) : undefined)
+    const block = {
+      address: checked.address,
+      ...(username !== '' && { username, password }),
+      ...(profile && { profile }),
+      ...(subProfile && { subProfile }),
+    }
+    store.edit(next => CONTROLS['camera.onvif.link'].write(next, index, block))
+    const camera = cameraAt(store.draft.value, index)
+    onLinked(read, cameraChanges(camera, linkOf(camera)!, read))
+  }
+
+  return (
+    <div class="cf-onvif-link-form">
+      <div class="cf-fields">
+        <div class="cf-field cf-span-4">
+          <label for={`${id}-host`}>{onvifAddText.host}</label>
+          <Field value={address} format={text => text} parse={text => ({ value: text })} write={setAddress} held={undefined} hold={() => {}} options={{ id: `${id}-host`, placeholder: onvifAddText.hostPlaceholder }} />
+        </div>
+        <div class="cf-field cf-span-2">
+          <label for={`${id}-port`}>{onvifAddText.port}</label>
+          <Field
+            value={port}
+            format={value => value === undefined ? '' : String(value)}
+            parse={text => wholeNumber(text, 1, 65535, onvifAddText.portRange)}
+            write={setPort}
+            held={portHeld}
+            hold={setPortHeld}
+            options={{ id: `${id}-port`, numeric: true, placeholder: onvifAddText.portPlaceholder }}
+          />
+        </div>
+        <div class="cf-field cf-span-3">
+          <label for={`${id}-user`}>{onvifAddText.username}</label>
+          <Field value={username} format={text => text} parse={text => ({ value: text })} write={setUsername} held={undefined} hold={() => {}} options={{ id: `${id}-user`, placeholder: onvifAddText.usernamePlaceholder }} />
+        </div>
+        <div class="cf-field cf-span-3">
+          <label for={`${id}-password`}>{onvifAddText.password}</label>
+          <Field value={password} format={text => text} parse={text => ({ value: text })} write={setPassword} held={undefined} hold={() => {}} options={{ id: `${id}-password`, secret: true, autoComplete: 'new-password' }} />
+        </div>
+      </div>
+      <div class="cf-row-hint">{onvifAddText.accountHint}</div>
+      {failure && <div class="cf-info-line cf-warning-line" role="alert">{failure}</div>}
+      <div class="cf-actions">
+        <button type="button" class="btn btn-primary cf-button" disabled={running} onClick={() => void link()}>{running ? t.linking : t.linkGo}</button>
+        <button type="button" class="btn btn-control cf-button" onClick={onCancel}>{t.cancel}</button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The Camera tab's ONVIF panel: for a linked camera, its link, the profiles of its two streams,
+ * a refresh that shows what the camera says otherwise, and unlinking; for another, linking it.
+ */
+export function OnvifPanel({ store, host, index }: { store: Store, host: Host, index: number }): JSX.Element | null {
+  const id = useId()
+  const draft = store.draft.value
+  const camera = cameraAt(draft, index)
+  // A block without an address links nothing, such as the `events: false` the classic form
+  // writes into every camera's block; linking replaces it.
+  const link = linkOf(camera)
+  const [linking, setLinking] = useState(false)
+  const [read, setRead] = useState<CameraRead>()
+  const [changes, setChanges] = useState<Array<CameraChange>>()
+  const [reading, setReading] = useState(false)
+  const [failure, setFailure] = useState<OnvifError>()
+  const [unlinking, setUnlinking] = useState(false)
+  const mounted = useMounted()
+
+  if (!CONTROLS['camera.onvif.link'].usable(camera)) {
+    return null
+  }
+  if (!link) {
+    return (
+      <section class="cf-onvif-panel" aria-labelledby={`${id}-title`}>
+        <div class="cf-onvif-panel-head">
+          <Icon name="broadcast" />
+          <span class="cf-group-title" id={`${id}-title`}>{t.notLinked}</span>
+          {!linking && <button type="button" class="btn btn-control cf-button cf-onvif-panel-go" onClick={() => setLinking(true)}>{t.link}</button>}
+        </div>
+        <div class="cf-row-hint">{t.notLinkedHint}</div>
+        {linking && (
+          <LinkForm
+            store={store}
+            host={host}
+            index={index}
+            onLinked={(found, differences) => {
+              setLinking(false)
+              setRead(found)
+              setChanges(differences)
+            }}
+            onCancel={() => setLinking(false)}
+          />
+        )}
+      </section>
+    )
+  }
+
+  const refresh = async (target: OnvifLink = link): Promise<void> => {
+    setReading(true)
+    setFailure(undefined)
+    setChanges(undefined)
+    const answer = await readCamera(host, target, session => ({
+      profiles: session.profiles.filter(profile => profile.video).map(profile => profile.token),
+    }))
+    if (!mounted.current) {
+      return
+    }
+    setReading(false)
+    if (!answer.ok) {
+      setFailure(answer.error)
+      return
+    }
+    setRead(answer)
+    setChanges(cameraChanges(cameraAt(store.draft.value, index), target, answer))
+  }
+  const chooseProfile = (key: 'profile' | 'subProfile', token: string): void => {
+    store.edit(next => CONTROLS[`camera.onvif.${key}`].write(next, index, token))
+    const next = linkOf(cameraAt(store.draft.value, index))
+    if (read && next) {
+      setChanges(cameraChanges(cameraAt(store.draft.value, index), next, read))
+    }
+  }
+
+  const original = linkOf(originalAt(draft, ['cameras', index]))
+  const password = CONTROLS['camera.onvif.password']
+  const video = read?.session.profiles.filter(profile => profile.video) ?? []
+  const name = read ? suggestedName(read.session.device) : [CONTROLS['camera.manufacturer'].read(camera), CONTROLS['camera.model'].read(camera)].filter(Boolean).join(' ')
+  const textRow = (key: 'address' | 'username', label: string, hint?: string): JSX.Element => {
+    const control = CONTROLS[`camera.onvif.${key}`]
+    return (
+      <SettingRow label={label} hint={hint} htmlFor={`${id}-${key}`}>
+        <TextField
+          store={store}
+          index={index}
+          field={`camera.onvif.${key}`}
+          label={label}
+          value={control.read(camera)}
+          format={text => text}
+          parse={text => ({ value: text })}
+          write={text => store.edit(next => control.write(next, index, text))}
+          options={{ id: `${id}-${key}`, disabled: !control.usable(camera), mono: key === 'address' }}
+        />
+      </SettingRow>
+    )
+  }
+  const profileRow = (key: 'profile' | 'subProfile', label: string): JSX.Element => {
+    const control = CONTROLS[`camera.onvif.${key}`]
+    const value = control.read(camera)
+    return (
+      <SettingRow label={label} htmlFor={`${id}-${key}`}>
+        {video.length > 0
+          ? (
+              <select id={`${id}-${key}`} class="form-select" value={value} onChange={event => chooseProfile(key, event.currentTarget.value)}>
+                {key === 'subProfile' && <option value="">{t.none}</option>}
+                {!video.some(profile => profile.token === value) && value !== '' && <option value={value}>{value}</option>}
+                {video.map(profile => <option key={profile.token} value={profile.token}>{profileLabel(profile)}</option>)}
+              </select>
+            )
+          : <span class="cf-mono" id={`${id}-${key}`}>{value || t.none}</span>}
+      </SettingRow>
+    )
+  }
+
+  return (
+    <section class="cf-onvif-panel" aria-labelledby={`${id}-title`}>
+      <div class="cf-onvif-panel-head">
+        <Icon name="broadcast" />
+        <span class="cf-group-title" id={`${id}-title`}>{t.linked}</span>
+        <span class="cf-muted">{`${name || onvifAddText.unnamed} \u00B7 ${hostOf(link.address)}`}</span>
+      </div>
+      {textRow('address', t.address, t.addressHint)}
+      {textRow('username', t.username)}
+      <SettingRow label={t.password} htmlFor={`${id}-password`}>
+        <TextField
+          store={store}
+          index={index}
+          field="camera.onvif.password"
+          label={t.password}
+          value={password.read(camera)}
+          format={text => text}
+          parse={text => ({ value: text })}
+          write={text => store.edit(next => password.write(next, index, text))}
+          options={{ id: `${id}-password`, secret: true, autoComplete: 'new-password', disabled: !password.usable(camera) }}
+        />
+        {holdsPassword(camera, original?.password, password.read(camera)) && (
+          <div class="cf-onvif-offer" role="status">
+            <span>{t.passwordOffer}</span>
+            <button type="button" class="btn btn-control cf-button" onClick={() => store.edit(next => updatePasswords(next, index, original!.password!, password.read(camera)))}>{t.passwordUpdate}</button>
+          </div>
+        )}
+      </SettingRow>
+      {profileRow('profile', t.mainProfile)}
+      {profileRow('subProfile', t.smallProfile)}
+      {video.length === 0 && <div class="cf-row-hint">{t.profilesHint}</div>}
+      <div class="cf-actions">
+        <button type="button" class="btn btn-control cf-button" disabled={reading} onClick={() => void refresh()}>{t.refresh}</button>
+        <button type="button" class="btn btn-control cf-button cf-delete" onClick={() => setUnlinking(true)}>{t.unlink}</button>
+      </div>
+      {unlinking && (
+        <div class="cf-onvif-offer" role="alert">
+          <span>{t.unlinkConfirm}</span>
+          <button type="button" class="btn btn-control cf-button cf-delete" onClick={() => store.edit(next => CONTROLS['camera.onvif.link'].write(next, index, undefined))}>{t.unlink}</button>
+          <button type="button" class="btn btn-control cf-button" onClick={() => setUnlinking(false)}>{t.cancel}</button>
+        </div>
+      )}
+      {reading && (
+        <div class="cf-onvif-status" role="status">
+          <div class="spinner-border spinner-border-sm" aria-hidden="true" />
+          <span>{t.reading}</span>
+        </div>
+      )}
+      {failure && <div class="cf-info-line cf-warning-line" role="alert">{problemText(failure, hostOf(link.address))}</div>}
+      {changes && (
+        <Changes
+          changes={changes}
+          onApply={() => {
+            store.edit(next => applyChanges(next, index, changes))
+            setChanges([])
+          }}
+          onKeep={() => setChanges(undefined)}
+        />
+      )}
+    </section>
+  )
+}
+
+/** Fill from Camera, for Shown in the Home app: the camera's own make, model, serial number and firmware. */
+export function FillFromCamera({ store, host, index }: { store: Store, host: Host, index: number }): JSX.Element | null {
+  const link = linkOf(cameraAt(store.draft.value, index))
+  const [reading, setReading] = useState(false)
+  const [failure, setFailure] = useState<string>()
+  const mounted = useMounted()
+  if (!link) {
+    return null
+  }
+  const fill = async (): Promise<void> => {
+    setReading(true)
+    setFailure(undefined)
+    const answer = await readCamera(host, link, () => ({ profiles: [] }))
+    if (!mounted.current) {
+      return
+    }
+    setReading(false)
+    if (!answer.ok) {
+      setFailure(problemText(answer.error, hostOf(link.address)))
+      return
+    }
+    const changes = cameraChanges(cameraAt(store.draft.value, index), { ...link, profile: undefined, subProfile: undefined }, answer)
+    store.edit(next => applyChanges(next, index, changes))
+  }
+  return (
+    <div class="cf-actions">
+      <button type="button" class="btn btn-control cf-button" disabled={reading} onClick={() => void fill()}>{reading ? t.reading : t.fillFromCamera}</button>
+      {failure && <span class="cf-info-line cf-warning-line" role="alert">{failure}</span>}
+    </div>
+  )
+}
+
+/** Use the Camera's Address, for the Snapshots tab: the snapshot address of the main stream's profile. */
+export function UseCameraAddress({ store, host, index }: { store: Store, host: Host, index: number }): JSX.Element | null {
+  const link = linkOf(cameraAt(store.draft.value, index))
+  const [reading, setReading] = useState(false)
+  const [note, setNote] = useState<string>()
+  const mounted = useMounted()
+  if (!link) {
+    return null
+  }
+  const use = async (): Promise<void> => {
+    setReading(true)
+    setNote(undefined)
+    const answer = await readCamera(host, link, (session) => {
+      const profile = link.profile ?? pickMain(session.profiles)
+      return profile ? { profiles: [profile], snapshot: profile } : { profiles: [] }
+    })
+    if (!mounted.current) {
+      return
+    }
+    setReading(false)
+    if (!answer.ok) {
+      setNote(problemText(answer.error, hostOf(link.address)))
+      return
+    }
+    if (!answer.snapshot) {
+      setNote(t.noSnapshot)
+      return
+    }
+    const address = snapshotSource(atReachedHost(answer.snapshot, link.address).uri, link.username, link.password)
+    store.edit(next => CONTROLS['snapshots.still'].write(next, index, address))
+  }
+  return (
+    <div class="cf-actions">
+      <button type="button" class="btn btn-control cf-button" disabled={reading} onClick={() => void use()}>{reading ? t.reading : t.useCameraAddress}</button>
+      {note && <span class="cf-info-line" role="status">{note}</span>}
+    </div>
+  )
+}
