@@ -8,7 +8,7 @@ There are no breaking changes: the plugin reads the same config, and the setting
 
 ### Changes in behaviour
 
-* The plugin's settings page is now a camera editor and is what the Homebridge UI shows by default. The classic form is still one button away, and the page follows what is changed there.
+* The plugin's settings page is now a camera editor and is what the Homebridge UI shows by default. The classic form opens from Help on Plugin Settings, and the page follows what is changed there.
 * The settings page no longer has the table of cached accessories.
 
 ### Features
@@ -29,6 +29,9 @@ There are no breaking changes: the plugin reads the same config, and the setting
 * motion from the camera's own detection ends a set time after the last motion event (30 seconds by default) until the camera shows that it reports when motion stops; from then on it ends when the camera says so, and after an hour without a stop event it ends anyway (`onvif.motion.end`, `onvif.motion.hold`)
 * Choose Events… on the Motion & Doorbell tab: what the camera sends, live, with what each event would do, how long after a start the camera reports the stop, and any event picked as the motion or doorbell trigger
 * the plugin depends on [onvif](https://www.npmjs.com/package/onvif) 1.1.1 (MIT, no dependencies of its own)
+* Plugin Settings for the plugin as a whole: Events over HTTP with its port, Only from this computer and a token made with GENERATE, the MQTT broker with TEST CONNECTION, a different FFmpeg with its version and encoders, which bridge the plugin runs on, and Help; a setting that is cleared leaves the config
+* SEND TEST MOTION and RING TEST DOORBELL on the Motion & Doorbell tab, and SEND TO HOMEKIT beside each trigger in Choose Events…, which send the event to the running plugin through its HTTP server on this computer, or its MQTT broker, as the saved config sets them up
+* PLAY TEST TONE on the Sound & Microphone tab, a 2-second beep through the speaker output
 
 ## [4.3.0](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/compare/v4.2.0...v4.3.0) (unreleased)
 
