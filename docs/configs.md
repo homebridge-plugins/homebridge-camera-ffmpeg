@@ -15,10 +15,7 @@ A page added here reaches the search with a later release of the plugin.
 
 ### Share Yours
 
-When a camera works, open the plugin's settings, then **Plugin Settings**, **Help** and **Share a Working Configuration**. Choose the camera, enter its brand and model, how you run it and any notes. The page writes the camera's settings as a page for this list, with USERNAME, PASSWORD and CAMERA-IP in place of yours, and lists anything it left out and why. Read it, copy it, and post it:
-
-- as a [Tested Configuration issue](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/issues/new?assignees=&labels=tested+config&template=tested_config.md), or
-- as a new file in [docs/_configs](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/tree/latest/docs/_configs) in a pull request.
+When a camera works, open the plugin's settings, then **Plugin Settings**, **Help** and **Share a Working Configuration**. Choose the camera, enter its brand and model, how you run it and any notes. The page writes the camera's settings as a page for this list, with USERNAME, PASSWORD and CAMERA-IP in place of yours, and lists anything it left out and why. Read it, copy it, and post it as a [Tested Configuration issue](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/issues/new?assignees=&labels=tested+config&template=tested_config.md); it will be added to this list.
 
 The plugin sends nothing by itself. Before you post, check that the text holds no password, address or serial number of yours: the page warns when it finds one of the camera's in what you typed.
 
