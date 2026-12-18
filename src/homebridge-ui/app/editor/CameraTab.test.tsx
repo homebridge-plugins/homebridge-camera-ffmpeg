@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { Store } from '../store.js'
+import type { Page } from './harness.test.helper.js'
 
 import { MockHomebridgePluginUi } from '@homebridge/plugin-ui-utils/ui.mock'
 import { render } from 'preact'
@@ -9,9 +10,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { writeSourceText } from '../../../config/controls.js'
 import { cameraList } from '../../../config/patch.js'
 import { App } from '../App.js'
+import { loadCatalog } from '../catalog/load.js'
 import { connectHost } from '../host.js'
 import { createStore, PUSH_DELAY_MS } from '../store.js'
-import { cameraTabText, streamText } from '../strings.js'
+import { cameraTabText, editorText, streamText } from '../strings.js'
+import { mountPage } from './harness.test.helper.js'
 
 const CONFIG = [{
   platform: 'Camera-ffmpeg',
@@ -148,5 +151,35 @@ describe('the Camera tab', () => {
     expect(source(0, 'subSource')).toBe('-rtsp_transport tcp -i rtsp://admin:hunter2@192.168.1.21:554/stream2')
     await act(() => smallSwitch().click())
     expect(JSON.stringify(store.draft.value.blocks)).toBe(JSON.stringify(CONFIG))
+  })
+})
+
+describe('the camera model a camera was set up from', () => {
+  let page: Page
+
+  afterEach(async () => page.close())
+
+  it('shows as a line to read, by its name in the list of camera models, and only when there is one', async () => {
+    page = await mountPage([{
+      platform: 'Camera-ffmpeg',
+      cameras: [
+        { name: 'Backyard', template: 'reolink/rlc-410w', videoConfig: { source: '-i rtsp://192.168.1.30/h264Preview_01_main' } },
+        { name: 'Gone', template: 'acme/x1', videoConfig: { source: '-i rtsp://192.168.1.31/live' } },
+        { name: 'Plain', videoConfig: { source: '-i rtsp://192.168.1.32/live' } },
+      ],
+    }])
+    const line = (): string | undefined => page.root.querySelector('.cf-template-line')?.textContent ?? undefined
+    await page.open('Backyard')
+    await act(async () => {
+      await loadCatalog()
+    })
+    expect(line()).toBe(cameraTabText.setUpFrom('Reolink RLC-410W'))
+    expect(page.root.querySelector('.cf-template-line input')).toBeNull()
+    await page.click(page.button(editorText.allCameras)!)
+    await page.open('Gone')
+    expect(line()).toBe(cameraTabText.setUpFrom('acme/x1'))
+    await page.click(page.button(editorText.allCameras)!)
+    await page.open('Plain')
+    expect(line()).toBeUndefined()
   })
 })

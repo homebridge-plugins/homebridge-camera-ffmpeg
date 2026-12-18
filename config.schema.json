@@ -532,6 +532,11 @@
                 }
               }
             }
+          },
+          "template": {
+            "title": "Set Up From",
+            "type": "string",
+            "description": "The camera model the settings page set this camera up from. The settings page writes it; the plugin does not read it."
           }
         }
       }
@@ -569,7 +574,11 @@
                 "cameras[].manufacturer",
                 "cameras[].model",
                 "cameras[].serialNumber",
-                "cameras[].firmwareRevision"
+                "cameras[].firmwareRevision",
+                {
+                  "key": "cameras[].template",
+                  "readonly": true
+                }
               ]
             },
             {

@@ -626,7 +626,7 @@ function motionEnd(): Control<MotionEndChoice> {
 
 /** The keys of a camera the plugin reads, by section, as config.schema.json lists them. */
 const CAMERA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
-  '': new Set(['name', 'manufacturer', 'model', 'serialNumber', 'firmwareRevision', 'motion', 'doorbell', 'switches', 'motionTimeout', 'motionDoorbell', 'ffmpegMotionDetection', 'ffmpegMotionSensitivity', 'videoConfig', 'mqtt', 'onvif', 'homekitForm']),
+  '': new Set(['name', 'manufacturer', 'model', 'serialNumber', 'firmwareRevision', 'motion', 'doorbell', 'switches', 'motionTimeout', 'motionDoorbell', 'ffmpegMotionDetection', 'ffmpegMotionSensitivity', 'videoConfig', 'mqtt', 'onvif', 'template', 'homekitForm']),
   'videoConfig': new Set(['source', 'subSource', 'stillImageSource', 'returnAudioTarget', 'maxStreams', 'maxWidth', 'maxHeight', 'maxFPS', 'maxBitrate', 'forceMax', 'vcodec', 'acodec', 'packetSize', 'videoFilter', 'encoderOptions', 'mapvideo', 'mapaudio', 'audio', 'debug', 'debugReturn', 'recording', 'prebuffer']),
   'mqtt': new Set(Object.values(MQTT_KEYS).flat()),
   'onvif': new Set(['address', 'username', 'password', 'deviceId', 'profile', 'subProfile', 'events', 'motion', 'doorbell']),
@@ -667,6 +667,8 @@ export const CONTROLS = {
   'camera.model': text(['model']),
   'camera.serialNumber': text(['serialNumber']),
   'camera.firmwareRevision': text(['firmwareRevision']),
+  // The camera model the camera was set up from; only the settings page reads it.
+  'camera.template': text(['template'], 'reolink/rlc-410w'),
   'camera.onvif.link': onvifLink(),
   'camera.onvif.address': onvifText('address', 'http://192.0.2.11/onvif/device_service'),
   'camera.onvif.username': onvifText('username', 'onvif'),

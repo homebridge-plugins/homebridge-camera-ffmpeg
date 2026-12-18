@@ -9,8 +9,10 @@ import { useState } from 'preact/hooks'
 import { cameraAt, CONTROLS, extraInputOptions, loadedFields, valueIn, writeAddress, writeSourceText } from '../../../config/controls.js'
 import { originalAt } from '../../../config/patch.js'
 import { parseSource } from '../../../config/sourceParser.js'
+import { templateName, useCatalog } from '../catalog/load.js'
+import { Icon } from '../icons.js'
 import { pendingKey } from '../store.js'
-import { cameraTabText as t } from '../strings.js'
+import { modelText, cameraTabText as t } from '../strings.js'
 import { FillFromCamera, OnvifPanel } from './OnvifPanel.js'
 import { Collapsible, SettingRow, SwitchRow, TextField } from './rows.js'
 import { asAddress, blankAddress, partLabel, StreamAddress } from './StreamAddress.js'
@@ -44,6 +46,18 @@ function CameraAddress({ store, index, sourceKey, field, label, template }: {
   )
 }
 
+/** The camera model a camera was set up from, as a line to read; the catalogue gives its name. */
+function TemplateLine({ id }: { id: string }): JSX.Element {
+  const catalog = useCatalog()
+  const name = typeof catalog === 'object' ? templateName(catalog.templates, id, modelText.anyModel) : id
+  return (
+    <div class="cf-info-line cf-template-line">
+      <Icon name="info" />
+      <span>{t.setUpFrom(name)}</span>
+    </div>
+  )
+}
+
 /** The Camera tab: name, stream address, smaller stream, the link to ONVIF, and what the Home app shows. */
 export function CameraTab({ store, host, index }: { store: Store, host: Host, index: number }): JSX.Element {
   const draft = store.draft.value
@@ -57,6 +71,7 @@ export function CameraTab({ store, host, index }: { store: Store, host: Host, in
   const extra = fields ? extraInputOptions(fields) : []
   const hasSmall = valueIn(camera, ['videoConfig', 'subSource']) !== undefined
   const [smallOn, setSmallOn] = useState(hasSmall)
+  const template = CONTROLS['camera.template'].read(camera)
 
   return (
     <div class="cf-rows">
@@ -85,6 +100,7 @@ export function CameraTab({ store, host, index }: { store: Store, host: Host, in
             <span class="cf-muted cf-note">{t.extraOptionsHint}</span>
           </div>
         )}
+        {template !== '' && <TemplateLine id={template} />}
       </SettingRow>
       <SwitchRow
         label={t.smallStream}

@@ -9,10 +9,12 @@ import { useId, useState } from 'preact/hooks'
 
 import { addCamera, cameraList } from '../../../../config/patch.js'
 import { isH265, offersDoorbell, offersMotion, onvifCamera, snapshotSource, streamSource, suggestedName } from '../../../../onvif/streams.js'
+import { templateName, useCatalog } from '../../catalog/load.js'
+import { templateForDevice } from '../../catalog/search.js'
 import { Field } from '../../editor/rows.js'
 import { Icon } from '../../icons.js'
 import { PreviewPanel } from '../../PreviewPanel.js'
-import { addText, onvifAddText as t } from '../../strings.js'
+import { addText, catalogText, modelText, onvifAddText as t } from '../../strings.js'
 import { addProblems } from '../problems.js'
 
 /** One thing HomeKit gets from the camera, as a box to tick. */
@@ -46,7 +48,12 @@ export function CheckStep({ store, host, playerOptions, target, signedIn, stream
   const [name, setName] = useState(() => suggestedName(session.device, target) || t.unnamed)
   const [sound, setSound] = useState(main.audio !== undefined)
   const [motion, setMotion] = useState(events && offersMotion(eventTopics))
-  const [doorbell, setDoorbell] = useState(events && offersDoorbell(eventTopics))
+  // The camera's model in the catalogue gives what ONVIF does not: that it is a doorbell, and
+  // what to know about it. The stream and snapshot addresses stay as ONVIF gives them.
+  const catalog = useCatalog()
+  const known = typeof catalog === 'object' ? templateForDevice(catalog.templates, session.device.manufacturer, session.device.model) : undefined
+  const [doorbellChoice, setDoorbell] = useState<boolean>()
+  const doorbell = doorbellChoice ?? ((events && offersDoorbell(eventTopics)) || known?.kind === 'doorbell')
   const [recording, setRecording] = useState(false)
   const [tried, setTried] = useState(false)
   const cameras = cameraList(store.draft.value) as ReadonlyArray<Record<string, unknown>>
@@ -69,22 +76,25 @@ export function CheckStep({ store, host, playerOptions, target, signedIn, stream
     }
     const index = cameras.length
     const triggers = recording && (motion || doorbell)
-    store.editCameras(draft => addCamera(draft, onvifCamera({
-      name,
-      address: target.address,
-      username: username || undefined,
-      password: username ? password : undefined,
-      deviceId: target.id,
-      device: session.device,
-      main: { profile: streams.main, uri: addresses.main.uri },
-      ...(addresses.small && streams.small && { small: { profile: streams.small, uri: addresses.small.uri } }),
-      snapshot: addresses.snapshot,
-      sound,
-      motion: events && motion,
-      doorbell,
-      recording: triggers,
-      events: events && (motion || (doorbell && offersDoorbell(eventTopics))),
-    })))
+    store.editCameras(draft => addCamera(draft, {
+      ...onvifCamera({
+        name,
+        address: target.address,
+        username: username || undefined,
+        password: username ? password : undefined,
+        deviceId: target.id,
+        device: session.device,
+        main: { profile: streams.main, uri: addresses.main.uri },
+        ...(addresses.small && streams.small && { small: { profile: streams.small, uri: addresses.small.uri } }),
+        snapshot: addresses.snapshot,
+        sound,
+        motion: events && motion,
+        doorbell,
+        recording: triggers,
+        events: events && (motion || (doorbell && offersDoorbell(eventTopics))),
+      }),
+      ...(known && { template: known.id }),
+    }))
     onAdded(index)
   }
 
@@ -94,6 +104,15 @@ export function CheckStep({ store, host, playerOptions, target, signedIn, stream
         <div class="cf-info-line">
           <Icon name="info" />
           <span>{t.givenHost(given.given, new URL(target.address).hostname)}</span>
+        </div>
+      )}
+      {known && (
+        <div class="cf-info-line cf-onvif-known">
+          <Icon name="info" />
+          <span>
+            {modelText.known(templateName([known], known.id, modelText.anyModel))}
+            {(known.hints ?? []).map(key => catalogText.hints[key]).filter(Boolean).map(hint => <span class="cf-row-hint" key={hint}>{hint}</span>)}
+          </span>
         </div>
       )}
       {streams.snapshot && !addresses.snapshot && (

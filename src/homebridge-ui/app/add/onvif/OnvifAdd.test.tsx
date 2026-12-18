@@ -3,11 +3,12 @@ import type { DiscoveredDevice, OnvifProfile, OnvifSession } from '../../../../o
 import type { Page } from '../../editor/harness.test.helper.js'
 
 import { act } from 'preact/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { ONVIF_EVENT, ONVIF_PATHS } from '../../../protocol.js'
+import { loadCatalog } from '../../catalog/load.js'
 import { mountPage } from '../../editor/harness.test.helper.js'
-import { addText, cameraTabText, onvifAddText as t, text } from '../../strings.js'
+import { addText, cameraTabText, catalogText, modelText, onvifAddText as t, text } from '../../strings.js'
 
 const CONFIG = [{ platform: 'Camera-ffmpeg', cameras: [{ name: 'Front Door', videoConfig: { source: '-i rtsp://192.168.1.21/stream1' } }] }]
 const PASSWORD = 'S3ntinel-pw'
@@ -34,6 +35,11 @@ const ADDED: DiscoveredDevice = { id: 'urn:uuid:ipcam', address: 'http://192.168
 type Answer = (body: any) => unknown
 
 describe('adding a camera through ONVIF', () => {
+  beforeAll(async () => {
+    // The page fetches the list of camera models when it first needs it; here it is already there.
+    await loadCatalog()
+  })
+
   let page: Page
   let requests: Array<[string, any]>
   let answers: Record<string, Answer>
@@ -153,6 +159,7 @@ describe('adding a camera through ONVIF', () => {
           audio: true,
         },
         onvif: { address: FOUND.address, username: 'admin', password: PASSWORD, deviceId: FOUND.id, profile: 'Profile_1', subProfile: 'Profile_2', events: true },
+        template: 'reolink/rlc-410w',
       }],
     }))
     // The editor has the new camera open.
@@ -250,7 +257,53 @@ describe('adding a camera through ONVIF', () => {
       firmwareRevision: 'v3.0.0',
       videoConfig: { source: '-rtsp_transport tcp -i rtsp://192.168.1.24:554/main', subSource: '-rtsp_transport tcp -i rtsp://192.168.1.24:554/sub', audio: true },
       onvif: { address: FOUND.address, deviceId: FOUND.id, profile: 'Profile_3', subProfile: 'Profile_4' },
+      template: 'reolink/rlc-410w',
     })
+  })
+
+  it('takes from the camera\'s model what ONVIF does not give, and keeps ONVIF\'s addresses', async () => {
+    const doorbird = { manufacturer: 'DoorBird', model: 'D2101V', firmwareVersion: '', serialNumber: '', hardwareId: '' }
+    answers = {
+      [ONVIF_PATHS.connect]: () => ({ ok: true, session: session([H264_MAIN], { device: doorbird }), eventTopics: ['RuleEngine/CellMotionDetector/Motion'] }),
+      [ONVIF_PATHS.addresses]: () => ({ ok: true, streams: { Profile_1: 'rtsp://192.168.1.24:554/mpeg/media.amp' } }),
+    }
+    await open()
+    found(FOUND)
+    await page.click(page.root.querySelector<HTMLElement>('.cf-onvif-device')!)
+    await signIn('admin', PASSWORD)
+    await page.click(page.button(t.continue)!)
+    await settle()
+    // The camera's events have no doorbell; its model is a doorbell.
+    expect(page.root.querySelector('.cf-onvif-known')?.textContent).toBe(`${modelText.known(`DoorBird ${modelText.anyModel}`)}${catalogText.hints.doorbirdUser}`)
+    expect(checkbox(t.doorbell).checked).toBe(true)
+    await page.click(page.button(addText.add)!)
+    expect(page.camera(1)).toEqual({
+      name: 'DoorBird D2101V',
+      manufacturer: 'DoorBird',
+      model: 'D2101V',
+      motion: true,
+      doorbell: true,
+      videoConfig: { source: `-rtsp_transport tcp -i rtsp://admin:${PASSWORD}@192.168.1.24:554/mpeg/media.amp`, audio: true },
+      onvif: { address: FOUND.address, username: 'admin', password: PASSWORD, deviceId: FOUND.id, profile: 'Profile_1', events: true },
+      template: 'doorbird/generic',
+    })
+  })
+
+  it('adds a camera whose model the catalogue does not have as ONVIF gives it', async () => {
+    answers = {
+      [ONVIF_PATHS.connect]: () => ({ ok: true, session: session([H264_MAIN], { device: { manufacturer: 'Acme', model: 'X1', firmwareVersion: '', serialNumber: '', hardwareId: '' } }), eventTopics: [] }),
+      [ONVIF_PATHS.addresses]: () => ({ ok: true, streams: { Profile_1: 'rtsp://192.168.1.24:554/live' } }),
+    }
+    await open()
+    found(FOUND)
+    await page.click(page.root.querySelector<HTMLElement>('.cf-onvif-device')!)
+    await signIn('', '')
+    await page.click(page.button(t.continue)!)
+    await settle()
+    expect(page.root.querySelector('.cf-onvif-known')).toBeNull()
+    expect(checkbox(t.doorbell).checked).toBe(false)
+    await page.click(page.button(addText.add)!)
+    expect(page.camera(1)).not.toHaveProperty('template')
   })
 
   it('drops an answer that comes after the user went back', async () => {

@@ -54,6 +54,7 @@ describe('adding a camera by its model', () => {
         source: '-rtsp_transport tcp -re -i rtsp://admin:pa$$word@192.168.1.30:554/h264Preview_01_main',
         stillImageSource: '-i http://192.168.1.30/cgi-bin/api.cgi?cmd=Snap&channel=0&rs=snapshot&user=admin&password=pa$$word',
       },
+      template: 'reolink/rlc-410w',
     })
   })
 
@@ -100,6 +101,7 @@ describe('adding a camera by its model', () => {
         subSource: '-rtsp_transport tcp -i rtsp://viewer:pw@nvr.local:554/Streaming/Channels/302',
         stillImageSource: '-i http://viewer:pw@nvr.local/ISAPI/Streaming/channels/301/picture',
       },
+      template: 'hikvision/generic',
     })
   })
 

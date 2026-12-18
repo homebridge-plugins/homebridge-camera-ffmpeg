@@ -3,28 +3,14 @@ import type { JSX } from 'preact'
 import type { SearchResult } from '../../catalog/search.js'
 import type { Catalog, Template } from '../../catalog/types.js'
 
-import { useEffect, useId, useMemo, useState } from 'preact/hooks'
+import { useId, useMemo } from 'preact/hooks'
 
 import { isPattern } from '../../catalog/expand.js'
-import { loadCatalog } from '../../catalog/load.js'
+import { useCatalog } from '../../catalog/load.js'
 import { searchCatalog } from '../../catalog/search.js'
 import { Icon } from '../../icons.js'
 import { modelText as t } from '../../strings.js'
-import { useMounted } from '../../useMounted.js'
 import { protocolOf } from './model.js'
-
-/** The catalogue as the page has it: loading, loaded, or not loaded. */
-export function useCatalog(): Catalog | 'loading' | 'failed' {
-  const [catalog, setCatalog] = useState<Catalog | 'loading' | 'failed'>('loading')
-  const mounted = useMounted()
-  useEffect(() => {
-    loadCatalog().then(
-      loaded => mounted.current && setCatalog(loaded),
-      () => mounted.current && setCatalog('failed'),
-    )
-  }, [])
-  return catalog
-}
 
 /** A model's name as the list shows it: the brand in bold. */
 export function ModelName({ template }: { template: Template }): JSX.Element {

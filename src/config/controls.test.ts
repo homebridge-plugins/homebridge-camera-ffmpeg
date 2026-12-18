@@ -163,7 +163,7 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
   { tab: 'Camera', control: 'Also update the password in the stream addresses', keys: ['videoConfig.source', 'videoConfig.subSource', 'videoConfig.stillImageSource'], by: ['advanced.source', 'advanced.subSource', 'snapshots.still'] },
   { tab: 'Camera', control: 'Refresh from Camera', keys: ['videoConfig.source', 'videoConfig.subSource', 'manufacturer', 'model', 'serialNumber', 'firmwareRevision'], by: ['advanced.source', 'advanced.subSource', 'camera.manufacturer', 'camera.model', 'camera.serialNumber', 'camera.firmwareRevision'] },
   { tab: 'Camera', control: 'Fill from Camera', keys: ['manufacturer', 'model', 'serialNumber', 'firmwareRevision'], by: ['camera.manufacturer', 'camera.model', 'camera.serialNumber', 'camera.firmwareRevision'] },
-  { tab: 'Camera', control: 'Set up from: <model>', keys: ['template'], none: 'templates come with M10' },
+  { tab: 'Camera', control: 'Set up from: <model>', keys: ['template'], by: ['camera.template'] },
   { tab: 'Camera', control: 'Shown in the Home app', keys: ['manufacturer', 'model', 'serialNumber', 'firmwareRevision'], by: ['camera.manufacturer', 'camera.model', 'camera.serialNumber', 'camera.firmwareRevision'] },
   { tab: 'Video', control: 'How video reaches HomeKit', keys: ['videoConfig.vcodec'], by: ['video.encoder'] },
   { tab: 'Video', control: 'Graphics chip options in the source', keys: ['videoConfig.source'], by: ['video.gpuDevice'] },
@@ -260,7 +260,7 @@ describe('the control map', () => {
     const covered = MAP.filter(row => 'by' in row).length
     const left = MAP.filter(row => 'none' in row && row.keys.length > 0).map(row => row.control)
     // Controls with keys that no entry writes yet, each for a later milestone.
-    expect(left).toEqual(['Set up from: <model>', 'HomeKit camera type'])
-    expect(covered).toBe(57)
+    expect(left).toEqual(['HomeKit camera type'])
+    expect(covered).toBe(58)
   })
 })

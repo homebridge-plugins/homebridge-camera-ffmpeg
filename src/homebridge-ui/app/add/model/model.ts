@@ -93,6 +93,7 @@ export function modelCamera(template: Template, choice: ModelChoice): Record<str
       ...(template.mapvideo !== undefined && { mapvideo: template.mapvideo }),
       ...(template.mapaudio !== undefined && { mapaudio: template.mapaudio }),
     },
+    template: template.id,
   }
 }
 

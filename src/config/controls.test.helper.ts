@@ -16,6 +16,8 @@ const HAND_MADE: Array<Record<string, unknown>> = [
   { name: 'No video settings' },
   // The classic form writes `events: false` into every camera's onvif block, linked or not.
   { name: 'Saved by the classic form', motion: false, videoConfig: { source: '-i rtsp://192.168.1.42/live', debug: false }, onvif: { events: false } },
+  // Set up from a camera model, then saved by the classic form.
+  { name: 'Set up from a model', manufacturer: 'Reolink', model: 'RLC-410W', template: 'reolink/rlc-410w', motion: false, videoConfig: { source: '-rtsp_transport tcp -re -i rtsp://admin:hunter2@192.168.1.43:554/h264Preview_01_main', debug: false }, onvif: { events: false } },
   {
     name: 'Linked to ONVIF',
     videoConfig: { source: '-rtsp_transport tcp -i rtsp://admin:hunter2@192.168.1.40:554/Streaming/Channels/101', subSource: '-rtsp_transport tcp -i rtsp://admin:hunter2@192.168.1.40:554/Streaming/Channels/102' },
