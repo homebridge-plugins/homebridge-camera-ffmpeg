@@ -130,6 +130,12 @@ describe('the Sound tab', () => {
       expect(page.videoConfig().talkback).toEqual({ type: 'hikvision', host: '192.0.2.61', username: 'talker', password: 'S3ntinel-talk', channel: 2, https: true })
       expect(status()).toContain(t.talksTo('192.0.2.61:443', 'override', 2, true))
       expect(shown()).not.toContain('S3ntinel')
+      // Nor in Config changes, nor in the list of unsaved changes.
+      const changes = [...page.root.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.startsWith('Config changes ('))!
+      await page.click(changes)
+      expect(page.root.querySelector('.cf-json')!.textContent).toContain('"password": "\u2022\u2022\u2022\u2022\u2022\u2022"')
+      expect(shown()).not.toContain('S3ntinel')
+      await page.click(changes)
       await page.type(page.field(t.speakerPort), '0')
       expect(page.root.textContent).toContain(t.portProblem)
       expect((page.button(t.testTone) as HTMLButtonElement).disabled).toBe(true)
