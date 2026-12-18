@@ -10,8 +10,9 @@ theme: minima
 
 header_pages:
   - settings.md
-  - configuration.md
+  - onvif.md
   - automation.md
+  - configuration.md
   - configs.md
   - troubleshooting.md
 
