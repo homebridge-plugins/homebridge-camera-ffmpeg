@@ -410,7 +410,59 @@
 
 .cf-preview-bottom {
   bottom: 8px;
-  justify-content: flex-end;
+}
+
+.cf-preview-spacer {
+  flex: 1;
+}
+
+/* The sound: a button and a meter, green to -12 dB, orange to -3 dB, red above. */
+.cf-sound {
+  gap: 6px;
+  padding-left: 2px;
+}
+
+.cf-sound .cf-icon-button {
+  width: 22px;
+  height: 22px;
+  color: #ffffff;
+}
+
+.cf-meter {
+  position: relative;
+  width: 100px;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.cf-meter-level {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #43a047;
+}
+
+.cf-meter-level.cf-meter-high {
+  background: #fb8c00;
+}
+
+.cf-meter-level.cf-meter-loud {
+  background: #e53935;
+}
+
+.cf-meter-peak {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: #ffffff;
+}
+
+.cf-meter-number {
+  min-width: 44px;
+  font-variant-numeric: tabular-nums;
 }
 
 .cf-preview-notice {

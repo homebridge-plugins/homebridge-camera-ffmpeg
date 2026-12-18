@@ -2,6 +2,7 @@ import type { JSX } from 'preact'
 
 import type { PreviewMode, PreviewSimulation } from '../protocol.js'
 import type { Host } from './host.js'
+import type { SoundOutput } from './player/audio.js'
 import type { PlayerOptions } from './player/client.js'
 
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
@@ -9,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { PREVIEW_SIMULATIONS } from '../protocol.js'
 import { Icon } from './icons.js'
 import { PreviewPlayer } from './player/client.js'
+import { SILENCE_DB } from './player/sound.js'
 import { statRows } from './previewStats.js'
 import { failureText, previewText } from './strings.js'
 
@@ -41,6 +43,54 @@ async function copyText(text: string, fallback: HTMLElement | null): Promise<boo
     } catch {}
   }
   return false
+}
+
+/** Where a level sits on the meter, from silence to full scale. */
+function meterPercent(db: number): number {
+  return Math.max(0, Math.min(100, (db - SILENCE_DB) / -SILENCE_DB * 100))
+}
+
+/**
+ * The level of the sound, worked out from the samples whether the sound is on or not, and the
+ * button that turns it on. Off at first.
+ */
+function SoundMeter({ output, failed }: { output: SoundOutput, failed: boolean }): JSX.Element {
+  const muted = output.muted.value
+  const level = output.level.value
+  const zone = level >= -3 ? 'cf-meter-loud' : level >= -12 ? 'cf-meter-high' : ''
+  return (
+    <span class="cf-chip cf-sound">
+      <button
+        type="button"
+        class="cf-icon-button"
+        aria-label={muted ? previewText.soundOn : previewText.soundOff}
+        title={muted ? previewText.soundOn : previewText.soundOff}
+        // In the click itself: a browser lets a page start sound only then.
+        onClick={() => output.setMuted(!muted)}
+      >
+        <Icon name={muted ? 'muted' : 'sound'} size={16} />
+      </button>
+      {failed
+        ? <span>{previewText.soundFailed}</span>
+        : (
+            <>
+              <span
+                class="cf-meter"
+                role="meter"
+                aria-label={previewText.soundLevel}
+                aria-valuemin={SILENCE_DB}
+                aria-valuemax={0}
+                aria-valuenow={Math.round(level)}
+                aria-valuetext={previewText.decibels(level)}
+              >
+                <span class={`cf-meter-level ${zone}`} style={{ width: `${meterPercent(level)}%` }} />
+                <span class="cf-meter-peak" style={{ left: `${meterPercent(output.peak.value)}%` }} />
+              </span>
+              <span class="cf-meter-number" aria-hidden="true">{previewText.decibels(level)}</span>
+            </>
+          )}
+    </span>
+  )
 }
 
 /**
@@ -208,6 +258,8 @@ export function PreviewPanel({ host, camera, playerOptions }: { host: Host, came
             </div>
             {player?.keyframesOnly.value && <div class="cf-preview-notice" role="status">{previewText.keyframesOnly}</div>}
             <div class="cf-preview-bottom">
+              {player?.soundFormat.value && <SoundMeter output={player.sound} failed={player.soundError.value !== undefined} />}
+              <span class="cf-preview-spacer" />
               {playerEntry && <span class="cf-chip" title={previewText.playerHints[playerEntry.name]}>{previewText.players[playerEntry.name]}</span>}
               {canExtend && (
                 <button

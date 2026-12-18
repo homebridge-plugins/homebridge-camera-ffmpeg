@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { PreviewEvent } from '../protocol.js'
+import type { SoundContext } from './player/audio.js'
 import type { FromWorker, ToWorker } from './player/workerProtocol.js'
 import type { PreviewCamera } from './PreviewPanel.js'
 
@@ -42,6 +43,7 @@ describe('the preview panel', () => {
         host={connected}
         camera={shown}
         playerOptions={{
+          sound: { createContext: () => ({ state: 'suspended', resume: async () => {}, suspend: async () => {}, close: async () => {} }) as unknown as SoundContext },
           players: async () => [{ name: 'browser', stream: 'h264', decoder: 'wasm', probe: async () => true }],
           createWorker: () => {
             worker = new FakeWorker()
@@ -187,6 +189,29 @@ describe('the preview panel', () => {
       render(null, root)
     })
     expect(requests.at(-1)).toEqual([PREVIEW_PATHS.stop, { id: 'p1' }])
+  })
+
+  it('shows how loud the sound is while it is off, and turns it on with a click', async () => {
+    await show()
+    await play()
+    expect(root.querySelector('[role="meter"]')).toBeNull()
+    await send({ t: 'sound-format', format: { codec: 'pcm', sampleRate: 16000, channels: 1 } })
+    const meter = root.querySelector('[role="meter"]')!
+    expect(meter.getAttribute('aria-valuetext')).toBe('\u221260 dB')
+    await act(async () => {
+      worker.reply({ t: 'audio', samples: new Float32Array(160).fill(0.125), sampleRate: 16000 })
+    })
+    expect(meter.getAttribute('aria-valuenow')).toBe('-18')
+    expect(root.querySelector('.cf-meter-number')?.textContent).toBe('\u221218 dB')
+    expect(button('Turn sound on')).toBeDefined()
+    await act(async () => {
+      button('Turn sound on')!.click()
+    })
+    expect(button('Turn sound off')).toBeDefined()
+    await act(async () => {
+      worker.reply({ t: 'error', what: 'sound', message: 'Decoder closed' })
+    })
+    expect(root.querySelector('.cf-sound')?.textContent).toBe('The sound could not be played.')
   })
 
   it('shows the figures the server sends', async () => {

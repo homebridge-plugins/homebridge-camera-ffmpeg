@@ -6,7 +6,9 @@ import { readFile } from 'node:fs/promises'
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { AccessUnitSplitter } from '../../server/bitstream.js'
+import { AccessUnitSplitter, MatroskaSoundReader } from '../../server/bitstream.js'
+import { packetFormat } from '../../server/preview.js'
+import { peakDb } from './sound.js'
 
 vi.mock('./vendor.js', async importOriginal => ({
   ...await importOriginal<typeof import('./vendor.js')>(),
@@ -84,7 +86,7 @@ describe('the decoder\'s worker', () => {
   it('loads the WebAssembly decoder from the vendor folder and decodes H.264 into pictures that fit', async () => {
     listener({ data: { t: 'init', decoder: 'wasm', width: 160, height: 160 } })
     const [ready] = await next('ready')
-    expect(ready).toEqual({ t: 'ready', sound: [] })
+    expect(ready).toEqual({ t: 'ready', sound: ['opus', 'aac', 'g711'] })
     expect(fetched).toEqual([expect.stringMatching(/\/public\/vendor\/libav\/libav-[^/]+\.wasm\.wasm$/)])
 
     const splitter = new AccessUnitSplitter()
@@ -95,4 +97,60 @@ describe('the decoder\'s worker', () => {
     expect(frames[0]).toMatchObject({ n: 1, width: 320, height: 240, bitmap: { width: 160, height: 120 } })
     expect(messages.filter(message => message.t === 'error')).toEqual([])
   }, 30_000)
+
+  async function hear(fixture: string): Promise<{ rate: number, samples: number, peak: number }> {
+    messages.length = 0
+    const reader = new MatroskaSoundReader()
+    const packets = reader.push(await readFile(new URL(`../../server/fixtures/${fixture}`, import.meta.url)))
+    const format = packetFormat(reader.track!, ['opus', 'aac', 'g711'])!
+    listener({ data: { t: 'sound-format', format } })
+    listener({ data: { t: 'sound', packets: packets.map(packet => [packet.ms, new Uint8Array(packet.data).buffer]) } })
+    await vi.waitFor(() => {
+      const heard = messages.filter(message => message.t === 'audio').reduce((total, message) => total + message.samples.length, 0)
+      if (heard < 4000) {
+        throw new Error(`${heard} samples: ${JSON.stringify(messages.filter(message => message.t !== 'audio'))}`)
+      }
+    }, { timeout: 10_000, interval: 20 })
+    const audio = messages.filter(message => message.t === 'audio') as Array<Extract<FromWorker, { t: 'audio' }>>
+    const all = new Float32Array(audio.reduce((total, message) => total + message.samples.length, 0))
+    let offset = 0
+    for (const message of audio) {
+      all.set(message.samples, offset)
+      offset += message.samples.length
+    }
+    expect(messages.filter(message => message.t === 'error')).toEqual([])
+    return { rate: audio[0]!.sampleRate, samples: all.length, peak: Math.round(peakDb(all)) }
+  }
+
+  it('decodes a camera\'s AAC with its configuration', async () => {
+    // camera-aac.mka: 16 kHz mono AAC-LC of a sine at -18 dB, 17 packets of 1024 samples.
+    expect(await hear('camera-aac.mka')).toMatchObject({ rate: 16000, samples: 17 * 1024 })
+  })
+
+  it('decodes Opus, at the rate the decoder gives', async () => {
+    // HomeKit asks for 24 kHz; libopus decodes at 48 kHz.
+    const heard = await hear('sine-opus.mka')
+    expect(heard.rate).toBe(48000)
+    expect(heard.peak).toBeGreaterThan(-24)
+  })
+
+  it('mixes the channels of stereo Opus into one', async () => {
+    // sine-opus-stereo.mka: a sine at -18 dB on the left, silence on the right.
+    const heard = await hear('sine-opus-stereo.mka')
+    expect(heard.rate).toBe(48000)
+    expect(heard.peak).toBeGreaterThanOrEqual(-26)
+    expect(heard.peak).toBeLessThanOrEqual(-22)
+  })
+
+  it('decodes G.711 by table', async () => {
+    expect(await hear('sine-mulaw.mka')).toEqual({ rate: 8000, samples: 4000, peak: -18 })
+  })
+
+  it('reads PCM', async () => {
+    messages.length = 0
+    listener({ data: { t: 'sound-format', format: { codec: 'pcm', sampleRate: 16000, channels: 1 } } })
+    listener({ data: { t: 'pcm', data: new Uint8Array([0x00, 0x40, 0x00, 0xC0]).buffer } })
+    await next('audio')
+    expect(messages[0]).toMatchObject({ t: 'audio', sampleRate: 16000, samples: new Float32Array([0.5, -0.5]) })
+  })
 })

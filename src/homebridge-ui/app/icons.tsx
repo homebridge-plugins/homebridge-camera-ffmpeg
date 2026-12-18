@@ -22,6 +22,18 @@ const SHAPES = {
   ),
   close: <path d="M18 6L6 18M6 6l12 12" />,
   play: <path d="M8 5v14l11-7z" />,
+  sound: (
+    <>
+      <path d="M4 9h4l5-4v14l-5-4H4z" />
+      <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />
+    </>
+  ),
+  muted: (
+    <>
+      <path d="M4 9h4l5-4v14l-5-4H4z" />
+      <path d="M17 9.5l5 5M22 9.5l-5 5" />
+    </>
+  ),
   error: (
     <>
       <circle cx="12" cy="12" r="9" />

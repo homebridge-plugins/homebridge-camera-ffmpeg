@@ -2,14 +2,18 @@
  * The preview's decoder, in a Worker so that decoding never holds up the page. It decodes H.264
  * with the browser's own WebCodecs, or with the same API over libav.js compiled to WebAssembly
  * where the browser lends a page none (plain HTTP), and sends back pictures scaled to the canvas.
+ * Sound comes back as samples: AAC and Opus through an AudioDecoder (the browser's, or libav.js's
+ * where the browser has none for the codec), G.711 and PCM through tables.
  *
- * The libav.js files are loaded here, by URL, only when the page asks for the WebAssembly decoder.
+ * The libav.js files are loaded here, by URL, only when a decoder needs them.
  */
+import type { PreviewSoundFormat, SoundCodec } from '../../protocol.js'
 import type { DecoderKind, FromWorker, ToWorker } from './workerProtocol.js'
 
 import * as polyfill from 'libavjs-webcodecs-polyfill'
 
 import { avcCodecString } from './h264.js'
+import { decodeG711, decodeS16le, toMono } from './sound.js'
 import { LIBAV_FOLDER, LIBAV_NAME } from './vendor.js'
 
 // The Worker's global scope; the DOM library this project compiles with does not describe it.
@@ -45,11 +49,22 @@ function post(message: FromWorker, transfer: Array<Transferable> = []): void {
   self.postMessage(message, transfer)
 }
 
+let wasm: Promise<void> | undefined
+
+/** Loads libav.js once, for the first decoder that needs it. */
+function loadWasmOnce(): Promise<void> {
+  wasm ??= loadWasm()
+  wasm.catch(() => {
+    wasm = undefined
+  })
+  return wasm
+}
+
 /**
  * Loads libav.js from the plugin's own files. The WebAssembly is fetched and compiled here, from
  * an ArrayBuffer, so neither its MIME type nor a blob: URL matters to the page's content policy.
  */
-async function loadWasm(): Promise<Codecs> {
+async function loadWasm(): Promise<void> {
   const base = new URL(LIBAV_FOLDER, import.meta.url).href
   const response = await fetch(`${base}${LIBAV_NAME}.wasm.wasm`)
   if (!response.ok) {
@@ -72,6 +87,10 @@ async function loadWasm(): Promise<Codecs> {
       }),
     },
   })
+}
+
+async function wasmCodecs(): Promise<Codecs> {
+  await loadWasmOnce()
   return {
     VideoDecoder: polyfill.VideoDecoder as unknown as typeof VideoDecoder,
     EncodedVideoChunk: polyfill.EncodedVideoChunk as unknown as typeof EncodedVideoChunk,
@@ -138,15 +157,139 @@ function decodeVideo(message: Extract<ToWorker, { t: 'video' }>): void {
   video.decode(new codecs.EncodedVideoChunk({ type: message.key ? 'key' : 'delta', timestamp: message.n * TIMESTAMP_STEP, data }))
 }
 
+/**
+ * The sound every player takes as packets: the browser's AudioDecoder where it has one for the
+ * codec, libav.js where it does not, and tables for G.711.
+ */
+const SOUND_CODECS: Array<SoundCodec> = ['opus', 'aac', 'g711']
+
+interface SoundDecoder {
+  decoder: AudioDecoder
+  EncodedAudioChunk: typeof EncodedAudioChunk
+}
+
+let soundFormat: PreviewSoundFormat | undefined
+let sound: Promise<SoundDecoder> | undefined
+let soundFailed = false
+
+function base64Bytes(text: string): Uint8Array {
+  const binary = atob(text)
+  return Uint8Array.from(binary, character => character.charCodeAt(0))
+}
+
+function postSamples(samples: Float32Array, sampleRate: number): void {
+  if (samples.length > 0) {
+    post({ t: 'audio', samples, sampleRate }, [samples.buffer])
+  }
+}
+
+function soundError(error: unknown): void {
+  if (!soundFailed) {
+    soundFailed = true
+    post({ t: 'error', what: 'sound', message: error instanceof Error ? error.message : String(error) })
+  }
+}
+
+/** Interleaved sample formats, as typed arrays, and how to bring them to -1..1. */
+const INTERLEAVED = {
+  u8: { Samples: Uint8Array, zero: 0x80, scale: 0x80 },
+  s16: { Samples: Int16Array, zero: 0, scale: 0x8000 },
+  s32: { Samples: Int32Array, zero: 0, scale: 0x80000000 },
+  f32: { Samples: Float32Array, zero: 0, scale: 1 },
+} as const
+
+/** Decoded sound, every channel mixed to one; the rate is the decoder's, not the container's. */
+function audioOutput(data: AudioData): void {
+  try {
+    const frames = data.numberOfFrames
+    const channels = data.numberOfChannels
+    const interleaved = INTERLEAVED[data.format as keyof typeof INTERLEAVED] as (typeof INTERLEAVED)[keyof typeof INTERLEAVED] | undefined
+    if (interleaved) {
+      // Copied as it is and converted here: libav.js's AudioData converts only the first channel
+      // of interleaved sound (libopus decodes to interleaved) correctly.
+      const raw = new interleaved.Samples(frames * channels)
+      data.copyTo(raw, { planeIndex: 0 })
+      const samples = interleaved.scale === 1 && interleaved.zero === 0
+        ? raw as Float32Array
+        : Float32Array.from(raw, sample => (sample - interleaved.zero) / interleaved.scale)
+      postSamples(toMono(samples, channels), data.sampleRate)
+      return
+    }
+    const mono = new Float32Array(frames)
+    const plane = new Float32Array(frames)
+    for (let channel = 0; channel < channels; channel++) {
+      data.copyTo(plane, { planeIndex: channel, format: 'f32-planar' })
+      for (let i = 0; i < frames; i++) {
+        mono[i]! += plane[i]! / channels
+      }
+    }
+    postSamples(mono, data.sampleRate)
+  } finally {
+    data.close()
+  }
+}
+
+/**
+ * An AudioDecoder for AAC or Opus packets. Opus gets no description: libav.js turns down the
+ * OpusHead that Matroska carries, and without one every decoder takes the usual layout of one or
+ * two channels, which is what cameras and HomeKit send.
+ */
+async function openSound(format: Extract<PreviewSoundFormat, { codec: 'opus' | 'aac' }>): Promise<SoundDecoder> {
+  const description = format.codec === 'aac' && format.config ? base64Bytes(format.config) : undefined
+  const base = { sampleRate: format.sampleRate ?? 48000, numberOfChannels: format.channels ?? 1 }
+  const init = { output: audioOutput, error: soundError }
+  if (kind === 'native' && typeof AudioDecoder !== 'undefined') {
+    // The object type, in the first five bits of the AAC configuration: LC, HE or HE v2.
+    const codec = format.codec === 'opus' ? 'opus' : `mp4a.40.${description ? description[0]! >> 3 : 2}`
+    const config: AudioDecoderConfig = { codec, ...base, ...(description ? { description } : {}) }
+    const supported = await AudioDecoder.isConfigSupported(config).catch(() => ({ supported: false }))
+    if (supported.supported) {
+      const decoder = new AudioDecoder(init)
+      decoder.configure(config)
+      return { decoder, EncodedAudioChunk }
+    }
+  }
+  await loadWasmOnce()
+  const Decoder = polyfill.AudioDecoder as unknown as typeof AudioDecoder
+  const decoder = new Decoder(init)
+  decoder.configure({
+    ...base,
+    ...(format.codec === 'aac' ? { codec: { libavjs: { codec: 'aac' } }, description } : { codec: 'opus' }),
+  } as unknown as AudioDecoderConfig)
+  return { decoder, EncodedAudioChunk: polyfill.EncodedAudioChunk as unknown as typeof EncodedAudioChunk }
+}
+
+function soundPackets(packets: Array<[number, ArrayBuffer]>): void {
+  const format = soundFormat
+  if (!format || soundFailed) {
+    return
+  }
+  if (format.codec === 'g711') {
+    for (const [, data] of packets) {
+      postSamples(toMono(decodeG711(new Uint8Array(data), format.law), format.channels), format.sampleRate)
+    }
+    return
+  }
+  if (format.codec === 'pcm') {
+    return
+  }
+  sound ??= openSound(format)
+  sound.then(({ decoder, EncodedAudioChunk: Chunk }) => {
+    for (const [ms, data] of packets) {
+      decoder.decode(new Chunk({ type: 'key', timestamp: ms * 1000, data }))
+    }
+  }).catch(soundError)
+}
+
 self.addEventListener('message', (event: MessageEvent<ToWorker>) => {
   const message = event.data
   switch (message.t) {
     case 'init':
       kind = message.decoder
       size = { width: message.width, height: message.height }
-      Promise.resolve(kind === 'native' ? nativeCodecs() : loadWasm()).then((loaded) => {
+      Promise.resolve(kind === 'native' ? nativeCodecs() : wasmCodecs()).then((loaded) => {
         codecs = loaded
-        post({ t: 'ready', sound: [] })
+        post({ t: 'ready', sound: SOUND_CODECS })
       }, (error: unknown) => {
         post({ t: 'failed', message: error instanceof Error ? error.message : String(error) })
       })
@@ -160,8 +303,24 @@ self.addEventListener('message', (event: MessageEvent<ToWorker>) => {
         waitForKey = true
       }
       break
+    case 'sound-format':
+      // A new format is a new stream: the decoder of the last one goes.
+      void sound?.then(({ decoder }) => decoder.state !== 'closed' && decoder.close()).catch(() => {})
+      sound = undefined
+      soundFailed = false
+      soundFormat = message.format
+      break
+    case 'sound':
+      soundPackets(message.packets)
+      break
+    case 'pcm':
+      if (soundFormat?.codec === 'pcm') {
+        postSamples(decodeS16le(new Uint8Array(message.data)), soundFormat.sampleRate)
+      }
+      break
     case 'close':
       video?.close()
+      void sound?.then(({ decoder }) => decoder.close()).catch(() => {})
       self.close()
       break
   }

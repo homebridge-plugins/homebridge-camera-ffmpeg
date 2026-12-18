@@ -12,7 +12,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { previewCommand } from '../../ffmpeg/preview.js'
 import { killAllFfmpeg, runningFfmpegCount } from '../../ffmpegRunner.js'
-import { configuredFfmpeg, PreviewRequestError, PreviewService, quietPreviewRequests } from './preview.js'
+import { MatroskaSoundReader } from './bitstream.js'
+import { configuredFfmpeg, packetFormat, PreviewRequestError, PreviewService, quietPreviewRequests } from './preview.js'
 
 const fixtures = fileURLToPath(new URL('./fixtures/', import.meta.url))
 const ffmpegFixtures = fileURLToPath(new URL('../../ffmpeg/fixtures/', import.meta.url))
@@ -334,5 +335,39 @@ describe('the server\'s log', () => {
     target.log('Incoming Request:', '/runtime')
     target.log('something else')
     expect(lines).toEqual([['Incoming Request:', '/runtime'], ['something else']])
+  })
+})
+
+describe('the preview\'s sound, by mode and source', () => {
+  const ALL = ['opus', 'aac', 'g711'] as const
+  const track = (fixture: string) => {
+    const reader = new MatroskaSoundReader()
+    reader.push(readFileSync(join(fixtures, fixture)))
+    return reader.track!
+  }
+
+  it('sends a camera\'s AAC-LC and Opus as they are', () => {
+    expect(packetFormat(track('camera-aac.mka'), [...ALL])).toEqual({ codec: 'aac', config: 'FAhW5QA=', sampleRate: 16000, channels: 1 })
+    expect(packetFormat(track('sine-opus.mka'), [...ALL])).toMatchObject({ codec: 'opus', sampleRate: 24000, channels: 1 })
+    expect(packetFormat(track('sine-opus-stereo.mka'), [...ALL])).toMatchObject({ codec: 'opus', sampleRate: 48000, channels: 2 })
+  })
+
+  it('sends a camera\'s G.711 as it is, for the page\'s table', () => {
+    expect(packetFormat(track('sine-mulaw.mka'), [...ALL])).toEqual({ codec: 'g711', law: 'mu', sampleRate: 8000, channels: 1 })
+    expect(packetFormat({ codecId: 'A_MS/ACM', codecPrivate: Buffer.from([6, 0]), sampleRate: 8000, channels: 1 }, [...ALL])).toMatchObject({ codec: 'g711', law: 'a' })
+  })
+
+  it('leaves other codecs, and what the page cannot decode, to the PCM the server makes', () => {
+    // AAC-ELD: object type 39, written as 31 and then 7.
+    expect(packetFormat({ codecId: 'A_AAC', codecPrivate: Buffer.from([0xF8, 0xE6, 0x20]), sampleRate: 16000, channels: 1 }, [...ALL])).toBeUndefined()
+    expect(packetFormat({ codecId: 'A_MPEG/L3', sampleRate: 16000, channels: 1 }, [...ALL])).toBeUndefined()
+    expect(packetFormat({ codecId: 'A_PCM/INT/LIT', sampleRate: 16000, channels: 1 }, [...ALL])).toBeUndefined()
+    expect(packetFormat(track('camera-aac.mka'), ['opus', 'g711'])).toBeUndefined()
+    expect(packetFormat(track('sine-mulaw.mka'), ['opus', 'aac'])).toBeUndefined()
+  })
+
+  it('sends HomeKit\'s Opus as it is', () => {
+    // What HomeKit gets offers the page Opus only; its AAC-ELD goes as PCM (see "sends AAC-ELD for HomeKit as PCM").
+    expect(packetFormat(track('sine-opus.mka'), ['opus'])).toMatchObject({ codec: 'opus', sampleRate: 24000 })
   })
 })

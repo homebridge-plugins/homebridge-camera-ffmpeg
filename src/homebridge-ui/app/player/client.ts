@@ -12,16 +12,19 @@ import type {
   PreviewFailure,
   PreviewMode,
   PreviewSimulation,
+  PreviewSoundFormat,
   PreviewStarted,
   PreviewStats,
 } from '../../protocol.js'
 import type { Host } from '../host.js'
+import type { SoundOutputOptions } from './audio.js'
 import type { PlayerEntry } from './players.js'
 import type { FromWorker, ToWorker } from './workerProtocol.js'
 
 import { signal } from '@preact/signals'
 
 import { PREVIEW_EVENT, PREVIEW_PATHS } from '../../protocol.js'
+import { SoundOutput } from './audio.js'
 import { joinBase64 } from './h264.js'
 import { usablePlayers } from './players.js'
 
@@ -47,6 +50,7 @@ export interface PlayerOptions {
   /** How long the page may be hidden before the preview stops. */
   hiddenMs?: number
   now?: () => number
+  sound?: SoundOutputOptions
 }
 
 /** How far behind the decoder may fall before the page asks for keyframes only, and fails. */
@@ -79,6 +83,11 @@ export class PreviewPlayer {
   readonly keyframesOnly = signal(false)
   readonly endReason: Signal<EndReason | undefined> = signal(undefined)
   readonly failure: Signal<PreviewFailureState | undefined> = signal(undefined)
+  /** How the sound arrives, once the server says; none for a camera without sound. */
+  readonly soundFormat: Signal<PreviewSoundFormat | undefined> = signal(undefined)
+  /** Why the sound cannot be played, when it cannot. */
+  readonly soundError: Signal<string | undefined> = signal(undefined)
+  readonly sound: SoundOutput
 
   private worker?: Worker
   private id?: string
@@ -106,6 +115,7 @@ export class PreviewPlayer {
 
   constructor(private readonly host: Host, private readonly canvas: HTMLCanvasElement, private readonly options: PlayerOptions = {}) {
     this.now = options.now ?? (() => performance.now())
+    this.sound = new SoundOutput(options.sound)
     this.stopListening = host.onEvent(PREVIEW_EVENT, data => this.event(data as PreviewEvent))
     document.addEventListener('visibilitychange', this.visibility)
   }
@@ -181,6 +191,8 @@ export class PreviewPlayer {
     this.firstPostedAt = undefined
     this.lastSent = 0
     this.waitForKey = true
+    this.soundFormat.value = undefined
+    this.sound.reset()
     this.phase.value = 'loading'
     void this.tryPlayers(this.run, this.index + 1, message)
   }
@@ -210,6 +222,7 @@ export class PreviewPlayer {
   /** Stops for good: the panel is gone. */
   dispose(): void {
     this.stop()
+    this.sound.close()
     this.stopListening()
     document.removeEventListener('visibilitychange', this.visibility)
   }
@@ -224,6 +237,9 @@ export class PreviewPlayer {
     this.keyframesOnly.value = false
     this.endReason.value = undefined
     this.failure.value = undefined
+    this.soundFormat.value = undefined
+    this.soundError.value = undefined
+    this.sound.reset()
     this.pieces.clear()
     this.early = []
     this.pending = []
@@ -315,9 +331,20 @@ export class PreviewPlayer {
         this.stats.value = { ...this.stats.value, ...event.stats, report: event.stats.report ?? this.stats.value?.report }
         break
       case 'sound-format':
-      case 'sound':
-      case 'pcm':
+        this.soundFormat.value = event.format
+        this.soundError.value = undefined
+        this.post({ t: 'sound-format', format: event.format })
         break
+      case 'sound': {
+        const packets = event.packets.map(([ms, data]): [number, ArrayBuffer] => [ms, toArrayBuffer(joinBase64([data]))])
+        this.post({ t: 'sound', packets }, packets.map(([, data]) => data))
+        break
+      }
+      case 'pcm': {
+        const data = toArrayBuffer(joinBase64([event.data]))
+        this.post({ t: 'pcm', data }, [data])
+        break
+      }
       case 'end':
         if (event.reason === 'failed') {
           this.id = undefined
@@ -368,7 +395,18 @@ export class PreviewPlayer {
       case 'frame':
         this.draw(message)
         break
+      case 'audio':
+        try {
+          this.sound.push(message.samples, message.sampleRate)
+        } catch (error) {
+          // A browser that cannot make a buffer at this rate, say: the meter goes on, the sound not.
+          this.soundError.value ??= error instanceof Error ? error.message : String(error)
+        }
+        break
       case 'error':
+        if (message.what === 'sound') {
+          this.soundError.value = message.message
+        }
         if (message.what === 'video') {
           if (this.phase.value === 'connecting') {
             this.fallThrough(message.message)

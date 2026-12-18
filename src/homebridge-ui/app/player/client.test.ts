@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type { PreviewEvent } from '../../protocol.js'
 import type { Host } from '../host.js'
+import type { SoundContext } from './audio.js'
 import type { PlayerEntry } from './players.js'
 import type { FromWorker, ToWorker } from './workerProtocol.js'
 
@@ -336,6 +337,65 @@ describe('the preview player', () => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
     expect(player.phase.value).toBe('ended')
     expect(player.endReason.value).toBe('hidden')
+  })
+
+  it('hands the sound to the decoder and plays what comes back', async () => {
+    create()
+    await player.start(request)
+    send({ id: 'p1', t: 'sound-format', format: { codec: 'g711', law: 'mu', sampleRate: 8000, channels: 1 } } as PreviewEvent)
+    send({ id: 'p1', t: 'sound', packets: [[0, btoa('\u00FF\u0080')], [20, btoa('\u007F')]] } as PreviewEvent)
+    send({ id: 'p1', t: 'pcm', data: btoa('\u0000\u0040') } as PreviewEvent)
+    expect(player.soundFormat.value).toEqual({ codec: 'g711', law: 'mu', sampleRate: 8000, channels: 1 })
+    const sound = workers[0]!.posted.filter(message => message.t !== 'init')
+    expect(sound.map(message => message.t)).toEqual(['sound-format', 'sound', 'pcm'])
+    const packets = (sound[1] as Extract<ToWorker, { t: 'sound' }>).packets
+    expect(packets.map(([ms, data]) => [ms, [...new Uint8Array(data)]])).toEqual([[0, [0xFF, 0x80]], [20, [0x7F]]])
+    expect([...new Uint8Array((sound[2] as Extract<ToWorker, { t: 'pcm' }>).data)]).toEqual([0x00, 0x40])
+    workers[0]!.reply({ t: 'audio', samples: new Float32Array(800).fill(0.5), sampleRate: 8000 })
+    expect(player.sound.heard.value).toBe(true)
+    expect(player.sound.level.value).toBeCloseTo(-6.02, 1)
+    workers[0]!.reply({ t: 'error', what: 'sound', message: 'Decoder closed' })
+    expect(player.soundError.value).toBe('Decoder closed')
+    expect(player.phase.value).toBe('connecting')
+  })
+
+  it('says so when the browser cannot play the sound it decoded', async () => {
+    player = new PreviewPlayer(host, document.createElement('canvas'), {
+      players: async () => [browser],
+      createWorker: () => {
+        const worker = new FakeWorker(answers.shift())
+        workers.push(worker)
+        return worker as unknown as Worker
+      },
+      now: () => clock,
+      sound: {
+        createContext: () => ({
+          state: 'running',
+          currentTime: 0,
+          resume: async () => {},
+          close: async () => {},
+          createBuffer: () => {
+            throw new Error('The sample rate is not supported.')
+          },
+        }) as unknown as SoundContext,
+      },
+    })
+    await player.start(request)
+    send({ id: 'p1', t: 'sound-format', format: { codec: 'g711', law: 'a', sampleRate: 8000, channels: 1 } } as PreviewEvent)
+    player.sound.setMuted(false)
+    workers[0]!.reply({ t: 'audio', samples: new Float32Array(160).fill(0.25), sampleRate: 8000 })
+    expect(player.soundError.value).toBe('The sample rate is not supported.')
+    expect(player.sound.level.value).toBeCloseTo(-12.04, 1)
+  })
+
+  it('starts each preview with the meter at rest', async () => {
+    create()
+    await player.start(request)
+    send({ id: 'p1', t: 'sound-format', format: { codec: 'pcm', sampleRate: 16000, channels: 1 } } as PreviewEvent)
+    workers[0]!.reply({ t: 'audio', samples: new Float32Array(10).fill(1), sampleRate: 16000 })
+    await player.start(request)
+    expect(player.soundFormat.value).toBeUndefined()
+    expect(player.sound.heard.value).toBe(false)
   })
 
   it('extends the preview', async () => {
