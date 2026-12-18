@@ -10,6 +10,7 @@ import process, { execPath } from 'node:process'
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { testTrigger } from './homebridge-ui/server/triggerTest.js'
 import { OnvifFailure } from './onvif/client.js'
 import { compileMessagePattern, FfmpegPlatform, isLoopbackHost, parseAutomationUrl, tokenMatches } from './platform.js'
 
@@ -256,6 +257,31 @@ describe('http automation server for localhost only', () => {
     const host = (servers.at(-1)!.address() as { address: string }).address
     expect((await send(port, '/motion?Front%20Door', { host, headers: { Host: `localhost:${port}` } })).status).toBe(200)
     expect((await send(port, '/motion?Front%20Door', { host, headers: { Host: 'attacker.example' } })).status).toBe(403)
+  })
+})
+
+describe('test events from the settings page', () => {
+  it('reach the running plugin as the saved config says, also when it takes only localhost', async () => {
+    const { port } = await startPlatform({ localhttp: true, tokenhttp: 'correct horse' })
+    const folder = mkdtempSync(join(tmpdir(), 'trigger-'))
+    const configPath = join(folder, 'config.json')
+    const save = (block: Record<string, unknown>): void => writeFileSync(configPath, JSON.stringify({ platforms: [{ platform: 'Camera-ffmpeg', ...block }] }))
+    try {
+      motion.updateCharacteristic.mockClear()
+      doorbell.updateCharacteristic.mockClear()
+      save({ porthttp: port, localhttp: true, tokenhttp: 'correct horse', cameras: [{ name: 'Front Door', motion: true, doorbell: true }, { name: 'Back Door' }] })
+      expect(await testTrigger({ name: 'Front Door', kind: 'motion' }, { configPath: () => configPath })).toEqual({ ok: true, via: 'http', message: 'Motion switched on.' })
+      expect(motion.updateCharacteristic).toHaveBeenCalledWith('MotionDetected', true)
+      expect(await testTrigger({ name: 'Front Door', kind: 'doorbell' }, { configPath: () => configPath })).toEqual({ ok: true, via: 'http', message: 'Doorbell switched on.' })
+      expect(doorbell.updateCharacteristic).toHaveBeenCalled()
+      // Saved, but not running yet: the plugin knows nothing of it.
+      expect(await testTrigger({ name: 'Back Door', kind: 'motion' }, { configPath: () => configPath })).toEqual({ ok: false, kind: 'plugin', port, message: 'Camera "Back Door" not found.' })
+      // A token saved since the plugin started.
+      save({ porthttp: port, tokenhttp: 'battery staple', cameras: [{ name: 'Front Door' }] })
+      expect(await testTrigger({ name: 'Front Door', kind: 'motion' }, { configPath: () => configPath })).toEqual({ ok: false, kind: 'token', port })
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
   })
 })
 

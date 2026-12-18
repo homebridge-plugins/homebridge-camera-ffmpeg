@@ -1,8 +1,8 @@
 /**
  * Test Connection on Plugin Settings: one connection to the broker the draft names, made with the
  * URL and sign-in the plugin would use, which ends as soon as the broker has answered. No retry,
- * nothing subscribed or published. The answer names the broker as host:port and never carries the
- * user name or password, not even inside an error message.
+ * nothing subscribed, and nothing published but the test event a camera tab asks for. The answer
+ * names the broker as host:port and never carries the password, not even inside an error message.
  */
 import type { IClientOptions, MqttClient } from 'mqtt'
 
@@ -78,7 +78,19 @@ function clientId(): string {
 }
 
 export async function testMqtt(body: unknown, connect: MqttConnect = mqtt.connect, timeoutMs = MQTT_TEST_TIMEOUT_MS): Promise<MqttTestAnswer> {
-  const settings = mqttSettingsOf(body)
+  return publishOnce(mqttSettingsOf(body), undefined, connect, timeoutMs)
+}
+
+/**
+ * Connects once with the settings and ends as soon as the broker has answered. With a message, it
+ * publishes that first, at QoS 1, so that the broker says it took it.
+ */
+export async function publishOnce(
+  settings: MqttSettings,
+  publish: { topic: string, message: string } | undefined,
+  connect: MqttConnect = mqtt.connect,
+  timeoutMs = MQTT_TEST_TIMEOUT_MS,
+): Promise<MqttTestAnswer> {
   if (!settings.mqtt) {
     return { ok: false, host: '', kind: 'no-broker' }
   }
@@ -107,7 +119,15 @@ export async function testMqtt(body: unknown, connect: MqttConnect = mqtt.connec
       resolve(answer.ok || answer.message === undefined ? answer : { ...answer, message: masked(answer.message, settings) })
     }
     timer = setTimeout(finish, timeoutMs + 1000, { ok: false, host, kind: 'timeout' })
-    client.on('connect', () => finish({ ok: true, host }))
+    client.on('connect', () => {
+      if (!publish) {
+        finish({ ok: true, host })
+        return
+      }
+      client.publish(publish.topic, publish.message, { qos: 1 }, (error) => {
+        finish(error ? { ok: false, host, ...mqttFailure(error) } : { ok: true, host })
+      })
+    })
     client.on('error', error => finish({ ok: false, host, ...mqttFailure(error) }))
     // The library may close the connection just before it says why: give the reason a moment.
     client.on('close', () => {

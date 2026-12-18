@@ -5,9 +5,9 @@ import type { Page } from '../editor/harness.test.helper.js'
 import { act } from 'preact/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { ONVIF_EVENT, ONVIF_PATHS } from '../../protocol.js'
+import { ONVIF_EVENT, ONVIF_PATHS, TRIGGER_TEST_PATH } from '../../protocol.js'
 import { mountPage } from '../editor/harness.test.helper.js'
-import { onvifEventsText as t } from '../strings.js'
+import { onvifEventsText as t, triggerText } from '../strings.js'
 
 const ADDRESS = 'http://192.168.1.40/onvif/device_service'
 const PORCH = {
@@ -142,6 +142,34 @@ describe('the camera\'s own detection', () => {
     await page.click(page.button(t.done)!)
     expect(requests.at(-1)).toEqual([ONVIF_PATHS.listenStop, { ticket: tickets[0] }])
     expect(page.button(t.chooseEvents)).toBeDefined()
+  })
+
+  it('sends a trigger\'s event to HomeKit through the running plugin', async () => {
+    requests = []
+    tickets = []
+    page = await mountPage([{ ...CONFIG[0], porthttp: 8080 }], (homebridge) => {
+      vi.spyOn(homebridge, 'request').mockImplementation(async (path: string, body?: any) => {
+        requests.push([path, body])
+        if (path === ONVIF_PATHS.listen) {
+          tickets.push(body.ticket)
+          return { ok: true, state: 'listening', topics: [CELL.slice(5), VISITOR.slice(5)] }
+        }
+        return path === TRIGGER_TEST_PATH ? { ok: true, via: 'http', message: body.kind === 'motion' ? 'Motion switched on.' : 'Doorbell switched on.' } : { ok: true }
+      })
+    })
+    await page.open('Porch')
+    await page.tab('Motion & Doorbell')
+    await page.click(page.button(t.chooseEvents)!)
+    await settle()
+    const sendButtons = (): Array<HTMLButtonElement> => [...view().querySelectorAll<HTMLButtonElement>('.cf-event-rule button')].filter(button => button.textContent === triggerText.sendToHomeKit)
+    expect(sendButtons().length).toBeGreaterThanOrEqual(2)
+    await page.click(sendButtons()[0])
+    await settle()
+    expect(requests.filter(([path]) => path === TRIGGER_TEST_PATH)).toEqual([[TRIGGER_TEST_PATH, { name: 'Porch', kind: 'motion' }]])
+    expect(view().querySelector('.cf-test-result')?.textContent).toBe(triggerText.sentHttp('Motion switched on.'))
+    await page.click(sendButtons().at(-1)!)
+    await settle()
+    expect(requests.filter(([path]) => path === TRIGGER_TEST_PATH).at(-1)).toEqual([TRIGGER_TEST_PATH, { name: 'Porch', kind: 'doorbell' }])
   })
 
   it('asks first when the camera allows one listener, and says when listening stopped', async () => {

@@ -92,6 +92,37 @@ export type MqttTestAnswer
     | { ok: false, host: string, kind: MqttFailureKind, message?: string }
 
 /**
+ * Send Test Motion, Ring Test Doorbell and Send to HomeKit: an event for the running plugin, sent the
+ * way the saved config lets other devices send one. The page names only the camera and the event.
+ */
+export const TRIGGER_TEST_PATH = '/test/trigger'
+
+export type TriggerKind = 'motion' | 'doorbell'
+
+export interface TriggerTestBody {
+  /** The camera's name as saved. */
+  name: string
+  kind: TriggerKind
+}
+
+/**
+ * Why no event went: the saved config has no such camera (`no-camera`), neither Events over HTTP
+ * nor an MQTT topic for this event (`no-channel`), or only an MQTT pattern, which says no message
+ * (`pattern-only`); nothing answered on the HTTP port (`not-running`), not in time (`timeout`), the
+ * plugin turned down the token (`token`) or the address (`forbidden`), the plugin answered with an
+ * error (`plugin`, its message), the broker failed (`mqtt`), or other.
+ */
+export type TriggerFailureKind = 'no-camera' | 'no-channel' | 'pattern-only' | 'not-running' | 'timeout' | 'token' | 'forbidden' | 'plugin' | 'mqtt' | 'other'
+
+export type TriggerTestAnswer
+  /** The plugin's own answer, such as `Motion switched on.` */
+  = | { ok: true, via: 'http', message: string }
+  /** The broker took the message; whether the plugin got it, only HomeKit tells. */
+    | { ok: true, via: 'mqtt', host: string, topic: string }
+    | { ok: false, kind: Exclude<TriggerFailureKind, 'mqtt'>, port?: number, message?: string }
+    | { ok: false, kind: 'mqtt', mqtt: MqttTestAnswer & { ok: false } }
+
+/**
  * How the snapshot came: downloaded from a picture address (`address`), by FFmpeg from
  * stillImageSource (`ffmpeg`), or as a frame of the video stream (`stream`).
  */

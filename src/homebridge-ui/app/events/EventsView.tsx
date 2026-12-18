@@ -15,8 +15,9 @@ import { CLOCK_NOTICE_MS } from '../../../onvif/client.js'
 import { stateFor } from '../../../onvif/match.js'
 import { normalizeTopic } from '../../../onvif/topics.js'
 import { ONVIF_EVENT, ONVIF_PATHS } from '../../protocol.js'
+import { triggerReadiness, TriggerResult, useTriggerTest } from '../editor/TriggerTest.js'
 import { ask, newTicket, problemText } from '../onvifRequests.js'
-import { clockOffText, onvifEventsText as t } from '../strings.js'
+import { clockOffText, onvifEventsText as t, triggerText } from '../strings.js'
 import { useMounted } from '../useMounted.js'
 import { cameraRules, kindOf, lastSeen, ruleCondition, ruleFrom, sameEvent, stopTimes, timeText, topicName, verdictOf, wouldText } from './judge.js'
 
@@ -216,6 +217,8 @@ export function EventsView({ store, host, index, onDone }: { store: Store, host:
     return () => clearTimeout(timer)
   }, [phase, events.length, held.length])
 
+  const readiness = triggerReadiness(store.draft.value, index)
+  const trigger = useTriggerTest(host, readiness)
   const rules: CameraRules = cameraRules(camera, offered)
   const end = CONTROLS['motion.onvif.end'].read(camera)
   const trusted = end === 'camera' || (end === 'auto' && proven)
@@ -273,10 +276,20 @@ export function EventsView({ store, host, index, onDone }: { store: Store, host:
               {!auto && (
                 <button type="button" class="btn btn-control cf-button cf-small-button" onClick={() => edit(key, list.filter((_rule, other) => other !== place))}>{t.remove}</button>
               )}
+              <button
+                type="button"
+                class="btn btn-control cf-button cf-small-button"
+                disabled={readiness.blocked !== undefined || readiness[kind] !== undefined || trigger.shown[kind]?.state === 'sending'}
+                title={readiness.blocked ?? readiness[kind] ?? triggerText.hint}
+                onClick={() => trigger.send(kind)}
+              >
+                {triggerText.sendToHomeKit}
+              </button>
             </li>
           )
         })}
         {!auto && <li><button type="button" class="btn btn-control cf-button cf-small-button" onClick={() => edit(key, undefined)}>{t.useUsual}</button></li>}
+        {trigger.shown[kind] && <li><TriggerResult shown={trigger.shown[kind]} /></li>}
       </ul>
     )
   }

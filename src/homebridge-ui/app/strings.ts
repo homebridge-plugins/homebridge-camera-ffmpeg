@@ -3,7 +3,7 @@
  * translated later. The Homebridge UI shows button labels in capitals.
  */
 import type { CameraAddress, CameraRow } from '../../config/summary.js'
-import type { FailureKind, MqttFailureKind, PreviewMode, SnapshotFetchedBy } from '../protocol.js'
+import type { FailureKind, MqttFailureKind, PreviewMode, SnapshotFetchedBy, TriggerFailureKind } from '../protocol.js'
 
 export const text = {
   cameras: 'Cameras',
@@ -911,4 +911,30 @@ export function codecName(codec: string): string {
     pcm_s16le: 'PCM',
   }
   return names[codec] ?? codec.toUpperCase()
+}
+
+/** Send Test Motion, Ring Test Doorbell and Send to HomeKit: events for the running plugin. */
+export const triggerText = {
+  motion: 'Send Test Motion',
+  doorbell: 'Ring Test Doorbell',
+  sendToHomeKit: 'Send to HomeKit',
+  hint: 'Tests the running plugin. Save and restart first if this camera is new.',
+  saveFirst: 'Save and restart Homebridge first. The running plugin does not know this camera yet.',
+  noChannel: 'Turn on Events over HTTP in Plugin Settings, save and restart to test from here.',
+  motionOff: 'The saved camera has no motion sensor. Turn it on, save and restart to test it.',
+  doorbellOff: 'The saved camera is not a doorbell. Turn the doorbell on, save and restart to test it.',
+  sending: 'Sending…',
+  sentHttp: (message: string) => message ? `The plugin answered: ${message}` : 'The plugin took the event.',
+  sentMqtt: (host: string, topic: string) => `Sent to the broker at ${host} on ${topic}. HomeKit shows it if the running plugin is connected to the broker.`,
+  failed: {
+    'no-camera': () => 'The saved settings have no camera of this name. Save and restart Homebridge first.',
+    'no-channel': () => 'Turn on Events over HTTP in Plugin Settings, save and restart to test from here.',
+    'pattern-only': () => 'This event\'s MQTT trigger is a pattern, so there is no message to send. Turn on Events over HTTP to test from here.',
+    'not-running': (port?: number) => `Nothing answered on port ${port} of this computer. If Events over HTTP was saved since Homebridge started, restart it.`,
+    'timeout': (port?: number) => `The plugin did not answer on port ${port} in time.`,
+    'token': () => 'The running plugin turned down the saved token. If the token was changed since Homebridge started, restart it.',
+    'forbidden': () => 'The running plugin turned down the request.',
+    'plugin': (_port?: number, message?: string) => `The plugin answered: ${message} If this camera was saved since Homebridge started, restart it.`,
+    'other': (_port?: number, message?: string) => `The event did not reach the plugin${message ? ` (${message})` : ''}.`,
+  } satisfies Record<Exclude<TriggerFailureKind, 'mqtt'>, (port?: number, message?: string) => string>,
 }

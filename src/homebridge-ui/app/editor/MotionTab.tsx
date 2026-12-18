@@ -13,6 +13,7 @@ import { OnvifTrigger } from '../events/OnvifTrigger.js'
 import { Icon } from '../icons.js'
 import { onvifEventsText, motionTabText as t } from '../strings.js'
 import { Collapsible, decimal, SettingRow, SwitchRow, TextField, wholeNumber } from './rows.js'
+import { triggerReadiness, TriggerTest } from './TriggerTest.js'
 
 const MASK = '\u2022\u2022\u2022\u2022\u2022\u2022'
 
@@ -187,6 +188,7 @@ export function MotionTab({ store, host, index }: { store: Store, host: Host, in
         </div>
       </SettingRow>
       {motion && <SwitchRow label={t.motionDoorbell} hint={t.motionDoorbellHint} {...flag('motion.motionDoorbell')} />}
+      <TriggerTest host={host} readiness={triggerReadiness(store.draft.value, index)} />
       <Collapsible title={t.more}>
         <SettingRow label={t.streamTopic} hint={t.streamTopicHint} htmlFor={`${id}-streamTopic`}>
           <TextField
