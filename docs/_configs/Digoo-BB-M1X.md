@@ -8,7 +8,6 @@ date: 2021-08-13
 ```json
 {
 	"name": "Digoo",
-	"unbridge": true,
 	"videoConfig": {
 		"source": "-re -i rtsp://admin:20160404@IPADDRESS:554/onvif1",
 		"maxWidth": 1280,

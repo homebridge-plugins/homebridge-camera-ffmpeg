@@ -28,6 +28,13 @@ describe('redactCredentials', () => {
       .toBe('http://cam/videostream.cgi?loginuse=admin&loginpas=*** -f mjpeg')
     expect(redactCredentials('rtsp://cam/onvif1?user=admin&password=s3cr3t'))
       .toBe('rtsp://cam/onvif1?user=admin&password=***')
+    expect(redactCredentials('http://cam/snap.cgi?user=admin&psw=s3cr3t&auth=abc&access_token=t0k&api_key=k3y&apikey=k4y'))
+      .toBe('http://cam/snap.cgi?user=admin&psw=***&auth=***&access_token=***&api_key=***&apikey=***')
+  })
+
+  it('hides the key of a live stream', () => {
+    expect(redactCredentials('-ssrc 1 -f rtp -srtp_out_suite AES_CM_128_HMAC_SHA1_80 -srtp_out_params AQEBAQEBAQEBAQEBAQEBAQICAgICAgICAgICAgIC srtp://10.0.0.2:5000'))
+      .toBe('-ssrc 1 -f rtp -srtp_out_suite AES_CM_128_HMAC_SHA1_80 -srtp_out_params *** srtp://10.0.0.2:5000')
   })
 
   it('leaves messages without credentials alone', () => {

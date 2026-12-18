@@ -4,11 +4,10 @@ import type { Logger } from './logger.js'
 import type { VideoConfig } from './settings.js'
 
 import { Buffer } from 'node:buffer'
-import { createServer } from 'node:net'
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { listenServer, RecordingDelegate } from './recordingDelegate.js'
+import { RecordingDelegate } from './recordingDelegate.js'
 
 // Mock dependencies
 const mockLogger: Logger = {
@@ -224,16 +223,115 @@ describe('recording stream end', () => {
   })
 })
 
-describe('listenServer', () => {
-  it('only listens on the loopback interface', async () => {
-    const server = createServer()
-    try {
-      const port = await listenServer(server, mockLogger)
-      const address = server.address()
-      expect(typeof address === 'object' && address?.address).toBe('127.0.0.1')
-      expect(typeof address === 'object' && address?.port).toBe(port)
-    } finally {
-      server.close()
+describe('recording audio', () => {
+  const recordingConfiguration = {
+    audioCodec: { type: 0, samplerate: 32, bitrate: 64, audioChannels: 1 },
+    videoCodec: { parameters: { profile: 0, level: 0, bitRate: 1000 }, resolution: [1280, 720, 15] },
+    mediaContainerConfiguration: { fragmentLength: 4000 },
+  } as unknown as CameraRecordingConfiguration
+
+  // The Home app's "Record Audio" switch
+  function hapWithRecordAudio(): { hap: HAP, controller: any, setRecordAudio: (on: boolean) => void } {
+    const RecordingAudioActive = 'RecordingAudioActive'
+    let recordAudio = true
+    const controller = {
+      recordingManagement: {
+        recordingManagementService: {
+          getCharacteristic: (characteristic: string) => ({ value: characteristic === RecordingAudioActive ? recordAudio : undefined }),
+        },
+      },
     }
+    return {
+      hap: { Characteristic: { RecordingAudioActive } } as unknown as HAP,
+      controller,
+      setRecordAudio: (on: boolean) => {
+        recordAudio = on
+      },
+    }
+  }
+
+  // Returns the FFmpeg arguments a recording would use, without starting FFmpeg.
+  async function recordingArgs(delegate: RecordingDelegate): Promise<Array<string>> {
+    let captured: Array<string> = []
+    vi.spyOn(delegate as any, 'startFFMPegFragmetedMP4Session').mockImplementation(async (...args: any[]) => {
+      const [, input, output, silentAudio] = args
+      captured = [...input, ...(silentAudio ? ['-f', 'lavfi', '-i', 'anullsrc=cl=mono:r=32000'] : []), ...output]
+      return { run: { process: { pid: 1 }, running: false, stop: vi.fn(), kill: vi.fn() }, generator: (async function* () {})() }
+    })
+    const fragments = delegate.handleFragmentsRequests(recordingConfiguration, 1)
+    while (!(await fragments.next()).done) {
+      // No fragments
+    }
+    return captured
+  }
+
+  function create(videoConfig: VideoConfig, hap: HAP = {} as HAP): RecordingDelegate {
+    return new RecordingDelegate(mockLogger, 'TestCamera', videoConfig, mockAPI, hap, 'ffmpeg')
+  }
+
+  it('records silence instead of the camera audio when audio is off', async () => {
+    for (const audio of [false, undefined]) {
+      const args = await recordingArgs(create({ source: '-i rtsp://camera', audio }))
+
+      expect(args).toContain('anullsrc=cl=mono:r=32000')
+      expect(args.join(' ')).toContain('-map 0:v:0 -map 1:a:0')
+    }
+  })
+
+  it('respects the Home app switch that turns off audio in recordings', async () => {
+    const { hap, controller, setRecordAudio } = hapWithRecordAudio()
+    const delegate = create({ source: '-i rtsp://camera', audio: true }, hap)
+    delegate.setController(controller)
+
+    setRecordAudio(false)
+    expect(delegate.recordAudio()).toBe(false)
+    expect((await recordingArgs(delegate)).join(' ')).toContain('-map 0:v:0 -map 1:a:0')
+
+    setRecordAudio(true)
+    expect(delegate.recordAudio()).toBe(true)
+    const args = await recordingArgs(delegate)
+    expect(args).not.toContain('anullsrc=cl=mono:r=32000')
+    expect(args).not.toContain('-map')
+  })
+
+  it('maps the silence after every input of the source', async () => {
+    const args = await recordingArgs(create({ source: '-i rtsp://camera/video -i rtsp://camera/audio', mapvideo: '0:0' }))
+
+    expect(args.join(' ')).toContain('-map 0:0 -map 2:a:0')
+  })
+})
+
+describe('prebuffer and the recording state', () => {
+  function create(active: boolean): { delegate: RecordingDelegate, start: ReturnType<typeof vi.fn>, stop: ReturnType<typeof vi.fn> } {
+    const Active = 'Active'
+    const hap = { Characteristic: { Active } } as unknown as HAP
+    const delegate = new RecordingDelegate(mockLogger, 'TestCamera', { source: '-i rtsp://camera', prebuffer: true }, mockAPI, hap, 'ffmpeg')
+    delegate.setController({
+      recordingManagement: { recordingManagementService: { getCharacteristic: (name: string) => ({ value: name === Active ? active : undefined }) } },
+    } as any)
+    const start = vi.fn(async () => ({}))
+    const stop = vi.fn()
+    ;(delegate as any).preBuffer = { startPreBuffer: start, stop }
+    return { delegate, start, stop }
+  }
+
+  it('starts with Homebridge only if recording is on', async () => {
+    const off = create(false)
+    await off.delegate.startPreBufferIfRecording()
+    expect(off.start).not.toHaveBeenCalled()
+
+    const on = create(true)
+    await on.delegate.startPreBufferIfRecording()
+    expect(on.start).toHaveBeenCalledOnce()
+  })
+
+  it('follows the recording switch in the Home app', async () => {
+    const { delegate, start, stop } = create(false)
+
+    await delegate.updateRecordingActive(true)
+    expect(start).toHaveBeenCalledOnce()
+
+    await delegate.updateRecordingActive(false)
+    expect(stop).toHaveBeenCalledOnce()
   })
 })

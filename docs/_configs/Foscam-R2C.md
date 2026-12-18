@@ -8,7 +8,6 @@ date: 2021-08-23
 ```json
 {
 	"name": "Garage",
-	"unbridge": false,
 	"videoConfig": {
 		"source": "-rtsp_transport tcp -re -i rtsp://USERNAME:PASSWORD@10.0.0.104:88/videoSub",
 		"maxBitrate": 1000,

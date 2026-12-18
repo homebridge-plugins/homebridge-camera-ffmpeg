@@ -27,8 +27,6 @@ date: 2020-07-19
 			"maxBitrate": 500000000,
 			"vcodec": "copy",
 			"audio": false,
-			"vflip": false,
-			"hflip": false,
 			"debug": true
 		}
 	}],
@@ -80,8 +78,6 @@ If necessary it may be needed to update the NTP server configuration in `/etc/sy
                 "maxFPS": 30,
                 "vcodec": "h264",
                 "audio": false,
-                "vflip": false,
-                "hflip": false,
                 "debug": true
             }
         }
@@ -113,8 +109,6 @@ The `crf` and `threads` parameters allow for setting adequate video quality and 
                 "maxBitrate": 500000000,
                 "vcodec": "h264_omx",
                 "audio": false,
-                "vflip": false,
-                "hflip": false,
                 "debug": true
             }
         }

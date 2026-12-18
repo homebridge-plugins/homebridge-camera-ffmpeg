@@ -1,0 +1,252 @@
+import { Buffer } from 'node:buffer'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
+
+import { AudioRecordingCodecType, AudioStreamingCodecType, H264Level, H264Profile } from 'homebridge'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { FfmpegPlatform } from './platform.js'
+import { PreBuffer } from './prebuffer.js'
+import { RecordingDelegate } from './recordingDelegate.js'
+import { StreamingDelegate } from './streamingDelegate.js'
+
+// The FFmpeg command lines of every place that starts FFmpeg, recorded as snapshots. A change to
+// a command shows up as a snapshot difference, so a refactor can prove it changed none.
+
+interface Spawned {
+  command: string
+  args: Array<string>
+  stdin: string
+}
+
+const spawned: Array<Spawned> = []
+const jpeg = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0xFF, 0xD9])
+
+vi.mock('node:child_process', () => ({
+  spawn: vi.fn((command: string, args: Array<string>) => {
+    const record: Spawned = { command, args, stdin: '' }
+    spawned.push(record)
+    const process = new EventEmitter() as any
+    process.stdin = new PassThrough()
+    process.stdin.on('data', (data: Buffer) => {
+      record.stdin += data.toString()
+    })
+    process.stdout = new PassThrough()
+    process.stderr = new PassThrough()
+    process.pid = 1000 + spawned.length
+    process.exitCode = null
+    process.signalCode = null
+    process.killed = false
+    process.kill = vi.fn(() => {
+      process.killed = true
+      return true
+    })
+    setImmediate(() => {
+      process.emit('spawn')
+      if (args.includes('image2')) {
+        process.stdout.end(jpeg)
+        process.stderr.end()
+        setImmediate(() => process.emit('close', 0, null))
+      }
+    })
+    return process
+  }),
+}))
+vi.mock('pick-port', () => ({ pickPort: vi.fn(async () => 40000) }))
+vi.mock('ffmpeg-for-homebridge', () => ({ default: '/usr/bin/ffmpeg' }))
+
+const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), success: vi.fn() } as any
+const api = { on: vi.fn() } as any
+let ssrc = 0
+const hap = {
+  // A function, not an arrow: the code calls it with `new`.
+  // eslint-disable-next-line prefer-arrow-callback
+  CameraController: Object.assign(vi.fn().mockImplementation(function () {
+    return { forceStopStreamingSession: vi.fn() }
+  }), { generateSynchronisationSource: () => ++ssrc }),
+  SRTPCryptoSuites: { AES_CM_128_HMAC_SHA1_80: 0 },
+  H264Profile,
+  H264Level,
+} as any
+
+// Random TCP ports would make every snapshot different.
+function stable(args: Array<string>): Array<string> {
+  return args.map(arg => arg.replace(/(tcp:\/\/127\.0\.0\.1:)\d+/, '$1PORT'))
+}
+
+beforeEach(() => {
+  spawned.splice(0)
+  ssrc = 0
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('live view', () => {
+  async function stream(videoConfig: Record<string, unknown>, audioCodec = AudioStreamingCodecType.AAC_ELD): Promise<Array<Spawned>> {
+    const delegate = new StreamingDelegate(log, { name: 'Cam', videoConfig: { source: '-rtsp_transport tcp -i rtsp://user:pass@camera/stream', ...videoConfig } }, api, hap, {} as any, '/usr/bin/ffmpeg')
+    await delegate.prepareStream({
+      sessionID: 'session',
+      targetAddress: '192.168.1.20',
+      addressVersion: 'ipv4',
+      video: { port: 50000, srtpCryptoSuite: 0, srtp_key: Buffer.alloc(16, 1), srtp_salt: Buffer.alloc(14, 2) },
+      audio: { port: 50002, srtpCryptoSuite: 0, srtp_key: Buffer.alloc(16, 3), srtp_salt: Buffer.alloc(14, 4) },
+    } as any, vi.fn())
+    delegate.handleStreamRequest({
+      type: 'start',
+      sessionID: 'session',
+      video: { codec: 0, profile: 2, level: 2, packetizationMode: 0, width: 1280, height: 720, fps: 30, pt: 99, ssrc: 1, max_bit_rate: 299, rtcp_interval: 0.5, mtu: 1378 },
+      audio: { codec: audioCodec, channel: 1, bit_rate: 0, sample_rate: audioCodec === AudioStreamingCodecType.OPUS ? 24 : 16, packet_time: 30, pt: 110, ssrc: 2, max_bit_rate: 24, rtcp_interval: 5, comfort_pt: 13, comfortNoiseEnabled: false },
+    } as any, vi.fn())
+    delegate.handleStreamRequest({ type: 'stop', sessionID: 'session' } as any, vi.fn())
+    return spawned.map(process => ({ ...process, args: stable(process.args) }))
+  }
+
+  it('libx264', async () => {
+    expect(await stream({})).toMatchSnapshot()
+  })
+
+  it('copy', async () => {
+    expect(await stream({ vcodec: 'copy' })).toMatchSnapshot()
+  })
+
+  it('limits, filter, maps and encoder options', async () => {
+    expect(await stream({ maxWidth: 640, maxHeight: 480, maxFPS: 15, maxBitrate: 200, forceMax: true, videoFilter: 'hflip', mapvideo: '0:1', encoderOptions: '-preset veryfast', packetSize: 188 })).toMatchSnapshot()
+  })
+
+  it('h264_vaapi', async () => {
+    expect(await stream({ vcodec: 'h264_vaapi' })).toMatchSnapshot()
+  })
+
+  it('aac-eld audio', async () => {
+    expect(await stream({ audio: true, mapaudio: '0:2' })).toMatchSnapshot()
+  })
+
+  it('opus audio', async () => {
+    expect(await stream({ audio: true }, AudioStreamingCodecType.OPUS)).toMatchSnapshot()
+  })
+
+  it('two-way audio with Opus', async () => {
+    const processes = await stream({ audio: true, acodec: 'libopus', returnAudioTarget: '-f alsa default' }, AudioStreamingCodecType.OPUS)
+    const options = vi.mocked(hap.CameraController).mock.calls.at(-1)![0]
+    expect(options.streamingOptions.audio.codecs).toEqual([{ type: AudioStreamingCodecType.OPUS, samplerate: [16, 24] }])
+    expect(processes[1].args).toContain('libopus')
+    expect(processes[1].stdin).toContain('a=rtpmap:110 opus/24000/1')
+    expect(processes[1].stdin).not.toContain('MPEG4-GENERIC')
+  })
+
+  it('two-way audio', async () => {
+    expect(await stream({ audio: true, returnAudioTarget: '-f alsa default', debugReturn: true })).toMatchSnapshot()
+  })
+})
+
+describe('snapshots', () => {
+  async function snapshot(videoConfig: Record<string, unknown>): Promise<Array<Spawned>> {
+    const delegate = new StreamingDelegate(log, { name: 'Cam', videoConfig: { source: '-i rtsp://camera/stream', ...videoConfig } }, api, hap, {} as any, '/usr/bin/ffmpeg')
+    const done = new Promise(resolve => delegate.handleSnapshotRequest({ width: 640, height: 360 } as any, resolve))
+    await done
+    return spawned.map(process => ({ ...process, stdin: `${process.stdin.length} bytes` }))
+  }
+
+  it('from the video source', async () => {
+    expect(await snapshot({})).toMatchSnapshot()
+  })
+
+  it('from a still image source, with a filter', async () => {
+    expect(await snapshot({ stillImageSource: '-i http://camera/snap.jpg', videoFilter: 'transpose=1' })).toMatchSnapshot()
+  })
+
+  it('resizes the cached snapshot once per size', async () => {
+    const delegate = new StreamingDelegate(log, { name: 'Cam', videoConfig: { source: '-i rtsp://camera/stream' } }, api, hap, {} as any, '/usr/bin/ffmpeg')
+    const request = (width: number, height: number) => new Promise(resolve => delegate.handleSnapshotRequest({ width, height } as any, resolve))
+    await request(640, 360)
+    await request(640, 360)
+    await request(1280, 720)
+
+    // One fetch, then one resize for each of the two sizes.
+    expect(spawned.map(process => process.args.includes('pipe:') ? 'resize' : 'fetch')).toEqual(['fetch', 'resize', 'resize'])
+  })
+
+  it('with the default filters turned off', async () => {
+    expect(await snapshot({ videoFilter: 'none' })).toMatchSnapshot()
+  })
+
+  // A videoProcessor script, as in the Raspberry Pi libcamera example, picks its source by its first argument.
+  it('keeps the source first, for a videoProcessor script', async () => {
+    expect((await snapshot({ stillImageSource: 'still' }))[0].args.slice(0, 2)).toEqual(['still', '-frames:v'])
+    spawned.length = 0
+    expect((await snapshot({ stillImageSource: '-rtsp_transport tcp -i rtsp://camera/stream' }))[0].args.slice(0, 6))
+      .toEqual(['-rtsp_transport', 'tcp', '-threads', '1', '-i', 'rtsp://camera/stream'])
+  })
+})
+
+describe('recording', () => {
+  const configuration = {
+    prebufferLength: 4000,
+    eventTriggerOptions: 0,
+    audioCodec: { type: AudioRecordingCodecType.AAC_LC, bitrate: 64, audioChannels: 1, samplerate: 3 },
+    videoCodec: { type: 0, parameters: { profile: H264Profile.HIGH, level: H264Level.LEVEL4_0, bitRate: 800, iFrameInterval: 4000 }, resolution: [1920, 1080, 30] },
+    mediaContainerConfiguration: { type: 0, fragmentLength: 4000 },
+  } as any
+
+  async function record(videoConfig: Record<string, unknown>, prebuffer = false): Promise<Array<string>> {
+    spawned.splice(0)
+    const delegate = new RecordingDelegate(log, 'Cam', { source: '-rtsp_transport tcp -i rtsp://camera/stream', ...videoConfig }, api, hap, '/usr/bin/ffmpeg')
+    if (prebuffer) {
+      ;(delegate as any).preBuffer = { ready: true, feed: vi.fn(), stop: vi.fn() }
+    }
+    const fragments = delegate.handleFragmentsRequests(configuration, 1)
+    const next = fragments.next()
+    await vi.waitFor(() => expect(spawned).toHaveLength(1))
+    ;(delegate as any).process.process.stdout.end()
+    await next.catch(() => {})
+    return stable(spawned[0].args)
+  }
+
+  it('from the camera, without audio', async () => {
+    expect(await record({})).toMatchSnapshot()
+  })
+
+  it('with the user\'s video filter', async () => {
+    expect((await record({ videoFilter: 'none,hflip,vflip' })).join(' ')).toContain('-filter:v hflip,vflip,scale=')
+    // GPU filters fail in the software encoder; the recording keeps only its own scaling.
+    expect((await record({ videoFilter: 'hflip,format=nv12|vaapi,hwupload' })).join(' ')).toContain('-filter:v scale=')
+  })
+
+  it('from the camera, with audio and a video map', async () => {
+    expect(await record({ audio: true, mapvideo: '0:1' })).toMatchSnapshot()
+  })
+
+  it('from the prebuffer', async () => {
+    expect(await record({ prebuffer: true }, true)).toMatchSnapshot()
+  })
+
+  it('silences a videoProcessor script\'s camera, which adds its own input', async () => {
+    const args = await record({ source: 'video' })
+    expect(args.slice(0, 1)).toEqual(['video'])
+    expect(args.join(' ')).toContain('-map 0:v:0 -map 1:a:0')
+  })
+})
+
+describe('background processes', () => {
+  it('prebuffer', async () => {
+    const preBuffer = new PreBuffer(log, '-rtsp_transport tcp -i rtsp://camera/stream', 'Cam', '/usr/bin/ffmpeg')
+    await preBuffer.startPreBuffer()
+    preBuffer.stop()
+    expect(stable(spawned[0].args)).toMatchSnapshot()
+  })
+
+  it('prebuffer without audio', async () => {
+    const preBuffer = new PreBuffer(log, '-rtsp_transport tcp -i rtsp://camera/stream', 'Cam', '/usr/bin/ffmpeg', false)
+    await preBuffer.startPreBuffer()
+    preBuffer.stop()
+    expect(spawned[0].args.join(' ')).toContain('-vcodec copy -an -movflags')
+  })
+
+  it('motion detection', () => {
+    const platform = new FfmpegPlatform(log, { platform: 'Camera-ffmpeg', videoProcessor: '/usr/bin/ffmpeg', cameras: [] } as any, { on: vi.fn(), hap } as any)
+    ;(platform as any).startMotionDetection({ UUID: 'uuid' }, { name: 'Cam', motion: true, ffmpegMotionDetection: true, videoConfig: { source: '-i rtsp://camera/main', subSource: '-rtsp_transport tcp -i rtsp://camera/sub' } })
+    expect(spawned[0].args).toMatchSnapshot()
+  })
+})

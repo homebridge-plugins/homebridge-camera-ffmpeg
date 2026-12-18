@@ -1,4 +1,3 @@
-import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import type { Writable } from 'node:stream'
 
 import type { StreamRequestCallback } from 'homebridge'
@@ -7,25 +6,55 @@ import type { Logger } from './logger.js'
 import type { FfmpegProgress } from './settings.js'
 import type { StreamingDelegate } from './streamingDelegate.js'
 
-import { spawn } from 'node:child_process'
-import os from 'node:os'
-import { env } from 'node:process'
-import readline from 'node:readline'
+import { FfmpegRun } from './ffmpegRunner.js'
+
+// Error lines from one live view FFmpeg that are logged without debug, when it fails.
+export const MAX_ERROR_LINES = 5
 
 export class FfmpegProcess {
-  private readonly process: ChildProcessWithoutNullStreams
-  private killTimeout?: NodeJS.Timeout
+  private readonly run: FfmpegRun
   readonly stdin: Writable
 
-  constructor(cameraName: string, sessionId: string, videoProcessor: string, ffmpegArgs: string, log: Logger, debug = false, delegate: StreamingDelegate, callback?: StreamRequestCallback) {
-    log.debug(`Stream command: ${videoProcessor} ${ffmpegArgs}`, cameraName, debug)
+  constructor(cameraName: string, sessionId: string, videoProcessor: string, ffmpegArgs: Array<string>, log: Logger, debug = false, delegate: StreamingDelegate, callback?: StreamRequestCallback) {
+    log.debug(`Stream command: ${videoProcessor} ${ffmpegArgs.join(' ')}`, cameraName, debug)
 
     let started = false
     const startTime = Date.now()
-    this.process = spawn(videoProcessor, ffmpegArgs.split(/\s+/), { env })
-    this.stdin = this.process.stdin
+    // FFmpeg's error messages say what went wrong, but a working stream has some too, for example
+    // while the decoder waits for the camera's first keyframe. Without debug, they are held and
+    // shown only when FFmpeg stops on its own. A bad connection can cause one per frame, so the
+    // first few are kept, and the exit message quotes the last one.
+    const heldErrors: Array<string> = []
+    let errorCount = 0
+    let lastError: string | undefined
+    let spawnFailed = false
+    this.run = new FfmpegRun({
+      path: videoProcessor,
+      args: ffmpegArgs,
+      onStderrLine: (line: string) => {
+        if (callback) {
+          callback()
+          callback = undefined
+        }
+        if (/\[(?:panic|fatal|error)\]/.test(line)) {
+          lastError = line.replace(/^.*\[(?:panic|fatal|error)\]\s*/, '')
+          if (debug) {
+            log.error(line, cameraName)
+          } else {
+            errorCount++
+            if (heldErrors.length < MAX_ERROR_LINES) {
+              heldErrors.push(line)
+            }
+          }
+        } else if (debug) {
+          log.debug(line, cameraName, true)
+        }
+      },
+    })
+    const process = this.run.process
+    this.stdin = process.stdin!
 
-    this.process.stdout.on('data', (data) => {
+    process.stdout!.on('data', (data) => {
       const progress = this.parseProgress(data)
       if (progress) {
         if (!started && progress.frame > 0) {
@@ -42,51 +71,41 @@ export class FfmpegProcess {
         }
       }
     })
-    const stderr = readline.createInterface({
-      input: this.process.stderr,
-      terminal: false,
-    })
-    stderr.on('line', (line: string) => {
-      if (callback) {
-        callback()
-        callback = undefined
-      }
-      if (debug && /\[(?:panic|fatal|error)\]/.test(line)) { // For now only write anything out when debug is set
-        log.error(line, cameraName)
-      } else if (debug) {
-        log.debug(line, cameraName, true)
-      }
-    })
-    this.process.on('error', (error: Error) => {
+    process.on('error', (error: Error) => {
+      spawnFailed = true
       log.error(`FFmpeg process creation failed: ${error.message}`, cameraName)
       if (callback) {
         callback(new Error('FFmpeg process creation failed'))
+        callback = undefined
       }
       delegate.stopStream(sessionId)
     })
-    this.process.on('exit', (code: number, signal: NodeJS.Signals) => {
-      if (this.killTimeout) {
-        clearTimeout(this.killTimeout)
-      }
-
+    // After stderr is closed, so that its last lines have been read.
+    process.on('close', (code: number | null, signal: NodeJS.Signals | null) => {
       const message = `FFmpeg exited with code: ${code} and signal: ${signal}`
 
-      if (this.killTimeout && code === 0) {
-        log.debug(`${message} (Expected)`, cameraName, debug)
-      } else if (code == null || code === 255) {
-        if (this.process.killed) {
-          log.debug(`${message} (Forced)`, cameraName, debug)
-        } else {
-          log.error(`${message} (Unexpected)`, cameraName)
-        }
+      if (spawnFailed) {
+        return
+      }
+      if (this.run.stopping) {
+        log.debug(`${message} (${signal === 'SIGKILL' ? 'Forced' : 'Expected'})`, cameraName, debug)
+        return
+      }
+
+      // FFmpeg stopped on its own, so the stream is over. Tell HomeKit instead of leaving a blank stream open.
+      for (const line of heldErrors) {
+        log.error(line, cameraName)
+      }
+      if (errorCount > heldErrors.length) {
+        log.error(`FFmpeg reported ${errorCount - heldErrors.length} more errors. Turn on debug for this camera to see them all.`, cameraName)
+      }
+      log.error(`${message} (${code == null || code === 255 ? 'Unexpected' : 'Error'})${lastError ? `. FFmpeg said: ${lastError}` : ''}`, cameraName)
+      delegate.stopStream(sessionId)
+      if (!started && callback) {
+        callback(new Error(message))
+        callback = undefined
       } else {
-        log.error(`${message} (Error)`, cameraName)
-        delegate.stopStream(sessionId)
-        if (!started && callback) {
-          callback(new Error(message))
-        } else {
-          delegate.controller.forceStopStreamingSession(sessionId)
-        }
+        delegate.controller.forceStopStreamingSession(sessionId)
       }
     })
   }
@@ -123,10 +142,11 @@ export class FfmpegProcess {
     }
   }
 
+  /**
+   * Asks FFmpeg to quit, and kills it if it has not after two seconds. FFmpeg for two-way audio has
+   * already read its whole input, so it gets SIGTERM instead.
+   */
   public stop(): void {
-    this.process.stdin.write(`q${os.EOL}`)
-    this.killTimeout = setTimeout(() => {
-      this.process.kill('SIGKILL')
-    }, 2 * 1000)
+    this.run.stop()
   }
 }

@@ -1,21 +1,42 @@
 import type { Buffer } from 'node:buffer'
-import type { ChildProcess } from 'node:child_process'
-import type { Server, Socket } from 'node:net'
 
 import type { PlatformAccessory, PlatformIdentifier, PlatformName, SRTPCryptoSuites } from 'homebridge'
 import type { Type } from 'pick-port'
 
+import type { FfmpegRun } from './ffmpegRunner.js'
+
 import { readFileSync } from 'node:fs'
 
-import { defaultFfmpegPath } from '@homebridge/camera-utils'
+import ffmpegForHomebridge from 'ffmpeg-for-homebridge'
 
 export const PLUGIN_NAME = '@homebridge-plugins/homebridge-camera-ffmpeg'
 
 export const PLATFORM_NAME = 'Camera-ffmpeg'
 
-export const ffmpegPathString = defaultFfmpegPath as unknown as string
+// The FFmpeg that ffmpeg-for-homebridge installed, or the one on the PATH where it has none.
+export const ffmpegPathString: string = ffmpegForHomebridge || 'ffmpeg'
 
-export const defaultPrebufferDuration = 15000
+// Filters that need frames in GPU memory, which software decoding and encoding cannot give them.
+const HARDWARE_FILTER = /hwupload|hwmap|hwdownload|_vaapi|_qsv|vpp_|_cuda|_npp|_opencl|_vulkan/
+
+/**
+ * The user's source with options for its first input placed before that input's -i. The source
+ * stays at the start of the command line, because a videoProcessor script may read its first
+ * argument, as the Raspberry Pi libcamera example does. A source without -i gets none of them.
+ */
+export function withInputOptions(sourceArgs: Array<string>, options: Array<string>): Array<string> {
+  const input = sourceArgs.indexOf('-i')
+  return input < 0 ? sourceArgs : [...sourceArgs.slice(0, input), ...options, ...sourceArgs.slice(input)]
+}
+
+/**
+ * The user's videoFilter for a picture decoded and encoded in software, as for snapshots and
+ * recordings: without 'none', and empty when it holds GPU filters, which would fail there.
+ */
+export function softwareVideoFilters(videoFilter?: string): string {
+  const filters = (videoFilter ?? '').split(',').filter(filter => filter.length > 0 && filter !== 'none').join(',')
+  return HARDWARE_FILTER.test(filters) ? '' : filters
+}
 
 export const PREBUFFER_LENGTH = 4000
 export const FRAGMENTS_LENGTH = 4000
@@ -41,6 +62,7 @@ export interface FfmpegPlatformConfig {
   passmqtt?: string
   porthttp?: number
   localhttp?: boolean
+  tokenhttp?: string
   cameras?: Array<CameraConfig>
 }
 
@@ -55,12 +77,15 @@ export interface CameraConfig {
   switches?: boolean
   motionTimeout?: number
   motionDoorbell?: boolean
+  ffmpegMotionDetection?: boolean
+  ffmpegMotionSensitivity?: number
   mqtt?: MqttCameraConfig
   videoConfig?: VideoConfig
 }
 
 export interface VideoConfig {
   source?: string
+  subSource?: string
   stillImageSource?: string
   returnAudioTarget?: string
   maxStreams?: number
@@ -70,6 +95,7 @@ export interface VideoConfig {
   maxBitrate?: number
   forceMax?: boolean
   vcodec?: string
+  acodec?: string
   packetSize?: number
   videoFilter?: string
   encoderOptions?: string
@@ -85,10 +111,14 @@ export interface VideoConfig {
 export interface MqttCameraConfig {
   motionTopic?: string
   motionMessage?: string
+  motionMessageRegExp?: string
   motionResetTopic?: string
   motionResetMessage?: string
+  motionResetMessageRegExp?: string
   doorbellTopic?: string
   doorbellMessage?: string
+  doorbellMessageRegExp?: string
+  streamTopic?: string
 }
 export interface FfmpegProgress {
   frame: number
@@ -109,8 +139,7 @@ export interface PrebufferFmp4 {
 }
 
 export interface Mp4Session {
-  server: Server
-  process: ChildProcess
+  process: FfmpegRun
 }
 
 export interface SessionInfo {
@@ -143,12 +172,6 @@ export interface MP4Atom {
   length: number
   type: string
   data: Buffer
-}
-
-export interface FFMpegFragmentedMP4Session {
-  socket: Socket
-  cp: ChildProcess
-  generator: AsyncGenerator<MP4Atom>
 }
 
 export interface PickPortOptions {

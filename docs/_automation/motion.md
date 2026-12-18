@@ -2,6 +2,8 @@
 title: Motion-based Automation
 order: 4
 ---
+The best source of motion events is the camera itself: most cameras detect motion and can report it through [MQTT](mqtt.html) or [HTTP](http.html). For a camera that cannot, the plugin's own [FFmpeg motion detection](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg#ffmpeg-motion-detection) analyzes a low-resolution stream inside Homebridge. It is simple to set up but keeps decoding video for as long as Homebridge runs. The setup below moves that work out of Homebridge, to a separate motion detection program.
+
 The August doorbell cameras are really slick, but they don’t support HomeKit at all, and their API is not made public. The August app alerts you when motion is detected or the doorbell is rung, and there are some integrations with Google and Amazon, but there’s no HomeKit integration at all. It’s a bit pathetic, really.
 
 Doorbell-button events can be obtained (from the wired versions of August doorbell cams, at least) by using the doorbell wiring to trigger an input on something like a Sonoff SV with RavenSystem/esp-homekit-devices firmware, or a Raspberry Pi, but video motion events require a software solution. Thankfully, August saw fit to enable a basic RTSP video stream from their doorbell cameras. We can monitor that video stream, at a very low frame rate to keep network traffic to a minimum, detect motion using a lightweight video monitoring application, and send motion events to homebridge via MQTT. This method will actually work for any RTSP stream, but these instructions are specifically for an August Doorbell Cam Pro.

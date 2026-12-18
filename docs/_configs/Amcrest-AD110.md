@@ -14,7 +14,6 @@ date: 2021-01-01
 	"motion": true,
 	"doorbell": true,
 	"switches": true,
-	"unbridge": true,
 	"videoConfig": {
 		"source": "-i rtsp://admin:password@X.X.X.X:554/cam/realmonitor?channel=1&subtype=1",
 		"maxWidth": 0,

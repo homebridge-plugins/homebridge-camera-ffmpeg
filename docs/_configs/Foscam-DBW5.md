@@ -13,7 +13,6 @@ date: 2022-01-28
 	"firmwareRevision": "2.0.2.30",
 	"doorbell": true,
 	"switches": true,
-	"unbridge": true,
 	"videoConfig": {
 		"source": "-fflags nobuffer -flags low_delay -fflags discardcorrupt -analyzeduration 0 -probesize 2000 -rtsp_transport tcp -i rtsp://changeme-username:changeme-password@changeme-ipaddr:changeme-port/videoMain",
 		"stillImageSource": "-i http://changeme-username:changeme-password@changeme-ipaddr:changeme-port/cgi-bin/CGIProxy.fcgi?cmd=snapPicture2&usr=changeme-username&pwd=changeme-password",

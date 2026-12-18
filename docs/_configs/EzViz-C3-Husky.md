@@ -21,7 +21,7 @@ date: 2020-09-30
 		"maxBitrate": 1024,
 		"packetSize": 188,
 		"maxStreams": 2,
-		"additionalCommandline": "-x264-params intra-refresh=1:bframes=0 -loglevel verbose",
+		"encoderOptions": "-x264-params intra-refresh=1:bframes=0",
 		"debug": true
 	}
 }

@@ -15,7 +15,6 @@ date: 2021-08-24
 	"doorbell": true,
 	"motionTimeout": 0,
 	"motionDoorbell": true,
-	"unbridge": true,
 	"videoConfig": {
 		"source": "-i rtsp://admin:admin@192.168.128.123/cam/realmonitor?channel=1&subtype=0",
 		"stillImageSource": "-i http://admin:admin@192.168.128.123/cgi-bin/snapshot.cgi?chan=1",

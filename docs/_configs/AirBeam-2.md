@@ -14,7 +14,6 @@ date: 2021-09-10
 	"motion": true,
 	"switches": true,
 	"motionTimeout": 5,
-	"unbridge": true,
 	"videoConfig": {
 		"source": "-use_wallclock_as_timestamps 1 -thread_queue_size 1024 -re -probesize 32 -analyzeduration 0 -i http://[IP_ADDRESS:PORT]/service/camera/video.mjpeg -fflags nobuffer -probesize 32 -analyzeduration 0 -i http://[IP_ADDRESS:PORT]/service/camera/audio.aac",
 		"stillImageSource": "-re -probesize 32 -analyzeduration 0 -i http://[IP_ADDRESS:PORT]/service/camera/video.mjpeg",

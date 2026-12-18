@@ -17,8 +17,7 @@ date: 2021-01-16
 		"maxWidth": 2560,
 		"maxHeight": 1920,
 		"maxFPS": 15,
-		"audio": true,
-		"additionalCommandline": "-protocol_whitelist https,crypto,srtp,rtp,udp"
+		"audio": true
 	}
 }
 ```
