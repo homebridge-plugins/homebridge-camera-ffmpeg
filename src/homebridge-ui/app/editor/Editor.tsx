@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { cameraList, originalAt, revertCamera } from '../../../config/patch.js'
 import { CameraState } from '../CameraList.js'
+import { rememberReport } from '../facts.js'
 import { Icon } from '../icons.js'
 import { PreviewPanel } from '../PreviewPanel.js'
 import { editorText } from '../strings.js'
@@ -17,6 +18,7 @@ import { CameraTab } from './CameraTab.js'
 import { ChipBar } from './ChipBar.js'
 import { ConfigChanges } from './ConfigChanges.js'
 import { Tabs } from './Tabs.js'
+import { sendsHevc, VideoTab } from './VideoTab.js'
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -95,6 +97,10 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
   }
 
   const withErrors = new Set(store.problems.value.filter(problem => problem.index === index).map(tabOf))
+  const hevc = sendsHevc(camera)
+  if (hevc) {
+    withErrors.add('video')
+  }
   return (
     <div class="cf-page">
       <ChipBar store={store} selected={index} onList={onList} onOpen={onOpen} onAdd={onAdd} />
@@ -106,14 +112,22 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
           <RevertButton key={index} store={store} index={index} name={row.name} />
         </div>
       </div>
+      {hevc && (
+        <div class="alert alert-danger cf-alert" role="alert">
+          <Icon name="error" />
+          <span>{editorText.hevc}</span>
+        </div>
+      )}
       <PreviewPanel
         key={index}
         host={host}
         camera={{ name: row.name, videoConfig }}
         playerOptions={playerOptions}
+        onReport={report => rememberReport(videoConfig?.source, report)}
       />
       <Tabs selected={tab} onSelect={onTab} withErrors={withErrors}>
         {tab === 'camera' && <CameraTab key={index} store={store} index={index} />}
+        {tab === 'video' && <VideoTab key={index} store={store} host={host} index={index} />}
       </Tabs>
       <ConfigChanges before={originalAt(store.draft.value, ['cameras', index])} camera={camera} />
     </div>

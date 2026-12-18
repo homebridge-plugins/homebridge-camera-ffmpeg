@@ -1214,3 +1214,52 @@
   font-size: 12.6px;
   line-height: 20px;
 }
+
+/* Groups of settings within a tab. */
+.cf-group-title {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.cf-divider {
+  margin: 4px 0;
+  border-color: var(--cf-card-line);
+  opacity: 1;
+}
+
+.cf-narrow {
+  max-width: 300px;
+}
+
+.cf-inline-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+
+.cf-inline-fields:first-child {
+  margin-top: 0;
+}
+
+.cf-inline-fields .form-control {
+  width: 140px;
+}
+
+.cf-check {
+  margin: 0;
+}
+
+.cf-short {
+  max-width: 140px;
+}
+
+.cf-choice-body .cf-check {
+  margin-top: 10px;
+}
+
+.cf-bad-text {
+  color: var(--cf-bad);
+}

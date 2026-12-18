@@ -163,6 +163,8 @@ export interface FieldOptions {
   placeholder?: string
   disabled?: boolean
   mono?: boolean
+  /** For a short number. */
+  short?: boolean
   multiline?: boolean
   /** What the field shows while it does not have the focus, such as the text with its passwords hidden. */
   mask?: (text: string) => string
@@ -209,7 +211,7 @@ export function Field<T, W = T>({ value, format, parse, write, held, hold, optio
   }
   const props = {
     'id': options.id,
-    'class': `form-control${options.mono ? ' cf-mono' : ''}${held ? ' is-invalid' : ''}`,
+    'class': `form-control${options.mono ? ' cf-mono' : ''}${options.short ? ' cf-short' : ''}${held ? ' is-invalid' : ''}`,
     'value': focused || !options.mask ? text : options.mask(text),
     'placeholder': options.placeholder,
     'disabled': options.disabled,

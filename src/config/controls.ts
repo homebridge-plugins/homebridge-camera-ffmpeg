@@ -96,6 +96,49 @@ function owned<V>(control: Control<V>): Control<V> {
   }
 }
 
+/** A switch, off by default. */
+function flag(path: ConfigPath, defaultValue = false): Control<boolean> {
+  return owned({
+    paths: [path],
+    read: (camera) => {
+      const value = valueIn(camera, path)
+      return typeof value === 'boolean' ? value : defaultValue
+    },
+    write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value === defaultValue ? undefined : value),
+    usable: camera => ['boolean', 'undefined'].includes(typeof valueIn(camera, path)),
+    others: camera => [!(valueIn(camera, path) ?? defaultValue)],
+  })
+}
+
+/** A number as the plugin reads it: a number, or text that is one. */
+export function numberIn(camera: unknown, path: ConfigPath): number | undefined {
+  const value = valueIn(camera, path)
+  const parsed = typeof value === 'string' && value.trim() !== '' ? Number(value) : value
+  return typeof parsed === 'number' && Number.isFinite(parsed) ? parsed : undefined
+}
+
+function numberUsable(camera: unknown, path: ConfigPath): boolean {
+  const value = valueIn(camera, path)
+  return value === undefined || numberIn(camera, path) !== undefined
+}
+
+/**
+ * A number. Undefined, or the plugin's default when there is one, writes no key, so that the
+ * plugin's default applies.
+ */
+function number(path: ConfigPath, samples: Array<number>, defaultValue?: number): Control<number | undefined> {
+  return owned({
+    paths: [path],
+    read: camera => numberIn(camera, path) ?? defaultValue,
+    write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value === defaultValue ? undefined : value),
+    usable: camera => numberUsable(camera, path),
+    others: (camera) => {
+      const current = numberIn(camera, path) ?? defaultValue
+      return [...samples.filter(sample => sample !== current).slice(0, 1), ...(current === defaultValue ? [] : [defaultValue])]
+    },
+  })
+}
+
 /** Text; empty text removes the key. */
 function text(path: ConfigPath, sample = 'changed'): Control<string> {
   return owned({
@@ -294,6 +337,122 @@ function urlControls(key: SourceKey, prefix: string): Record<string, Control<str
   }
 }
 
+// Video.
+
+/** The graphics chip encoders for H.264 the page offers, when this FFmpeg has them. */
+export const HARDWARE_ENCODERS = ['h264_videotoolbox', 'h264_vaapi', 'h264_qsv', 'h264_v4l2m2m', 'h264_omx']
+
+/** How video reaches HomeKit: `copy`, `libx264` (the plugin's default), or a graphics chip encoder. */
+function encoder(): Control<string> {
+  const path: ConfigPath = ['videoConfig', 'vcodec']
+  const known = new Set(['copy', 'libx264', ...HARDWARE_ENCODERS])
+  return owned({
+    paths: [path],
+    read: (camera) => {
+      const value = valueIn(camera, path)
+      return typeof value === 'string' && value !== '' ? value : 'libx264'
+    },
+    write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value === 'libx264' ? undefined : value),
+    usable: (camera) => {
+      const value = valueIn(camera, path)
+      return value === undefined || value === '' || (typeof value === 'string' && known.has(value))
+    },
+    others: (camera) => {
+      const value = valueIn(camera, path)
+      const current = typeof value === 'string' && value !== '' ? value : 'libx264'
+      return ['copy', 'libx264', 'h264_vaapi'].filter(option => option !== current)
+    },
+  })
+}
+
+/** The options that give FFmpeg the graphics chip, as the README gives them. */
+export const GPU_DEVICE_OPTIONS: Readonly<Record<'vaapi' | 'qsv', ReadonlyArray<[string, string]>>> = {
+  vaapi: [['-vaapi_device', '/dev/dri/renderD128']],
+  qsv: [['-init_hw_device', 'qsv=hw'], ['-filter_hw_device', 'hw']],
+}
+const GPU_OPTIONS = new Set(['-vaapi_device', '-qsv_device', '-init_hw_device', '-filter_hw_device'])
+
+/** Whether the stream address gives FFmpeg the graphics chip. */
+function gpuDevice(): Control<boolean> {
+  const fieldsOf = (camera: unknown): SourceFields | undefined => parseSource(valueIn(camera, ['videoConfig', 'source'])).fields
+  return owned({
+    paths: [['videoConfig', 'source']],
+    read: camera => fieldsOf(camera)!.inputOptions.some(([option]) => GPU_OPTIONS.has(option)),
+    write: (draft, index, value) => {
+      const camera = cameraList(draft)[index]
+      const fields = fieldsOf(camera)
+      if (!fields) {
+        return draft
+      }
+      const kept = fields.inputOptions.filter(([option]) => !GPU_OPTIONS.has(option))
+      const kind = valueIn(camera, ['videoConfig', 'vcodec']) === 'h264_qsv' ? 'qsv' : 'vaapi'
+      const inputOptions = value ? [...GPU_DEVICE_OPTIONS[kind].map(option => [...option] as [string, string]), ...kept] : kept
+      return writeSourceText(draft, index, 'source', serializeSource({ ...fields, inputOptions }))
+    },
+    usable: camera => fieldsOf(camera) !== undefined,
+    others: camera => [!fieldsOf(camera)!.inputOptions.some(([option]) => GPU_OPTIONS.has(option))],
+  })
+}
+
+/** The largest picture: both sides, or neither for whatever HomeKit asks for. 0 is the camera's own. */
+export interface PictureSize {
+  width?: number
+  height?: number
+}
+
+function pictureSize(): Control<PictureSize> {
+  const width: ConfigPath = ['videoConfig', 'maxWidth']
+  const height: ConfigPath = ['videoConfig', 'maxHeight']
+  return owned<PictureSize>({
+    paths: [width, height],
+    read: camera => ({ width: numberIn(camera, width), height: numberIn(camera, height) }),
+    write: (draft, index, value) => setValue(
+      setValue(draft, ['cameras', index, ...width], value.width),
+      ['cameras', index, ...height],
+      value.height,
+    ),
+    usable: camera => numberUsable(camera, width) && numberUsable(camera, height),
+    others: (camera) => {
+      const current = JSON.stringify({ width: numberIn(camera, width), height: numberIn(camera, height) })
+      return ([{ width: 1280, height: 720 }, {}, { width: 0, height: 0 }] as Array<PictureSize>).filter(size => JSON.stringify(size) !== current).slice(0, 2)
+    },
+  })
+}
+
+/** Ways to turn the picture, as the filters FFmpeg takes for them. */
+export const TURNS: Readonly<Record<string, string>> = {
+  none: '',
+  mirror: 'hflip',
+  flip: 'vflip',
+  rotate180: 'hflip,vflip',
+  rotateRight: 'transpose=1',
+  rotateLeft: 'transpose=2',
+}
+
+/** How the picture is turned: one of TURNS, or `custom` for other filters. */
+export function turnOf(camera: unknown): string {
+  const value = valueIn(camera, ['videoConfig', 'videoFilter'])
+  if (value === undefined) {
+    return 'none'
+  }
+  if (typeof value !== 'string') {
+    return 'custom'
+  }
+  const filters = value.split(',').map(filter => filter.trim()).filter(filter => filter !== '' && filter !== 'none').sort().join(',')
+  return Object.keys(TURNS).find(turn => TURNS[turn].split(',').filter(Boolean).sort().join(',') === filters) ?? 'custom'
+}
+
+function turn(): Control<string> {
+  const path: ConfigPath = ['videoConfig', 'videoFilter']
+  return owned({
+    paths: [path],
+    read: turnOf,
+    write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], TURNS[value] || undefined),
+    usable: camera => turnOf(camera) !== 'custom',
+    others: camera => ['mirror', 'rotateRight', 'none'].filter(value => value !== turnOf(camera)).slice(0, 2),
+  })
+}
+
 /** Every control of a camera, by `<tab>.<name>`. */
 export const CONTROLS = {
   'camera.name': text(['name'], 'Camera'),
@@ -305,9 +464,20 @@ export const CONTROLS = {
   'camera.model': text(['model']),
   'camera.serialNumber': text(['serialNumber']),
   'camera.firmwareRevision': text(['firmwareRevision']),
+  'video.encoder': encoder(),
+  'video.gpuDevice': gpuDevice(),
+  'video.size': pictureSize(),
+  'video.fps': number(['videoConfig', 'maxFPS'], [15, 30]),
+  'video.bitrate': number(['videoConfig', 'maxBitrate'], [1024, 2048]),
+  'video.forceMax': flag(['videoConfig', 'forceMax']),
+  'video.maxStreams': number(['videoConfig', 'maxStreams'], [1, 3], 2),
+  'video.turn': turn(),
+  'video.encoderOptions': text(['videoConfig', 'encoderOptions'], '-bf 0'),
+  'video.mapvideo': text(['videoConfig', 'mapvideo'], '0:0'),
+  'video.packetSize': number(['videoConfig', 'packetSize'], [940, 1316], 1316),
   'advanced.source': sourceText('source'),
   'advanced.subSource': sourceText('subSource'),
-} satisfies Record<string, Control<string>>
+} satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize>>
 
 export type ControlId = keyof typeof CONTROLS
 
