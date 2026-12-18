@@ -39,41 +39,41 @@ describe('the settings page\'s server', () => {
 
   describe('/runtime', () => {
     it('passes on what the running plugin wrote', async () => {
-      await writeRuntimeFacts(storage, facts('4.5.0'))
-      expect(await runtimeAnswer(storage, '4.5.0')).toEqual({
-        pluginVersion: '4.5.0',
-        running: facts('4.5.0'),
+      await writeRuntimeFacts(storage, facts('4.4.0'))
+      expect(await runtimeAnswer(storage, '4.4.0')).toEqual({
+        pluginVersion: '4.4.0',
+        running: facts('4.4.0'),
         restartPending: false,
         modernCamera: false,
       })
     })
 
     it('knows only its own version where the plugin wrote nothing', async () => {
-      const unknown = { pluginVersion: '4.5.0', restartPending: false, modernCamera: false }
-      expect(await runtimeAnswer(storage, '4.5.0')).toEqual(unknown)
-      expect(await runtimeAnswer(undefined, '4.5.0')).toEqual(unknown)
-      expect(await runtimeAnswer(join(storage, 'missing'), '4.5.0')).toEqual(unknown)
+      const unknown = { pluginVersion: '4.4.0', restartPending: false, modernCamera: false }
+      expect(await runtimeAnswer(storage, '4.4.0')).toEqual(unknown)
+      expect(await runtimeAnswer(undefined, '4.4.0')).toEqual(unknown)
+      expect(await runtimeAnswer(join(storage, 'missing'), '4.4.0')).toEqual(unknown)
 
       await mkdir(join(storage, 'camera-ffmpeg'))
       await writeFile(runtimeFactsPath(storage), '{ "schema": 1, "pluginVersion"')
-      expect(await runtimeAnswer(storage, '4.5.0')).toEqual(unknown)
-      await writeFile(runtimeFactsPath(storage), JSON.stringify({ ...facts('4.5.0'), schema: 2 }))
-      expect(await runtimeAnswer(storage, '4.5.0')).toEqual(unknown)
+      expect(await runtimeAnswer(storage, '4.4.0')).toEqual(unknown)
+      await writeFile(runtimeFactsPath(storage), JSON.stringify({ ...facts('4.4.0'), schema: 2 }))
+      expect(await runtimeAnswer(storage, '4.4.0')).toEqual(unknown)
     })
 
     it('says a restart is pending while Homebridge still runs the version before an update', async () => {
-      await writeRuntimeFacts(storage, facts('4.5.0', true))
-      const answer = await runtimeAnswer(storage, '4.6.0')
+      await writeRuntimeFacts(storage, facts('4.4.0', true))
+      const answer = await runtimeAnswer(storage, '4.5.0')
       expect(answer.restartPending).toBe(true)
       // What the old version could do says nothing about the new one.
       expect(answer.modernCamera).toBe(false)
     })
 
     it('offers the newer camera form only on the word of the running plugin', async () => {
-      await writeRuntimeFacts(storage, facts('4.6.0', true))
-      expect((await runtimeAnswer(storage, '4.6.0')).modernCamera).toBe(true)
-      await writeRuntimeFacts(storage, facts('4.6.0', false))
-      expect((await runtimeAnswer(storage, '4.6.0')).modernCamera).toBe(false)
+      await writeRuntimeFacts(storage, facts('4.5.0', true))
+      expect((await runtimeAnswer(storage, '4.5.0')).modernCamera).toBe(true)
+      await writeRuntimeFacts(storage, facts('4.5.0', false))
+      expect((await runtimeAnswer(storage, '4.5.0')).modernCamera).toBe(false)
     })
   })
 

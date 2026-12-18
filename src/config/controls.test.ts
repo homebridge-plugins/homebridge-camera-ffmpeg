@@ -138,7 +138,7 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
   { tab: 'Motion & Doorbell', control: 'Send Test Motion, Ring Test Doorbell', keys: [], none: 'test the running plugin; come with M6' },
   { tab: 'Recording', control: 'Record with HomeKit Secure Video', keys: ['videoConfig.recording'], by: ['recording.recording'] },
   { tab: 'Recording', control: 'Start clips a few seconds before the event', keys: ['videoConfig.prebuffer'], by: ['recording.prebuffer'] },
-  { tab: 'Recording', control: 'HomeKit camera type', keys: ['homekitForm'], none: 'HomeKit\'s newer camera form comes with M7 (4.6.0); the key is kept' },
+  { tab: 'Recording', control: 'HomeKit camera type', keys: ['homekitForm'], none: 'HomeKit\'s newer camera form comes in 4.5.0; until then the key is kept as written' },
   { tab: 'Snapshots', control: 'Where still pictures come from', keys: ['videoConfig.stillImageSource'], by: ['snapshots.still'] },
   { tab: 'Snapshots', control: 'Use the Camera\'s Address', keys: ['videoConfig.stillImageSource'], by: ['snapshots.still'] },
   { tab: 'Snapshots', control: 'Test Snapshot', keys: [], none: 'tests; writes no key' },

@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file. This project uses [Semantic Versioning](https://semver.org/)
 
-## 4.5.0 (unreleased)
+## 4.4.0 (unreleased)
 
 There are no breaking changes: the plugin reads the same config, and the settings page writes it in the same form.
 

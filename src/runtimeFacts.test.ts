@@ -12,7 +12,7 @@ const facts: RuntimeFacts = {
   schema: 1,
   writtenAt: '2026-12-18T08:00:00.000Z',
   pid: 4242,
-  pluginVersion: '4.5.0',
+  pluginVersion: '4.4.0',
   homebridgeVersion: '2.5.1',
   hapVersion: '2.1.0',
   nodeVersion: '24.1.0',
@@ -58,16 +58,16 @@ describe('runtime facts', () => {
   it('are unknown when the file is missing, damaged or from another version of the format', async () => {
     expect(await readRuntimeFacts(storage)).toBeUndefined()
     expect(await readRuntimeFacts(join(storage, 'no such folder'))).toBeUndefined()
-    for (const content of ['', '{', 'null', '[]', '"4.5.0"', JSON.stringify({ ...facts, schema: 2 }), JSON.stringify({ ...facts, pluginVersion: 450 }), JSON.stringify({ ...facts, modernCameraSupported: 'yes' }), JSON.stringify({ ...facts, ffmpeg: null })]) {
+    for (const content of ['', '{', 'null', '[]', '"4.4.0"', JSON.stringify({ ...facts, schema: 2 }), JSON.stringify({ ...facts, pluginVersion: 450 }), JSON.stringify({ ...facts, modernCameraSupported: 'yes' }), JSON.stringify({ ...facts, ffmpeg: null })]) {
       put(content)
       expect(await readRuntimeFacts(storage), content).toBeUndefined()
     }
   })
 
   it('offer the newer camera form only when the running plugin of the same version said so', () => {
-    expect(modernCameraOffered(undefined, '4.5.0')).toBe(false)
-    expect(modernCameraOffered(facts, '4.5.0')).toBe(false)
-    expect(modernCameraOffered({ ...facts, modernCameraSupported: true }, '4.5.0')).toBe(true)
-    expect(modernCameraOffered({ ...facts, modernCameraSupported: true }, '4.6.0')).toBe(false)
+    expect(modernCameraOffered(undefined, '4.4.0')).toBe(false)
+    expect(modernCameraOffered(facts, '4.4.0')).toBe(false)
+    expect(modernCameraOffered({ ...facts, modernCameraSupported: true }, '4.4.0')).toBe(true)
+    expect(modernCameraOffered({ ...facts, modernCameraSupported: true }, '4.5.0')).toBe(false)
   })
 })
