@@ -134,6 +134,19 @@ describe('sharing a working configuration', () => {
     expect('text' in shared && shared.text.split('\n').slice(0, 7)).toEqual(['---', 'title: "Acme X1: v2"', 'date: 2026-12-18', '---', '\'\'\'\nbad\n\'\'\''.split('\n')[0], 'bad', '\'\'\''])
   })
 
+  it('leaves out how the camera talks back, and the host and sign-in it talks back with', () => {
+    const camera = {
+      videoConfig: {
+        source: '-rtsp_transport tcp -i rtsp://relay:relay-pass@192.0.2.5:8554/porch',
+        talkback: { type: 'hikvision', host: 'porch-cam.example', username: 'talker', password: 'S3ntinel-talk', channel: 2 },
+      },
+    }
+    const shared = shareCamera(camera, INPUT)
+    expect(shared.left).toEqual([{ key: 'videoConfig.talkback', reason: { code: 'private' } }])
+    expect('text' in shared && shared.text).not.toMatch(/talkback|hikvision|porch-cam|talker|S3ntinel/)
+    expect([...privateValuesOf(camera)]).toEqual(expect.arrayContaining(['porch-cam.example', 'talker', 'S3ntinel-talk']))
+  })
+
   it('finds the camera\'s own values, also a password with an @ in it', () => {
     const values = privateValuesOf({
       serialNumber: 'SN123456',

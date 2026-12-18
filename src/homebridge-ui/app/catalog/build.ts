@@ -16,6 +16,7 @@ import type { KeptReason, ParsedStillImage, SourceFields, UrlSource } from '../.
 import type { AddressPattern, Catalog, Kind, Template } from './types.js'
 
 import { parseSource, parseStillImageSource, serializeSource } from '../../../config/sourceParser.js'
+import { talkbackSet } from '../../../config/talkback.js'
 import { splitArgs } from '../../../ffmpeg/splitArgs.js'
 import { expand, isPattern } from './expand.js'
 import { EMAIL, IPV4, isGeneric, isStreamId, MAC, PARAMETER, PASSWORD_KEYS, PLAIN_DEVICE, PLAIN_VALUE, SECRET_KEYS, USER_KEYS } from './rules.js'
@@ -458,6 +459,9 @@ function fromCamera(camera: Record<string, unknown>, stem: string, trimmed: Repo
   }
   if (typeof video.returnAudioTarget === 'string') {
     trimmed.push({ file: `${stem}.md`, key: 'returnAudioTarget', reason: 'it sends to an address of its own, which a template cannot hold' })
+  }
+  if (talkbackSet(video.talkback)) {
+    trimmed.push({ file: `${stem}.md`, key: 'talkback', reason: 'it may hold a host and a sign-in of its own, which a template cannot hold' })
   }
   return { pattern, ports, channel: main.channel, extra }
 }
