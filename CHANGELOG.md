@@ -41,6 +41,7 @@ There are no breaking changes: the plugin reads the same config, and the setting
 * keyboard and screen readers: a question asked in place takes focus and gives it back, copy results are announced, nothing moves when the system asks for less motion, and a camera that needs attention is marked by a sign rather than by colour alone
 * a phone layout: 44 px controls, larger switches, and chips and tabs that scroll sideways
 * the project's new logo on a fresh install and under Help, with the version installed
+* adding a camera by its brand and model: a search of 154 camera models and brand address patterns from the configurations users shared, which fills in the stream and snapshot addresses from the camera's address, user name, password and channel, offers the model's other address patterns when the preview fails, and keeps the model in a new `template` key that the Camera tab shows; a camera found with ONVIF takes from its model only what ONVIF does not give, and Share a Working Configuration under Help writes a camera's settings as a page to post, with USERNAME, PASSWORD and CAMERA-IP in place of yours
 
 ## [4.3.0](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/compare/v4.2.0...v4.3.0) (unreleased)
 
