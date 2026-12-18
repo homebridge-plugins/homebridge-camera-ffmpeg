@@ -176,7 +176,15 @@ describe('the blue Bootstrap brings', () => {
     expect(rule('.cf-app[data-bs-theme]')).toContain('--bs-focus-ring-color: rgba(var(--cf-accent-rgb), 0.25)')
   })
 
+  it('gives way to the theme\'s ring on every button that has keyboard focus', () => {
+    const ring = css.slice(css.indexOf('.cf-app .btn:focus-visible,'), css.indexOf('}', css.indexOf('.cf-app .btn:focus-visible,')))
+    expect(ring).toContain('.cf-app .btn-check:focus-visible + .btn')
+    expect(ring).toContain('button:not(.btn)')
+    expect(ring).toContain('outline: 2px solid var(--cf-accent-text)')
+    expect(ring).toContain('box-shadow: none')
+  })
+
   it('is written nowhere in the page\'s own styles', () => {
-    expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/#0d6efd|#86b7fe|13,\s*110,\s*253/i)
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/#0d6efd|#86b7fe|13,\s*110,\s*253|49,\s*132,\s*253/i)
   })
 })

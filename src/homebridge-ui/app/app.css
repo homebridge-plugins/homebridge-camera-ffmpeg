@@ -86,10 +86,17 @@
   --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='rgba%28255, 255, 255, 0.25%29'/%3e%3c/svg%3e");
 }
 
-/* A heading the page moves focus to shows the theme's ring, not the browser's. */
-.cf-app [tabindex="-1"]:focus-visible {
+/*
+ * Keyboard focus on a button shows a ring in the theme's colour. Bootstrap rings its primary and
+ * link buttons in its blue and the Homebridge UI's grey buttons not at all, and the browser rings
+ * the rest in its own blue. A part with a ring of its own, further down, keeps it.
+ */
+.cf-app .btn:focus-visible,
+.cf-app .btn-check:focus-visible + .btn,
+.cf-app :where(button:not(.btn), input[type="radio"]:not(.form-check-input), input[type="checkbox"]:not(.form-check-input), [tabindex="-1"]):focus-visible {
   outline: 2px solid var(--cf-accent-text);
   outline-offset: 2px;
+  box-shadow: none;
 }
 
 /* Nothing slides, fades or spins for someone whose system asks for less motion. */
