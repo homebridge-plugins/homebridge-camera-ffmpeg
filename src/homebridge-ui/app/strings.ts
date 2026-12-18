@@ -53,6 +53,10 @@ export function addressText(address: CameraAddress): string {
   }
 }
 
+export const editorText = {
+  allCameras: 'All Cameras',
+} as const
+
 /** The preview panel's words. */
 export const previewText = {
   start: 'Start Preview',

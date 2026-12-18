@@ -29,7 +29,7 @@ function dismissInfo(): void {
  * The one thing about a camera that most needs saying: that the plugin cannot use it, then that it
  * has unsaved changes, then that an older version left it on the bridge.
  */
-function CameraState({ camera }: { camera: CameraRow }): JSX.Element | null {
+export function CameraState({ camera }: { camera: CameraRow }): JSX.Element | null {
   if (camera.blockedBy) {
     return (
       <span class="cf-state cf-state-attention" title={text.notInHomeKit}>
@@ -97,9 +97,10 @@ function ClassicFormButton({ store, primary = false }: { store: Store, primary?:
 
 /**
  * The camera list: one line per camera with its name, where its stream comes from and, at most, one
- * state. All of it is read from the config. Nothing here connects to a camera or changes the config.
+ * state. All of it is read from the config. Nothing here connects to a camera or changes the config;
+ * a camera's line opens it.
  */
-export function CameraList({ store }: { store: Store }): JSX.Element {
+export function CameraList({ store, onOpen }: { store: Store, onOpen?: (index: number) => void }): JSX.Element {
   const loadState = store.loadState.value
   const cameras = store.cameras.value
   const shape = store.draft.value.shape
@@ -142,7 +143,9 @@ export function CameraList({ store }: { store: Store }): JSX.Element {
           // The titles show in full what a narrow column cuts short.
           return (
             <li class="list-group-item cf-camera" key={camera.index}>
-              <span class="cf-camera-name" title={camera.name}>{camera.name}</span>
+              {onOpen
+                ? <button type="button" class="cf-camera-name cf-camera-open" title={camera.name} onClick={() => onOpen(camera.index)}>{camera.name}</button>
+                : <span class="cf-camera-name" title={camera.name}>{camera.name}</span>}
               <span class="cf-camera-state"><CameraState camera={camera} /></span>
               <span class="cf-camera-address" title={address}>{address}</span>
             </li>

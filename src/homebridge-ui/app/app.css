@@ -223,6 +223,41 @@
   margin: 0;
 }
 
+/* A camera's name opens it; the whole line answers the click. */
+.cf-camera {
+  position: relative;
+}
+
+.cf-camera-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cf-camera-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.cf-camera:hover {
+  background: color-mix(in srgb, currentColor 4%, transparent);
+}
+
+.cf-camera-open:focus-visible {
+  outline: none;
+}
+
+.cf-camera:has(.cf-camera-open:focus-visible) {
+  outline: 2px solid var(--cf-accent-text);
+  outline-offset: -2px;
+}
+
 .cf-hidden {
   position: absolute !important;
   width: 1px !important;
@@ -230,6 +265,17 @@
   overflow: hidden !important;
   clip: rect(0, 0, 0, 0) !important;
   white-space: nowrap !important;
+}
+
+/* One camera. */
+.cf-back {
+  padding: 0;
+  text-decoration: none;
+  color: var(--cf-accent-text);
+}
+
+.cf-editor-title {
+  overflow-wrap: anywhere;
 }
 
 /* The preview: the picture, and beside it its options and figures. */
