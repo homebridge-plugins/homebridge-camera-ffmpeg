@@ -130,7 +130,13 @@ export function Segmented<T extends string>({ label, options, value, onChange }:
 }
 
 /** A part of a tab that stays closed until the user opens it. */
-export function Collapsible({ title, children, open: initiallyOpen = false }: { title: ComponentChildren, children: ComponentChildren, open?: boolean }): JSX.Element {
+export function Collapsible({ title, children, open: initiallyOpen = false, state }: {
+  title: ComponentChildren
+  children: ComponentChildren
+  open?: boolean
+  /** Whether what it holds is in use, shown at its end while it is closed and open. */
+  state?: { on: boolean, label: string }
+}): JSX.Element {
   const [open, setOpen] = useState(initiallyOpen)
   return (
     <section class="cf-collapse">
@@ -139,6 +145,7 @@ export function Collapsible({ title, children, open: initiallyOpen = false }: { 
           <Icon name={open ? 'chevronDown' : 'chevronRight'} />
           {title}
         </button>
+        {state && <span class={`cf-tag cf-collapse-state${state.on ? ' cf-tag-on' : ''}`}>{state.label}</span>}
       </div>
       {open && <div class="cf-collapse-body">{children}</div>}
     </section>
@@ -277,6 +284,16 @@ export function TextField<T>({ store, index, field, label, value, format, parse,
       options={options}
     />
   )
+}
+
+/** A number with decimals between min and max; empty is no value. */
+export function decimal(text: string, min: number, max: number, problem: string): Parsed<number | undefined> {
+  const trimmed = text.trim()
+  if (trimmed === '') {
+    return { value: undefined }
+  }
+  const number = Number(trimmed)
+  return /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(trimmed) && number >= min && number <= max ? { value: number } : { problem }
 }
 
 /** Plain text: empty is no value. */

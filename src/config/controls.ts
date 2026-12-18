@@ -501,6 +501,20 @@ function talkback(): Control<boolean> {
   })
 }
 
+// Motion and doorbell.
+
+/** The MQTT keys of a camera, as the Motion & Doorbell tab groups them. */
+export const MQTT_KEYS = {
+  motion: ['motionTopic', 'motionMessage', 'motionMessageRegExp'],
+  reset: ['motionResetTopic', 'motionResetMessage', 'motionResetMessageRegExp'],
+  doorbell: ['doorbellTopic', 'doorbellMessage', 'doorbellMessageRegExp'],
+  stream: ['streamTopic'],
+} as const
+
+function mqttControls(): Record<`motion.mqtt.${string}`, Control<string>> {
+  return Object.fromEntries(Object.values(MQTT_KEYS).flat().map(key => [`motion.mqtt.${key}`, text(['mqtt', key], key.endsWith('RegExp') ? '^on$' : 'camera/1')]))
+}
+
 /** Every control of a camera, by `<tab>.<name>`. */
 export const CONTROLS = {
   'camera.name': text(['name'], 'Camera'),
@@ -528,6 +542,14 @@ export const CONTROLS = {
   'sound.mapaudio': text(['videoConfig', 'mapaudio'], '0:1'),
   'sound.talkback': talkback(),
   'sound.speaker': text(['videoConfig', 'returnAudioTarget'], '-f rtp rtp://192.0.2.9:5656'),
+  'motion.motion': flag(['motion']),
+  'motion.doorbell': flag(['doorbell']),
+  ...mqttControls(),
+  'motion.analysis': flag(['ffmpegMotionDetection']),
+  'motion.sensitivity': number(['ffmpegMotionSensitivity'], [0.05, 0.1], 0.03),
+  'motion.switches': flag(['switches']),
+  'motion.timeout': number(['motionTimeout'], [0, 30], 1),
+  'motion.motionDoorbell': flag(['motionDoorbell']),
   'advanced.source': sourceText('source'),
   'advanced.subSource': sourceText('subSource'),
 } satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize> | Control<SoundFormat>>
