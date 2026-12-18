@@ -1,7 +1,7 @@
 /**
  * A camera's settings as the lines of its JSON, each marked as it differs from the config as
- * loaded: added (+), removed (−) or changed (~). Removed settings show where they were. Passwords
- * in addresses are hidden; the lines are for reading, COPY JSON has the real thing.
+ * loaded: added (+), removed (−) or changed (~). Removed settings show where they were. Passwords,
+ * in addresses and of their own, are hidden; the lines are for reading, COPY JSON has the real thing.
  */
 import { hidePasswords } from '../../../config/secrets.js'
 
@@ -18,7 +18,13 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function shown(value: unknown): string {
+/** A password of its own, such as the ONVIF link's or the one a camera talks back with. */
+const PASSWORD_LABEL = '"password": '
+
+function shown(value: unknown, label: string): string {
+  if (typeof value === 'string' && label === PASSWORD_LABEL && value !== '') {
+    return JSON.stringify(MASK)
+  }
   return typeof value === 'string' ? JSON.stringify(hidePasswords(value, MASK)) : JSON.stringify(value) ?? 'null'
 }
 
@@ -34,7 +40,7 @@ function whole(value: unknown, indent: string, label: string, comma: string, mar
     value.forEach((entry, at) => whole(entry, `${indent}  `, '', at < value.length - 1 ? ',' : '', mark, out))
     out.push({ text: `${indent}]${comma}`, mark })
   } else {
-    out.push({ text: `${indent}${label}${shown(value)}${comma}`, mark })
+    out.push({ text: `${indent}${label}${shown(value, label)}${comma}`, mark })
   }
 }
 
