@@ -726,6 +726,7 @@
 .cf-link {
   padding: 0;
   border: 0;
+  background: none;
   vertical-align: baseline;
   text-align: left;
   text-transform: none;
@@ -1421,4 +1422,93 @@
   background: var(--cf-card);
   color: var(--cf-muted);
   opacity: 1;
+}
+
+/* Adding a camera. */
+.cf-add-route {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 0;
+  border-top: 1px solid var(--cf-line);
+  border-bottom: 1px solid var(--cf-line);
+}
+
+.cf-add-route-icon {
+  color: var(--cf-muted);
+}
+
+.cf-add-route-text {
+  flex: 1;
+}
+
+.cf-add-route-title {
+  font-weight: 600;
+}
+
+.cf-add-route-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--cf-accent-text);
+  text-transform: uppercase;
+  text-decoration: none;
+}
+
+.cf-add-foot {
+  display: flex;
+  gap: 24px;
+  font-size: 13px;
+}
+
+.cf-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+}
+
+.cf-flip {
+  display: inline-flex;
+  transform: scaleX(-1);
+}
+
+.cf-add-check {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.cf-add-check > .cf-preview {
+  grid-column: 1 / -1;
+}
+
+.cf-add-preview-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 9;
+  padding: 16px;
+  border-radius: 6px;
+  background: #000000;
+  color: #cccccc;
+  text-align: center;
+}
+
+.cf-add-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.cf-add-go {
+  margin-left: auto;
+}
+
+@media (max-width: 575.98px) {
+  .cf-add-check {
+    grid-template-columns: 1fr;
+  }
 }

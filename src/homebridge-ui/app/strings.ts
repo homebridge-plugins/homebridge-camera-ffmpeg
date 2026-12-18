@@ -14,7 +14,8 @@ export const text = {
   dismiss: 'Dismiss',
   loading: 'Reading the config…',
   noCameras: 'No cameras yet',
-  noCamerasHint: 'Add your first camera in the classic form.',
+  noCamerasHint: 'Add your first camera. You can watch its picture before you save.',
+  addCamera: 'Add Camera',
   notLoaded: 'The config could not be read from the Homebridge UI.',
   notReadable: 'The config for this plugin is not in a form this page can show. Open the classic form, or the JSON config editor, to look at it.',
   customSource: 'Custom FFmpeg source',
@@ -292,6 +293,25 @@ export const advancedTabText = {
   unknownHint: 'This camera has settings this page does not show. They are saved unchanged.',
 } as const
 
+/** Adding a camera. */
+export const addText = {
+  title: 'Add a Camera',
+  manualTitle: 'Enter the address yourself',
+  manualHint: 'For anything FFmpeg can read: RTSP, HTTP, a USB camera, a file.',
+  enterManually: 'Enter Manually',
+  cancel: 'Cancel',
+  otherWays: 'Other ways to add',
+  streamAddress: 'Stream address',
+  name: 'Name',
+  namePlaceholder: 'Front Door',
+  previewHint: 'Enter the stream address to watch the camera before you add it.',
+  add: 'Add Camera',
+  nameMissing: 'Enter a name. The Home app shows it.',
+  nameDuplicate: 'Another camera has this name. HomeKit tells cameras apart by their names.',
+  sourceMissing: 'Enter the camera\'s stream address.',
+  fixFirst: 'Put the marked fields right to add the camera.',
+} as const
+
 /** A stream address, given as fields, as a URL or as FFmpeg options. */
 export const streamText = {
   modeLabel: 'How the address is given',
@@ -331,7 +351,7 @@ export const streamText = {
   cancel: 'Cancel',
   rawLabel: 'FFmpeg options',
   noInput: 'FFmpeg options name the input after -i, such as -i rtsp://192.168.1.20/stream.',
-  result: 'FFmpeg reads',
+  result: 'What FFmpeg will be given',
   partLabel: (address: string, part: string) => `${address}: ${part}`,
 } as const
 

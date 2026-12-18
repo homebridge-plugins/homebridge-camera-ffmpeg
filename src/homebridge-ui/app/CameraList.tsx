@@ -91,6 +91,15 @@ function ListInfo(): JSX.Element | null {
   )
 }
 
+function AddButton({ onAdd, primary = false }: { onAdd: () => void, primary?: boolean }): JSX.Element {
+  return (
+    <button type="button" class={`btn ${primary ? 'btn-primary' : 'btn-control'} cf-button`} onClick={onAdd}>
+      <Icon name="plus" />
+      {text.addCamera}
+    </button>
+  )
+}
+
 function ClassicFormButton({ store, primary = false }: { store: Store, primary?: boolean }): JSX.Element {
   const open = store.classicFormOpen.value
   return (
@@ -110,7 +119,7 @@ function ClassicFormButton({ store, primary = false }: { store: Store, primary?:
  * state. All of it is read from the config. Nothing here connects to a camera or changes the config;
  * a camera's line opens it.
  */
-export function CameraList({ store, onOpen }: { store: Store, onOpen?: (index: number) => void }): JSX.Element {
+export function CameraList({ store, onOpen, onAdd }: { store: Store, onOpen?: (index: number) => void, onAdd?: () => void }): JSX.Element {
   const loadState = store.loadState.value
   const cameras = store.cameras.value
   const shape = store.draft.value.shape
@@ -134,7 +143,11 @@ export function CameraList({ store, onOpen }: { store: Store, onOpen?: (index: n
           <div class="cf-muted"><Icon name="camera" size={72} strokeWidth={1.2} /></div>
           <h5 class="cf-title">{text.noCameras}</h5>
           <div class="cf-empty-text">{text.noCamerasHint}</div>
-          <div class="cf-actions"><ClassicFormButton store={store} primary /></div>
+          <div class="cf-actions">
+            {onAdd && <AddButton onAdd={onAdd} primary />}
+            {/* With no Camera-ffmpeg block yet, the classic form has nothing to show: adding makes one. */}
+            {(shape !== 'empty' || !onAdd) && <ClassicFormButton store={store} primary={!onAdd} />}
+          </div>
         </div>
         <UnsavedBanner store={store} onOpen={onOpen} />
       </div>
@@ -145,7 +158,10 @@ export function CameraList({ store, onOpen }: { store: Store, onOpen?: (index: n
       <div class="cf-head">
         <h5 class="cf-title">{text.cameras}</h5>
         <span class="cf-count">{cameras.length}</span>
-        <div class="cf-actions"><ClassicFormButton store={store} /></div>
+        <div class="cf-actions">
+          <ClassicFormButton store={store} />
+          {onAdd && <AddButton onAdd={onAdd} />}
+        </div>
       </div>
       <ListInfo />
       <ul class="list-group cf-cameras" aria-label={text.cameras}>
