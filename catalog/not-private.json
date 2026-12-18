@@ -1,0 +1,4 @@
+{
+  "why": "Values the build collects from the shared pages as possibly private that are ordinary words or placeholders, and appear in the catalogue as parts of addresses.",
+  "values": ["bblp", "cam-ip", "live", "login", "syno"]
+}

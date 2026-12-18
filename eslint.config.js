@@ -7,7 +7,8 @@ export default antfu(
   {
     // The settings page's tsconfig files: the rules below are not all written for JSON.
     // The decoder's files are built elsewhere and kept as they came (scripts/build-libav.sh).
-    ignores: ['api-docs', 'dist', 'docs', 'src/**/tsconfig*.json', 'src/homebridge-ui/public/vendor'],
+    // The camera catalogue is written by scripts/build-catalog.mjs.
+    ignores: ['api-docs', 'dist', 'docs', 'src/**/tsconfig*.json', 'src/homebridge-ui/public/vendor', 'src/homebridge-ui/app/catalog/catalog.generated.json'],
     jsx: false,
     typescript: true,
     formatters: {
