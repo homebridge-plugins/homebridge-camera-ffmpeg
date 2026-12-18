@@ -281,6 +281,10 @@
   color: var(--cf-attention);
 }
 
+.cf-state-quiet {
+  color: var(--cf-muted);
+}
+
 .cf-dot {
   width: 6px;
   height: 6px;

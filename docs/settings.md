@@ -15,7 +15,7 @@ Each row shows a camera's name, where its stream comes from, and its state:
 
 - **Edited** or **New**: changed or added since you opened the page.
 - **Needs attention**: something keeps the plugin from using the camera, such as a missing stream address or a name used twice. The camera is left out of HomeKit until that is put right.
-- **Bridged (legacy)**: an older version published the camera through the bridge. Remove its cached accessory in the Homebridge UI to publish it on its own.
+- **On the bridge**: an older version of the plugin put the camera on the Homebridge bridge, and it works from there as before. To make it an accessory of its own, remove its cached accessory in the Homebridge UI and add the camera to the Home app again. The Home app then treats it as a new camera, so its room, automations and recordings start over.
 
 While there are unsaved changes, a banner above the list names them, with **REVIEW** and **DISCARD ALL…**. Closing the page keeps a draft: the next time it opens, it offers the changes again ("You have unsaved changes from 14:32.") with **RESTORE** and **DISCARD**. A problem that keeps SAVE off is listed as "Fix 1 problem before saving: …".
 

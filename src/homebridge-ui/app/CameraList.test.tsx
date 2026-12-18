@@ -165,6 +165,22 @@ describe('the camera list', () => {
     expect(root.querySelector('.cf-count')?.textContent).toBe('1')
   })
 
+  it('tells a camera on the bridge as a plain fact, and says in the line of advice why it is there', async () => {
+    await open(MOCK_UP, [{ displayName: 'Garage' }])
+    const state = root.querySelector('.cf-state')!
+    expect(state.textContent).toBe(text.bridged)
+    expect(state.classList.contains('cf-state-attention')).toBe(false)
+    expect(state.querySelector('svg')).toBeNull()
+    expect(root.textContent).toContain(text.listInfoBridged)
+    expect(root.textContent).not.toContain(text.listInfo)
+
+    render(null, root)
+    store.stop()
+    await open(MOCK_UP)
+    expect(root.textContent).toContain(text.listInfo)
+    expect(root.textContent).not.toContain(text.listInfoBridged)
+  })
+
   it('keeps the line of advice away once it is dismissed', async () => {
     await open(MOCK_UP)
     expect(root.textContent).toContain(text.listInfo)
