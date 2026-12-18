@@ -18,7 +18,7 @@ import type {
 } from '../../protocol.js'
 import type { Host } from '../host.js'
 import type { SoundOutputOptions } from './audio.js'
-import type { Backend, Picture } from './backend.js'
+import type { Backend, BackendEvents, Picture } from './backend.js'
 import type { PlayerEntry } from './players.js'
 
 import { signal } from '@preact/signals'
@@ -26,6 +26,7 @@ import { signal } from '@preact/signals'
 import { PREVIEW_EVENT, PREVIEW_PATHS } from '../../protocol.js'
 import { SoundOutput } from './audio.js'
 import { joinBase64 } from './h264.js'
+import { PictureBackend } from './pictures.js'
 import { usablePlayers } from './players.js'
 import { WorkerBackend } from './workerBackend.js'
 
@@ -48,6 +49,8 @@ export interface PlayerOptions {
   /** The players to try, best first; by default those this page can use. */
   players?: () => Promise<Array<PlayerEntry>>
   createWorker?: () => Worker
+  /** Decodes the Compatibility view's JPEG pictures. */
+  decodeJpeg?: (jpeg: ArrayBuffer) => Promise<Picture>
   /** How long the page may be hidden before the preview stops. */
   hiddenMs?: number
   now?: () => number
@@ -134,6 +137,10 @@ export class PreviewPlayer {
       const player = this.candidates[index]!
       if (run !== this.run) {
         return
+      }
+      if (player.fallbackOnly && this.undecoded) {
+        // A player loaded and could not decode this stream: the stream is in doubt, not the browser.
+        continue
       }
       const backend = this.load(player)
       const ready = await backend.load().catch((error: unknown) => {
@@ -265,11 +272,14 @@ export class PreviewPlayer {
     // What a backend says once another has taken its place is not heard.
     let backend: Backend | undefined
     const current = (): boolean => backend === this.backend
-    backend = new WorkerBackend(player.decoder, size, {
+    const events: BackendEvents = {
       shown: (n, pictureSize, picture) => current() ? this.shown(n, pictureSize, picture) : picture?.close(),
       audio: (samples, sampleRate) => current() && this.audio(samples, sampleRate),
       error: (what, message) => current() && this.backendError(what, message),
-    }, this.options.createWorker)
+    }
+    backend = player.stream === 'jpeg'
+      ? new PictureBackend(events, this.options.decodeJpeg)
+      : new WorkerBackend(player.decoder ?? 'wasm', size, events, this.options.createWorker)
     this.backend = backend
     return backend
   }

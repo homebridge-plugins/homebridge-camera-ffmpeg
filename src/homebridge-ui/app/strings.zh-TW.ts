@@ -783,10 +783,12 @@ export const zhTW: Translation = {
     players: {
       hardware: '硬體解碼器',
       browser: '瀏覽器解碼器',
+      compat: '相容檢視',
     },
     playerHints: {
       hardware: '瀏覽器本身的視訊解碼器。',
       browser: '在本頁中執行的視訊解碼器。瀏覽器只在 HTTPS 連線下才會把自己的解碼器提供給頁面使用。',
+      compat: '由 Homebridge 產生的畫面，每秒約 10 張。只在這個瀏覽器無法自行播放視訊時使用。',
     },
     ended: {
       limit: seconds => `預覽在 ${seconds < 120 ? `${seconds} 秒` : `${Math.round(seconds / 60)} 分鐘`}後停止。`,

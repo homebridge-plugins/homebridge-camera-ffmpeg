@@ -2,6 +2,8 @@
 import type { PreviewEvent } from '../../protocol.js'
 import type { Host } from '../host.js'
 import type { SoundContext } from './audio.js'
+import type { Picture } from './backend.js'
+import type { PlayerOptions } from './client.js'
 import type { PlayerEntry } from './players.js'
 import type { FromWorker, ToWorker } from './workerProtocol.js'
 
@@ -39,6 +41,7 @@ class FakeWorker extends EventTarget {
 
 const hardware: PlayerEntry = { name: 'hardware', stream: 'h264', decoder: 'native', probe: async () => true }
 const browser: PlayerEntry = { name: 'browser', stream: 'h264', decoder: 'wasm', probe: async () => true }
+const compat: PlayerEntry = { name: 'compat', stream: 'jpeg', fallbackOnly: true, probe: async () => true }
 
 function picture(n: number, key: boolean, of = 1): Array<PreviewEvent> {
   return Array.from({ length: of }, (_, i) => ({ id: 'p1', t: 'video', n, key, i, of, at: 0, data: btoa(`${n}:${i}`) }) as PreviewEvent)
@@ -59,8 +62,9 @@ describe('the preview player', () => {
     }
   }
 
-  function create(players: Array<PlayerEntry> = [hardware, browser]): PreviewPlayer {
+  function create(players: Array<PlayerEntry> = [hardware, browser], options: PlayerOptions = {}): PreviewPlayer {
     player = new PreviewPlayer(host, document.createElement('canvas'), {
+      ...options,
       players: async () => players,
       createWorker: () => {
         const worker = new FakeWorker(answers.shift())
@@ -146,6 +150,39 @@ describe('the preview player', () => {
     expect(player.phase.value).toBe('failed')
     expect(player.failure.value).toEqual({ kind: 'no-player', line: 'HTTP 404' })
     expect(requests).toHaveLength(0)
+  })
+
+  it('falls back to the Compatibility view when no decoder loads, and shows its pictures', async () => {
+    answers = [{ t: 'failed', message: 'no decoder' }, { t: 'failed', message: 'HTTP 404' }]
+    const decoded: Array<string> = []
+    create([hardware, browser, compat], {
+      decodeJpeg: async (jpeg) => {
+        decoded.push(new TextDecoder().decode(jpeg))
+        return { image: {} as CanvasImageSource, width: 640, height: 360, close: () => {} } satisfies Picture
+      },
+    })
+    await player.start(request)
+    expect(player.player.value?.name).toBe('compat')
+    expect(workers.every(worker => worker.terminated)).toBe(true)
+    expect(requests[0]).toEqual([PREVIEW_PATHS.start, { ...request, stream: 'jpeg', sound: [] }])
+    send(picture(1, true), picture(3, true))
+    await vi.waitFor(() => expect(player.phase.value).toBe('playing'))
+    expect(decoded).toEqual(['1:0', '3:0'])
+    expect(player.pictureSize.value).toEqual({ width: 640, height: 360 })
+    send({ id: 'p1', t: 'sound-format', format: { codec: 'pcm', sampleRate: 16000, channels: 1 } } as PreviewEvent)
+    send({ id: 'p1', t: 'pcm', data: btoa('\u0000\u0040') } as PreviewEvent)
+    expect(player.sound.heard.value).toBe(true)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(requests.at(-1)).toEqual([PREVIEW_PATHS.ack, { id: 'p1', shown: 3, keyframesOnly: false }])
+  })
+
+  it('keeps the Compatibility view out of it when a decoder loaded and could not decode the stream', async () => {
+    create([browser, compat])
+    await player.start(request)
+    send(picture(1, true))
+    workers[0]!.reply({ t: 'error', what: 'video', message: 'unsupported' })
+    await vi.waitFor(() => expect(player.phase.value).toBe('failed'))
+    expect(player.failure.value).toEqual({ kind: 'undecodable', line: 'unsupported' })
   })
 
   it('goes on to the next player, and starts the stream again, when the first cannot decode it', async () => {

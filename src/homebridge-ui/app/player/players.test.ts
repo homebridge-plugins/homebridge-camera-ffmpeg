@@ -13,11 +13,21 @@ describe('the players', () => {
     vi.unstubAllGlobals()
   })
 
-  it('tries the browser\'s own decoder first, then the WebAssembly one', () => {
-    expect(PLAYERS.map(player => [player.name, player.decoder, player.stream])).toEqual([
-      ['hardware', 'native', 'h264'],
-      ['browser', 'wasm', 'h264'],
+  it('tries the browser\'s own decoder first, then the WebAssembly one, and the Compatibility view last', () => {
+    expect(PLAYERS.map(player => [player.name, player.decoder, player.stream, player.fallbackOnly ?? false])).toEqual([
+      ['hardware', 'native', 'h264', false],
+      ['browser', 'wasm', 'h264', false],
+      ['compat', undefined, 'jpeg', true],
     ])
+  })
+
+  it('has the Compatibility view wherever the browser draws a JPEG', async () => {
+    const compat = PLAYERS.at(-1)!
+    vi.stubGlobal('createImageBitmap', undefined)
+    vi.stubGlobal('Image', undefined)
+    expect(await compat.probe()).toBe(false)
+    vi.stubGlobal('Image', class {})
+    expect(await compat.probe()).toBe(true)
   })
 
   it('uses the browser\'s own decoder only on a secure page that has one for H.264', async () => {
@@ -65,6 +75,7 @@ describe('the players', () => {
     const players = [later, ...PLAYERS]
     vi.stubGlobal('isSecureContext', false)
     vi.stubGlobal('Worker', class {})
-    expect((await usablePlayers(players)).map(player => player.name)).toEqual(['later', 'browser'])
+    vi.stubGlobal('Image', class {})
+    expect((await usablePlayers(players)).map(player => player.name)).toEqual(['later', 'browser', 'compat'])
   })
 })

@@ -2,7 +2,8 @@
  * The ways the page can play a preview, best first. When a preview starts, each one's probe runs
  * in turn and the first that passes plays; if it then fails to load or to decode, the next one
  * takes over. A later player goes into the list where it belongs, with its own probe and the
- * stream format it asks the server for, and nothing else changes.
+ * stream format it asks the server for, and nothing else changes. The last, the Compatibility
+ * view, is a fallback only: it plays when the players before it cannot.
  *
  * Probes look at this page in this browser now: their answers are kept for this page only, never
  * stored, so a browser or Homebridge UI that gains a feature uses it on the next visit.
@@ -10,13 +11,16 @@
 import type { PreviewStreamFormat } from '../../protocol.js'
 import type { DecoderKind } from './workerProtocol.js'
 
-export type PlayerName = 'hardware' | 'browser'
+export type PlayerName = 'hardware' | 'browser' | 'compat'
 
 export interface PlayerEntry {
   name: PlayerName
   /** The video format this player asks the server for. */
   stream: PreviewStreamFormat
-  decoder: DecoderKind
+  /** The decoder the Worker runs, for the players that decode H.264 in one. */
+  decoder?: DecoderKind
+  /** Plays only when the players before it cannot, never as the stream's own choice. */
+  fallbackOnly?: boolean
   /** Whether this page can use the player. It must fetch nothing: it runs before START PREVIEW. */
   probe: () => Promise<boolean>
 }
@@ -38,6 +42,13 @@ export const PLAYERS: ReadonlyArray<PlayerEntry> = [
     stream: 'h264',
     decoder: 'wasm',
     probe: async () => typeof Worker !== 'undefined' && typeof WebAssembly === 'object',
+  },
+  {
+    // Pictures FFmpeg makes, about ten a second, and the sound as PCM: no decoder, no Worker.
+    name: 'compat',
+    stream: 'jpeg',
+    fallbackOnly: true,
+    probe: async () => typeof createImageBitmap === 'function' || typeof Image === 'function',
   },
 ]
 

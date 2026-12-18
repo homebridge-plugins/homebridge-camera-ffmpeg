@@ -6,6 +6,7 @@
  */
 import type { CameraAddress, CameraRow } from '../../config/summary.js'
 import type { FailureKind, MqttFailureKind, PreviewMode, SnapshotFetchedBy, TestToneFailureKind, TriggerFailureKind } from '../protocol.js'
+import type { PlayerName } from './player/players.js'
 
 export const text = {
   cameras: 'Cameras',
@@ -865,10 +866,12 @@ export const previewText = {
   players: {
     hardware: 'Hardware decoder',
     browser: 'Browser decoder',
+    compat: 'Compatibility view',
   },
   playerHints: {
     hardware: 'The browser\'s own video decoder.',
     browser: 'A video decoder that runs in this page. Browsers lend a page their own decoder only over HTTPS.',
+    compat: 'Pictures made by Homebridge, about ten a second. Used only when this browser cannot play the video itself.',
   },
   ended: {
     limit: (seconds: number) => `Preview stopped after ${seconds < 120 ? `${seconds} seconds` : `${Math.round(seconds / 60)} minutes`}.`,
@@ -912,7 +915,7 @@ const failureTexts = {
 }
 
 /** Why a preview failed, and what to do about it. */
-export function failureText(failure: { kind: FailureKind, host?: string, encoder?: string, codec?: string, path?: string }, mode: PreviewMode, player?: 'hardware' | 'browser'): { title: string, hint?: string } {
+export function failureText(failure: { kind: FailureKind, host?: string, encoder?: string, codec?: string, path?: string }, mode: PreviewMode, player?: PlayerName): { title: string, hint?: string } {
   const t = failureTexts
   switch (failure.kind) {
     case 'auth':
