@@ -4,6 +4,7 @@
  */
 
 export interface FeederEvents {
+  /** Fragment `n` is in; the buffer ends at `end` seconds, 0 while it holds no picture. */
   appended: (n: number, end: number) => void
   error: (message: string) => void
 }
@@ -27,8 +28,10 @@ export class SourceFeeder {
     this.buffer.addEventListener('updateend', () => {
       const n = this.appending
       this.appending = undefined
-      if (n !== undefined && this.buffer!.buffered.length > 0) {
-        this.events.appended(n, this.buffer!.buffered.end(this.buffer!.buffered.length - 1))
+      if (n !== undefined) {
+        // An init segment alone leaves nothing buffered.
+        const buffered = this.buffer!.buffered
+        this.events.appended(n, buffered.length > 0 ? buffered.end(buffered.length - 1) : 0)
       }
       this.next()
     })

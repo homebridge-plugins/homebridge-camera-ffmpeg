@@ -23,7 +23,7 @@ class FakeSourceBuffer extends EventTarget {
     this.appended.push(data.byteLength)
     queueMicrotask(() => {
       this.updating = false
-      this.end += 0.04
+      // An init segment alone, as the probe appends, buffers no picture.
       this.dispatchEvent(new Event('updateend'))
     })
   }
