@@ -1,4 +1,9 @@
-# Homebridge Camera FFmpeg
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-header-dark.svg">
+    <img src="docs/assets/readme-header.svg" alt="Homebridge Camera FFmpeg" width="539" height="72">
+  </picture>
+</h1>
 
 [![npm](https://badgen.net/npm/v/@homebridge-plugins/homebridge-camera-ffmpeg) ![npm](https://badgen.net/npm/dt/@homebridge-plugins/homebridge-camera-ffmpeg)](https://www.npmjs.com/package/@homebridge-plugins/homebridge-camera-ffmpeg) [![verified-by-homebridge](https://badgen.net/badge/homebridge/verified/purple)](https://github.com/homebridge/homebridge/wiki/Verified-Plugins)
 
@@ -322,3 +327,5 @@ For a camera that cannot send motion events of its own, the plugin can detect mo
 ## Credit
 
 Homebridge Camera FFmpeg is based on code originally written by [Khaos Tian](https://twitter.com/khaost).
+
+The logo is derived from the FFmpeg logo. This plugin is not affiliated with or endorsed by the FFmpeg project; FFmpeg is a trademark of Fabrice Bellard.
