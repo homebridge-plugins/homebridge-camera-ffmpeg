@@ -4,12 +4,14 @@ import process from 'node:process'
 
 import { HomebridgePluginUiServer } from '@homebridge/plugin-ui-utils'
 
+import { probeFfmpeg } from '../ffmpeg/probe.js'
 import { killAllFfmpeg } from '../ffmpegRunner.js'
 import { onvifClient } from '../onvif/adapter.js'
 import { searchNetwork } from '../onvif/discovery.js'
 import { ffmpegPathString, getVersion, PLUGIN_NAME } from '../settings.js'
-import { ONVIF_EVENT, ONVIF_PATHS, PREVIEW_EVENT, PREVIEW_PATHS, SNAPSHOT_TEST_PATH } from './protocol.js'
+import { FFMPEG_INFO_PATH, ONVIF_EVENT, ONVIF_PATHS, PREVIEW_EVENT, PREVIEW_PATHS, SNAPSHOT_TEST_PATH } from './protocol.js'
 import { cachedAccessories } from './server/cachedAccessories.js'
+import { FfmpegInfoService } from './server/ffmpegInfo.js'
 import { OnvifService } from './server/onvif.js'
 import { OnvifListener } from './server/onvifEvents.js'
 import { configuredFfmpeg, PreviewService, quietPreviewRequests } from './server/preview.js'
@@ -28,6 +30,11 @@ class PluginUiServer extends HomebridgePluginUiServer {
 
   private readonly snapshots = new SnapshotTester({
     ffmpegPath: () => configuredFfmpeg(this.homebridgeConfigPath, ffmpegPathString),
+  })
+
+  private readonly ffmpegInfo = new FfmpegInfoService({
+    bundled: ffmpegPathString,
+    probe: path => probeFfmpeg(path, 5000),
   })
 
   private readonly onvif = new OnvifService({
@@ -52,6 +59,7 @@ class PluginUiServer extends HomebridgePluginUiServer {
     this.onRequest(PREVIEW_PATHS.extend, body => this.previews.extend(body))
     this.onRequest(PREVIEW_PATHS.stop, body => this.previews.stop(body))
     this.onRequest(SNAPSHOT_TEST_PATH, body => this.snapshots.test(body))
+    this.onRequest(FFMPEG_INFO_PATH, body => this.ffmpegInfo.info(body))
     this.onRequest(ONVIF_PATHS.search, body => this.onvif.search(body))
     this.onRequest(ONVIF_PATHS.stopSearch, () => this.onvif.stopSearch())
     this.onRequest(ONVIF_PATHS.check, body => this.onvif.check(body))

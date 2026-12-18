@@ -53,6 +53,19 @@ export const PREVIEW_PATHS = {
 /** Test Snapshot: the camera's snapshot, taken as the plugin takes it for HomeKit. */
 export const SNAPSHOT_TEST_PATH = '/snapshot/test'
 
+/** The version and encoders of an FFmpeg, for Plugin Settings. */
+export const FFMPEG_INFO_PATH = '/ffmpeg/info'
+
+export interface FfmpegInfoBody {
+  /** The draft's videoProcessor; empty or missing for the FFmpeg that comes with the plugin. */
+  path?: string
+}
+
+export type FfmpegInfoAnswer
+  = | { ok: true, path: string, bundled: boolean, version?: string, encoders: Array<string> }
+  /** Nothing answered at that path as FFmpeg would. */
+    | { ok: false, path: string, bundled: boolean }
+
 /**
  * How the snapshot came: downloaded from a picture address (`address`), by FFmpeg from
  * stillImageSource (`ffmpeg`), or as a frame of the video stream (`stream`).

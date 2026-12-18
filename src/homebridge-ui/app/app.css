@@ -2109,3 +2109,39 @@
   align-items: center;
   gap: 4px;
 }
+
+.cf-ffmpeg-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--cf-panel);
+  font-size: 14.4px;
+}
+
+.cf-ffmpeg-info > .cf-encoder::before {
+  content: "\00B7";
+  margin: 0 8px;
+  color: var(--cf-muted);
+}
+
+.cf-encoder {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.cf-encoder > .cf-icon {
+  color: var(--cf-good);
+}
+
+.cf-encoder-missing > .cf-icon {
+  color: var(--cf-attention);
+}
+
+.cf-ffmpeg-info.cf-warning-line {
+  gap: 8px;
+  font-size: 12.6px;
+}

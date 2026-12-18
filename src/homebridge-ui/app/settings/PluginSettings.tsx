@@ -14,6 +14,7 @@ import { Icon } from '../icons.js'
 import { pendingKey, PLUGIN_SETTINGS } from '../store.js'
 import { settingsText as t } from '../strings.js'
 import { UnsavedBanner } from '../UnsavedBanner.js'
+import { FfmpegInfo } from './FfmpegInfo.js'
 
 /**
  * A token for Events over HTTP: 128 random bits as hex. `getRandomValues` works on plain HTTP,
@@ -42,7 +43,7 @@ function Section({ title, children }: { title: string, children: ComponentChildr
  * Plugin Settings (S23): the settings of the plugin as a whole, in the platform block. A setting
  * cleared here leaves the block; the Homebridge UI is told so with the key set to undefined.
  */
-export function PluginSettings({ store, onList, onOpen, onAdd }: {
+export function PluginSettings({ store, host, onList, onOpen, onAdd }: {
   store: Store
   host: Host
   onList: () => void
@@ -91,7 +92,8 @@ export function PluginSettings({ store, onList, onOpen, onAdd }: {
   const local = control('settings.localhttp').read(block)
   const token = control('settings.token').read(block)
   const videoProcessor = control('settings.videoProcessor')
-  const otherFfmpeg = videoProcessor.read(block).trim() !== '' || pending.has(pendingKey(PLUGIN_SETTINGS, 'settings.videoProcessor'))
+  const pathHeld = pending.has(pendingKey(PLUGIN_SETTINGS, 'settings.videoProcessor'))
+  const otherFfmpeg = videoProcessor.read(block).trim() !== '' || pathHeld
   const bridge = valueIn(block, ['_bridge'])
   const shape = store.draft.value.shape
   const classicFormOpen = store.classicFormOpen.value
@@ -209,6 +211,7 @@ export function PluginSettings({ store, onList, onOpen, onAdd }: {
             />
           </SettingRow>
         </SwitchRow>
+        <FfmpegInfo host={host} path={!videoProcessor.usable(block) || pathHeld ? undefined : otherFfmpeg ? videoProcessor.read(block) : ''} />
       </Section>
 
       <Section title={t.bridge}>
