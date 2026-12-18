@@ -274,6 +274,29 @@ export function returnAudio(videoConfig: VideoConfig, opus: boolean): Array<stri
   ]
 }
 
+/** Play Test Tone: how long the beep lasts, and its pitch. */
+export const TEST_TONE_SECONDS = 2
+export const TEST_TONE_HZ = 880
+
+/**
+ * Play Test Tone: a beep, in place of the Home app's voice, out through the same returnAudioTarget
+ * as {@link returnAudio}. It plays at its own speed, as a voice would arrive, at the 16 kHz mono of
+ * the talk-back stream.
+ */
+export function testTone(videoConfig: VideoConfig): Array<string> {
+  return [
+    '-hide_banner',
+    '-re',
+    '-f',
+    'lavfi',
+    '-i',
+    `sine=frequency=${TEST_TONE_HZ}:sample_rate=16000:duration=${TEST_TONE_SECONDS}`,
+    ...splitArgs(videoConfig.returnAudioTarget),
+    '-loglevel',
+    'level+warning',
+  ]
+}
+
 /** The talk-back stream's description, for {@link returnAudio}. */
 export interface ReturnAudioSession {
   opus: boolean

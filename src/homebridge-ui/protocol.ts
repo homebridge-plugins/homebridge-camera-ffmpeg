@@ -122,6 +122,25 @@ export type TriggerTestAnswer
     | { ok: false, kind: Exclude<TriggerFailureKind, 'mqtt'>, port?: number, message?: string }
     | { ok: false, kind: 'mqtt', mqtt: MqttTestAnswer & { ok: false } }
 
+/** Play Test Tone: a beep through the draft's speaker output, as talking from the Home app sends sound. */
+export const TEST_TONE_PATH = '/test/tone'
+
+export interface TestToneBody {
+  /** The draft's returnAudioTarget: FFmpeg output options. */
+  returnAudioTarget?: string
+}
+
+/**
+ * Why no beep went: no speaker output (`no-target`), another tone is playing (`busy`), FFmpeg could
+ * not be started (`no-ffmpeg`), FFmpeg failed (`failed`, its last line), or it did not finish
+ * (`timeout`).
+ */
+export type TestToneFailureKind = 'no-target' | 'busy' | 'no-ffmpeg' | 'failed' | 'timeout'
+
+export type TestToneAnswer
+  = | { ok: true }
+    | { ok: false, kind: TestToneFailureKind, message?: string }
+
 /**
  * How the snapshot came: downloaded from a picture address (`address`), by FFmpeg from
  * stillImageSource (`ffmpeg`), or as a frame of the video stream (`stream`).

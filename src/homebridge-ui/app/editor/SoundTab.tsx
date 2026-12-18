@@ -10,8 +10,10 @@ import { useEffect, useId } from 'preact/hooks'
 
 import { cameraAt, CONTROLS, TALKBACK_TEMPLATES, talkbackOptions, valueIn } from '../../../config/controls.js'
 import { inputStream, inputStreams, knownEncoders, loadRuntime, reportFor } from '../facts.js'
+import { pendingKey } from '../store.js'
 import { soundTabText as t } from '../strings.js'
 import { Segmented, SettingRow, SwitchRow, TextField } from './rows.js'
+import { ToneTest } from './ToneTest.js'
 
 /** A stream's sound as the page says it: `AAC, 16 kHz, mono`. */
 export function describeSound(line: StreamLine): string {
@@ -126,6 +128,11 @@ export function SoundTab({ store, host, index, onTestSound }: {
             {TALKBACK_TEMPLATES.map(entry => <option key={entry.id} value={entry.id}>{t.templates[entry.id]}</option>)}
           </select>
         </SettingRow>
+        <ToneTest
+          host={host}
+          target={speaker.read(camera)}
+          disabled={speaker.read(camera).trim() === '' || store.pending.value.has(pendingKey(index, 'sound.speaker'))}
+        />
       </SwitchRow>
       <div class="cf-info-line">{t.recordings}</div>
     </div>

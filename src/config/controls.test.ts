@@ -183,7 +183,7 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
   { tab: 'Sound', control: 'Sound track', keys: ['videoConfig.mapaudio'], by: ['sound.mapaudio'] },
   { tab: 'Sound', control: 'Talk back through the camera\'s speaker', keys: ['videoConfig.returnAudioTarget'], by: ['sound.talkback'] },
   { tab: 'Sound', control: 'Speaker output', keys: ['videoConfig.returnAudioTarget'], by: ['sound.speaker'] },
-  { tab: 'Sound', control: 'Play Test Tone', keys: [], none: 'writes no key; comes with M6' },
+  { tab: 'Sound', control: 'Play Test Tone', keys: [], none: 'plays a beep through the draft\'s speaker output; writes no key' },
   { tab: 'Sound', control: 'Sound in recordings', keys: [], none: 'a note; writes no key' },
   { tab: 'Motion & Doorbell', control: 'Motion sensor', keys: ['motion'], by: ['motion.motion'] },
   { tab: 'Motion & Doorbell', control: 'Doorbell', keys: ['doorbell'], by: ['motion.doorbell'] },

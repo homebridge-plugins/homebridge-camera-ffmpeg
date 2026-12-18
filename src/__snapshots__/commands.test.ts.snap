@@ -689,6 +689,28 @@ exports[`live view > with the default filters turned off, and debug 1`] = `
 ]
 `;
 
+exports[`play test tone > through the speaker output of two-way audio 1`] = `
+[
+  "-hide_banner",
+  "-re",
+  "-f",
+  "lavfi",
+  "-i",
+  "sine=frequency=880:sample_rate=16000:duration=2",
+  "-codec:a",
+  "pcm_mulaw",
+  "-ar",
+  "8000",
+  "-ac",
+  "1",
+  "-f",
+  "rtp",
+  "rtp://192.168.1.21:5656",
+  "-loglevel",
+  "level+warning",
+]
+`;
+
 exports[`preview > camera stream only 1`] = `
 {
   "args": [

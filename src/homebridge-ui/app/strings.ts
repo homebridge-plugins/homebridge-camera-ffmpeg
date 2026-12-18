@@ -3,7 +3,7 @@
  * translated later. The Homebridge UI shows button labels in capitals.
  */
 import type { CameraAddress, CameraRow } from '../../config/summary.js'
-import type { FailureKind, MqttFailureKind, PreviewMode, SnapshotFetchedBy, TriggerFailureKind } from '../protocol.js'
+import type { FailureKind, MqttFailureKind, PreviewMode, SnapshotFetchedBy, TestToneFailureKind, TriggerFailureKind } from '../protocol.js'
 
 export const text = {
   cameras: 'Cameras',
@@ -239,6 +239,17 @@ export const soundTabText = {
   speaker: 'Speaker output',
   speakerHint: 'FFmpeg output options that send audio to the camera. This differs by brand.',
   speakerMissing: 'Enter FFmpeg output options, or turn talking back off.',
+  testTone: 'Play Test Tone',
+  testToneHint: 'Plays a 2-second beep through the speaker output above, saved or not.',
+  tonePlaying: 'Playing the tone…',
+  toneSent: 'Sent. You should hear a beep from the camera.',
+  toneFailed: {
+    'no-target': () => 'Enter the speaker output first.',
+    'busy': () => 'A tone is still playing. Try again in a moment.',
+    'no-ffmpeg': (message?: string) => `FFmpeg could not be started${message ? ` (${message})` : ''}. Check the FFmpeg in Plugin Settings.`,
+    'failed': (message?: string) => message ? `FFmpeg could not send the tone: ${message}` : 'FFmpeg could not send the tone.',
+    'timeout': () => 'FFmpeg did not finish sending the tone. Check the address and port in the speaker output.',
+  } satisfies Record<TestToneFailureKind, (message?: string) => string>,
   template: 'Start from a template',
   templates: { rtpMulaw: 'RTP, G.711 \u00B5-law', rtpAlaw: 'RTP, G.711 A-law', mobotix: 'Mobotix RTP pager' } as Record<string, string>,
   recordings: 'HomeKit Secure Video clips include sound when the switch above is on and "Record Audio" is on for this camera in the Home app.',
