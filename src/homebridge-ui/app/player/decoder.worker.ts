@@ -1,18 +1,20 @@
 /**
- * The preview's decoder, in a Worker so that decoding never holds up the page. It decodes H.264
- * with the browser's own WebCodecs, or with the same API over libav.js compiled to WebAssembly
- * where the browser lends a page none (plain HTTP), and sends back pictures scaled to the canvas.
+ * The preview's decoder, in a Worker so that decoding never holds up the page. It decodes H.264 or
+ * H.265 with the browser's own WebCodecs, or with the same API over libav.js compiled to
+ * WebAssembly where the browser lends a page none (plain HTTP), and sends back pictures scaled to
+ * the canvas.
  * Sound comes back as samples: AAC and Opus through an AudioDecoder (the browser's, or libav.js's
  * where the browser has none for the codec), G.711 and PCM through tables.
  *
  * The libav.js files are loaded here, by URL, only when a decoder needs them.
  */
 import type { PreviewSoundFormat, SoundCodec } from '../../protocol.js'
-import type { DecoderKind, FromWorker, ToWorker } from './workerProtocol.js'
+import type { DecoderKind, FromWorker, ToWorker, VideoCodec } from './workerProtocol.js'
 
 import * as polyfill from 'libavjs-webcodecs-polyfill'
 
 import { avcCodecString } from './h264.js'
+import { hevcCodecString } from './hevc.js'
 import { decodeG711, decodeS16le, toMono } from './sound.js'
 import { LIBAV_FOLDER, LIBAV_NAME } from './vendor.js'
 
@@ -39,8 +41,12 @@ const TIMESTAMP_STEP = 1000
 /** Pictures queued in the decoder past which the Worker waits for the next keyframe. */
 const MAX_QUEUE = 30
 
+/** H.265 Main at level 3.1, to ask the browser whether it decodes H.265 at all. */
+const SOME_HEVC = 'hvc1.1.6.L93.B0'
+
 let codecs: Codecs | undefined
 let kind: DecoderKind = 'native'
+let videoCodec: VideoCodec = 'h264'
 let video: VideoDecoder | undefined
 let waitForKey = true
 let size = { width: 640, height: 360 }
@@ -109,6 +115,16 @@ function nativeCodecs(): Codecs {
   }
 }
 
+/**
+ * Whether the decoder takes H.265: the browser's says so for some H.265, and libav.js opens its
+ * decoder, which an older build of it, still in a browser's cache, would not have.
+ */
+async function decodesHevc(loaded: Codecs): Promise<boolean> {
+  const config = kind === 'native' ? { codec: SOME_HEVC } : { codec: { libavjs: { codec: 'hevc' } } } as unknown as VideoDecoderConfig
+  const answer = await loaded.VideoDecoder.isConfigSupported(config).catch(() => ({ supported: false }))
+  return answer.supported === true
+}
+
 /** The largest size within the canvas with the picture's shape, so nothing is scaled twice. */
 function fit(width: number, height: number): { resizeWidth: number, resizeHeight: number } {
   const scale = Math.min(1, size.width / width, size.height / height)
@@ -148,10 +164,11 @@ function decodeVideo(message: Extract<ToWorker, { t: 'video' }>): void {
   const data = new Uint8Array(message.data)
   if (!video || video.state !== 'configured') {
     video = openVideo(codecs)
-    // The WebAssembly decoder takes any H.264; the browser's wants the profile and level.
+    // The WebAssembly decoder takes any H.264 or H.265; the browser's wants the profile and level.
+    const codec = videoCodec === 'h265' ? hevcCodecString(data) ?? SOME_HEVC : avcCodecString(data) ?? 'avc1.42e01f'
     video.configure(kind === 'native'
-      ? { codec: avcCodecString(data) ?? 'avc1.42e01f', optimizeForLatency: true }
-      : { codec: { libavjs: { codec: 'h264' } } } as unknown as VideoDecoderConfig)
+      ? { codec, optimizeForLatency: true }
+      : { codec: { libavjs: { codec: videoCodec === 'h265' ? 'hevc' : 'h264' } } } as unknown as VideoDecoderConfig)
   }
   waitForKey = false
   video.decode(new codecs.EncodedVideoChunk({ type: message.key ? 'key' : 'delta', timestamp: message.n * TIMESTAMP_STEP, data }))
@@ -285,12 +302,20 @@ self.addEventListener('message', (event: MessageEvent<ToWorker>) => {
   const message = event.data
   switch (message.t) {
     case 'init':
+      // A decoder for another stream, if any, goes with it.
+      video?.close()
+      video = undefined
+      waitForKey = true
       kind = message.decoder
+      videoCodec = message.video
       size = { width: message.width, height: message.height }
-      Promise.resolve(kind === 'native' ? nativeCodecs() : wasmCodecs()).then((loaded) => {
+      Promise.resolve(kind === 'native' ? nativeCodecs() : wasmCodecs()).then(async (loaded) => {
+        if (videoCodec === 'h265' && !await decodesHevc(loaded)) {
+          throw new Error('This decoder cannot decode H.265.')
+        }
         codecs = loaded
         post({ t: 'ready', sound: SOUND_CODECS })
-      }, (error: unknown) => {
+      }).catch((error: unknown) => {
         post({ t: 'failed', message: error instanceof Error ? error.message : String(error) })
       })
       break

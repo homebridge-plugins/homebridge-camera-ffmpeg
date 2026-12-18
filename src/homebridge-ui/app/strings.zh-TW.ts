@@ -791,12 +791,12 @@ export const zhTW: Translation = {
       compat: '由 Homebridge 產生的畫面，每秒約 10 張。只在這個瀏覽器無法自行播放視訊時使用。',
     },
     compat: {
-      h265: '這個瀏覽器無法播放攝影機的 H.265 視訊，因此您看到的是相容檢視（每秒 10 張畫面）。',
+      h265: '無法載入攝影機 H.265 視訊的解碼器，因此您看到的是相容檢視（每秒 10 張畫面）。',
       load: '無法載入瀏覽器解碼器，因此您看到的是相容檢視（每秒 10 張畫面）。',
       slow: '這部裝置解碼視訊的速度不夠快，因此您看到的是相容檢視（每秒 10 張畫面）。',
       realEncoder: '統計數字來自實際的編碼器。',
       why: '為什麼？',
-      whyText: '只有在攝影機的 H.265 視訊直接傳送、瀏覽器解碼器無法載入，或這部裝置解碼速度不夠快時，才會使用相容檢視。',
+      whyText: '只有在這個瀏覽器無法載入攝影機視訊（H.264 或 H.265）的解碼器，或這部裝置解碼速度不夠快時，才會使用相容檢視。',
     },
     ended: {
       limit: seconds => `預覽在 ${seconds < 120 ? `${seconds} 秒` : `${Math.round(seconds / 60)} 分鐘`}後停止。`,
@@ -818,7 +818,7 @@ export const zhTW: Translation = {
     notFound: { title: '攝影機在這個路徑沒有串流。', hint: '請檢查攝影機位址中的路徑。' },
     busy: { title: '攝影機拒絕了另一條連線。', hint: '它可能已達到允許的觀看人數上限。' },
     encoder: { title: encoder => `這個 FFmpeg 沒有「${encoder}」編碼器。`, hint: '請為這台攝影機的視訊選擇其他編碼器。' },
-    codecCamera: { title: codec => `攝影機傳送的是 ${codec}，這個預覽只能顯示 H.264。`, hint: '請選擇「HomeKit 收到的畫面」，以 HomeKit 收到的形式觀看視訊。' },
+    codecCamera: { title: codec => `攝影機傳送的是 ${codec}，這個預覽無法顯示。`, hint: '請選擇「HomeKit 收到的畫面」，以 HomeKit 收到的形式觀看視訊。' },
     codecCopied: { title: codec => `攝影機傳送的是 ${codec}，且視訊是直接傳送。HomeKit 需要 H.264。`, hint: '請讓 FFmpeg 轉換視訊：選擇一個編碼器，而不是 copy。' },
     noSound: { title: '攝影機的串流沒有聲音。', hint: '請關閉這台攝影機的聲音，或在攝影機上開啟聲音。' },
     unreadable: '無法解讀這個串流。',

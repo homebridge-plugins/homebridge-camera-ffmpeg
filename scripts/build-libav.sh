@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the WebAssembly decoder the settings page's preview uses where the browser lends it no
-# video decoder of its own (pages opened over plain HTTP): libav.js with FFmpeg's H.264, AAC and
-# Opus decoders, and nothing that encodes, reads files or writes them.
+# video decoder of its own (pages opened over plain HTTP): libav.js with FFmpeg's H.264, H.265, AAC
+# and Opus decoders, and nothing that encodes, reads files or writes them.
 #
 # The build is upstream libav.js, unchanged, with a variant of its own made by libav.js's own
 # configs/mkconfig.js from the fragment list below. Its sources are the ones the libav.js package
@@ -18,7 +18,7 @@ LIBAVJS_VERSION=6.11.9
 # sha256 of the npm package libav.js@6.11.9, which holds the sources.
 LIBAVJS_PACKAGE_SHA256=05de5b7a98d7eb651ac1f2e01840001fe030c848d6c135360db39593266365a4
 VARIANT=camera-ffmpeg
-FRAGMENTS='["avcodec","swscale","parser-h264","decoder-h264","parser-aac","decoder-aac","parser-opus","decoder-libopus"]'
+FRAGMENTS='["avcodec","swscale","parser-h264","decoder-h264","parser-hevc","decoder-hevc","parser-aac","decoder-aac","parser-opus","decoder-libopus"]'
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=$ROOT/src/homebridge-ui/public/vendor/libav

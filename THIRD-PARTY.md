@@ -2,11 +2,11 @@
 
 ## libav.js, with FFmpeg and Opus
 
-The settings page's preview decodes H.264 video, and AAC and Opus sound, in the browser when the
-browser offers no decoder of its own to the page (a Homebridge UI opened over plain HTTP). For
-that it loads a WebAssembly build of [libav.js](https://github.com/Yahweasel/libav.js) 6.11.9,
-which contains decoders from [FFmpeg](https://ffmpeg.org) 9.0.2 and [Opus](https://opus-codec.org)
-1.6.1. Nothing else in the plugin uses it, and the browser fetches it only when a preview starts.
+The settings page's preview decodes H.264 and H.265 video, and AAC and Opus sound, in the browser
+when the browser offers no decoder of its own to the page (a Homebridge UI opened over plain HTTP).
+For that it loads a WebAssembly build of [libav.js](https://github.com/Yahweasel/libav.js) 6.11.9,
+which contains decoders from [FFmpeg](https://ffmpeg.org) 9.0.2 and
+[Opus](https://opus-codec.org) 1.6.1. Nothing else in the plugin uses it, and the browser fetches it only when a preview starts.
 
 | Part     | Licence                                                   |
 | -------- | --------------------------------------------------------- |
@@ -22,8 +22,8 @@ and their checksums (`SHA256SUMS`).
 They are built by [`scripts/build-libav.sh`](scripts/build-libav.sh) from unmodified upstream
 sources: the npm package [`libav.js@6.11.9`](https://www.npmjs.com/package/libav.js/v/6.11.9)
 carries libav.js and every library it builds in its `sources/` folder. The script builds the
-libav.js variant `camera-ffmpeg` (FFmpeg's `h264`, `aac` and `libopus` decoders, their parsers,
-and `swscale`) with libav.js's own `configs/mkconfig.js` and Makefile. To replace the decoder with
+libav.js variant `camera-ffmpeg` (FFmpeg's `h264`, `hevc`, `aac` and `libopus` decoders, their
+parsers, and `swscale`) with libav.js's own `configs/mkconfig.js` and Makefile. To replace the decoder with
 another build, run the script, or put your own build of the same variant in that folder.
 
 ## libavjs-webcodecs-polyfill

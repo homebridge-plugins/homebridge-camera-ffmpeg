@@ -177,20 +177,66 @@ describe('the preview player', () => {
     expect(requests.at(-1)).toEqual([PREVIEW_PATHS.ack, { id: 'p1', shown: 3, keyframesOnly: false }])
   })
 
-  it('switches to the Compatibility view when the camera\'s video is H.265', async () => {
-    create([hardware, browser, compat], { decodeJpeg: async () => ({ image: {} as CanvasImageSource, width: 640, height: 360, close: () => {} }) })
+  const hevcFailure: PreviewEvent = { id: 'p1', t: 'end', reason: 'failed', failure: { kind: 'h265', output: ['Codec \'hevc\' (173) is not supported by the bitstream filter'] } }
+  const streams = () => requests.filter(([path]) => path === PREVIEW_PATHS.start).map(([, body]) => (body as { stream: string }).stream)
+  const inits = () => workers.map(worker => worker.posted[0])
+
+  it('asks again for a camera\'s H.265 as it is, for the Hardware decoder where the browser decodes it', async () => {
+    // A secure page whose browser decodes H.265.
+    answers = [{ t: 'ready', sound: [] }, { t: 'ready', sound: [] }, { t: 'ready', sound: [] }]
+    create([hardware, browser, compat])
     await player.start(request)
-    send({ id: 'p1', t: 'end', reason: 'failed', failure: { kind: 'h265', output: ['Codec \'hevc\' (173) is not supported by the bitstream filter'] } })
+    send(hevcFailure)
+    await vi.waitFor(() => expect(streams()).toEqual(['h264', 'h265']))
+    expect(inits()).toEqual([
+      { t: 'init', decoder: 'native', video: 'h264', width: expect.any(Number), height: expect.any(Number) },
+      { t: 'init', decoder: 'native', video: 'h265', width: expect.any(Number), height: expect.any(Number) },
+    ])
+    expect(player.player.value?.name).toBe('hardware')
+    send(picture(1, true))
+    drawn(1)
+    await vi.waitFor(() => expect(player.phase.value).toBe('playing'))
+    expect(player.compatReason.value).toBeUndefined()
+    expect(player.failure.value).toBeUndefined()
+    // A new preview asks for H.264 first again.
+    await player.start(request)
+    expect(streams().at(-1)).toBe('h264')
+  })
+
+  it('plays H.265 with the Browser decoder where the browser\'s own cannot, or the page is not secure', async () => {
+    // Secure: the browser's own decoder takes H.264 but says no to H.265.
+    answers = [{ t: 'ready', sound: [] }, { t: 'failed', message: 'This decoder cannot decode H.265.' }, { t: 'ready', sound: [] }]
+    create([hardware, browser, compat])
+    await player.start(request)
+    send(hevcFailure)
+    await vi.waitFor(() => expect(player.player.value?.name).toBe('browser'))
+    expect(inits().map(init => init && 'video' in init ? [init.decoder, init.video] : [])).toEqual([['native', 'h264'], ['native', 'h265'], ['wasm', 'h265']])
+    expect(streams()).toEqual(['h264', 'h265'])
+    player.stop()
+
+    // Plain HTTP: no Hardware decoder at all.
+    workers = []
+    requests = []
+    answers = [{ t: 'ready', sound: [] }, { t: 'ready', sound: [] }]
+    create([browser, compat])
+    await player.start(request)
+    send(hevcFailure)
+    await vi.waitFor(() => expect(streams()).toEqual(['h264', 'h265']))
+    expect(player.player.value?.name).toBe('browser')
+    expect(inits().map(init => init && 'video' in init ? [init.decoder, init.video] : [])).toEqual([['wasm', 'h264'], ['wasm', 'h265']])
+  })
+
+  it('shows the Compatibility view for H.265 when no decoder for it loads', async () => {
+    answers = [{ t: 'ready', sound: [] }, { t: 'failed', message: 'This decoder cannot decode H.265.' }]
+    create([browser, compat], { decodeJpeg: async () => ({ image: {} as CanvasImageSource, width: 640, height: 360, close: () => {} }) })
+    await player.start(request)
+    send(hevcFailure)
     await vi.waitFor(() => expect(player.player.value?.name).toBe('compat'))
     expect(player.compatReason.value).toBe('h265')
     expect(player.failure.value).toBeUndefined()
-    expect(requests.map(([path, body]) => [path, (body as { stream?: string }).stream])).toEqual([[PREVIEW_PATHS.start, 'h264'], [PREVIEW_PATHS.start, 'jpeg']])
+    expect(streams()).toEqual(['h264', 'jpeg'])
     send(picture(1, true))
     await vi.waitFor(() => expect(player.phase.value).toBe('playing'))
-    // A new preview starts with the best player again.
-    await player.start(request)
-    expect(player.player.value?.name).toBe('hardware')
-    expect(player.compatReason.value).toBeUndefined()
   })
 
   it('switches to the Compatibility view when even keyframes only are too much, and counts its pictures from one', async () => {

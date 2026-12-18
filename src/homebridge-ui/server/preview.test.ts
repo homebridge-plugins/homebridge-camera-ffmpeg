@@ -73,7 +73,7 @@ if (source === 'fake://undecodable') {
 }
 if (source === 'fake://stream' || source === 'fake://mulaw') {
   process.stderr.write(fs.readFileSync(${JSON.stringify(join(ffmpegFixtures, 'homekit-h264-aac.stderr.txt'))}))
-  const video = fs.readFileSync(${JSON.stringify(join(fixtures, 'testsrc-aud.h264'))})
+  const video = fs.readFileSync(${JSON.stringify(fixtures)} + (args.includes('hevc') ? 'testsrc-aud.hevc' : 'testsrc-aud.h264'))
   const sound = fs.readFileSync(${JSON.stringify(fixtures)} + (source === 'fake://mulaw' ? 'sine-mulaw.mka' : 'sine-opus.mka'))
   if (args.includes('pipe:4')) write(4, sound)
   let loops = 0
@@ -287,6 +287,20 @@ describe('the preview', () => {
     const from = of('video').length
     await vi.waitFor(() => expect(of('video').length).toBeGreaterThan(from + 5))
     expect(of('video').slice(from).every(event => event.key)).toBe(true)
+  })
+
+  it('sends a camera\'s H.265 as it is to a page that decodes it, a picture at a time', async () => {
+    const previews = service()
+    const videoConfig = { vcodec: 'copy' }
+    const started = await previews.start(body('fake://stream', videoConfig, { mode: 'camera', stream: 'h265' }))
+    await vi.waitFor(() => expect(of('video').length).toBeGreaterThanOrEqual(10))
+    expect(JSON.parse(readFileSync(argsFile, 'utf8'))).toEqual(previewCommand({ source: '-i fake://stream', ...videoConfig }, { mode: 'camera', simulate: 'away', format: 'h265' }).args)
+    expect(JSON.parse(readFileSync(argsFile, 'utf8'))).toEqual(expect.arrayContaining(['hevc_mp4toannexb,hevc_metadata=aud=insert', 'hevc']))
+    // Each picture starts with its delimiter, type 35; every fifth is a keyframe.
+    expect(of('video').slice(0, 10).map(event => [event.n, event.key, Buffer.from(event.data, 'base64')[4]! >> 1])).toEqual(
+      Array.from({ length: 10 }, (_, i) => [i + 1, i % 5 === 0, 35]),
+    )
+    previews.stop({ id: started.id })
   })
 
   it('sends JPEG pictures from a second FFmpeg, and the sound as PCM, for the Compatibility view', async () => {

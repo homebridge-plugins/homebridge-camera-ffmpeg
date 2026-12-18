@@ -1,1 +1,1 @@
-["avcodec","swscale","parser-h264","decoder-h264","parser-aac","decoder-aac","parser-opus","decoder-libopus"]
+["avcodec","swscale","parser-h264","decoder-h264","parser-hevc","decoder-hevc","parser-aac","decoder-aac","parser-opus","decoder-libopus"]

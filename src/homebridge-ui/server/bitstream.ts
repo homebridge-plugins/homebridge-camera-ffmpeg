@@ -1,6 +1,6 @@
 /**
- * Cuts the preview's FFmpeg output into pieces the page can use: H.264 into access units (one
- * picture each), multipart JPEG into pictures and Matroska sound into packets, and all of them
+ * Cuts the preview's FFmpeg output into pieces the page can use: H.264 and H.265 into access units
+ * (one picture each), multipart JPEG into pictures and Matroska sound into packets, and all of them
  * into messages small enough for the Homebridge UI's channel, which carries JSON only and at most
  * 1 MB a message.
  */
@@ -11,17 +11,62 @@ const START_CODE = Buffer.from([0, 0, 1])
 /** NAL unit types (H.264 table 7-1) that the splitter looks at. */
 const NAL = { slice: 1, idr: 5, sei: 6, sps: 7, pps: 8, aud: 9 } as const
 
-/** One picture of H.264, Annex B, start codes included. */
+/** The same for H.265 (table 7-1 of H.265): slices are 0 to 31, of which 16 to 23 are IRAP. */
+const HEVC = { vps: 32, prefixSei: 39, aud: 35 } as const
+
+export type VideoCodec = 'h264' | 'h265'
+
+/** One picture of H.264 or H.265, Annex B, start codes included. */
 export interface AccessUnit {
   data: Buffer
-  /** It holds an IDR picture: decoding can start here. */
+  /** It holds an IDR picture (for H.265, any random access picture): decoding can start here. */
   key: boolean
 }
 
+/** What the splitter needs from a NAL unit's header and the bit after it. */
+interface NalUnit {
+  slice: boolean
+  key: boolean
+  /** It begins a new access unit, whatever came before. */
+  delimiter: boolean
+  /** Parameter sets and SEI: after a slice, they begin the next picture. */
+  beforePicture: boolean
+  /** A slice that is its picture's first. */
+  firstSlice: boolean
+}
+
+/** Reads an H.264 NAL unit's header at `at`, the byte after the start code. */
+function h264Nal(data: Buffer, at: number): NalUnit {
+  const type = data[at]! & 0x1F
+  const slice = type === NAL.slice || type === NAL.idr
+  return {
+    slice,
+    key: type === NAL.idr,
+    delimiter: type === NAL.aud,
+    beforePicture: type === NAL.sei || type === NAL.sps || type === NAL.pps || (type >= 14 && type <= 18),
+    // first_mb_in_slice is 0, written as the single bit 1, only in a picture's first slice.
+    firstSlice: slice && (data[at + 1]! & 0x80) !== 0,
+  }
+}
+
+/** Reads an H.265 NAL unit's header, two bytes, at `at`. */
+function hevcNal(data: Buffer, at: number): NalUnit {
+  const type = (data[at]! >> 1) & 0x3F
+  const slice = type <= 31
+  return {
+    slice,
+    key: type >= 16 && type <= 23,
+    delimiter: type === HEVC.aud,
+    beforePicture: (type >= HEVC.vps && type <= 34) || type === HEVC.prefixSei || (type >= 41 && type <= 44) || (type >= 48 && type <= 55),
+    // first_slice_segment_in_pic_flag, the first bit after the header.
+    firstSlice: slice && (data[at + 2]! & 0x80) !== 0,
+  }
+}
+
 /**
- * Splits an H.264 Annex B stream into access units as it arrives. The preview's command puts an
- * access unit delimiter before each picture; a stream without them is split where a new picture's
- * first slice, or a parameter set or SEI after a slice, begins.
+ * Splits an H.264 or H.265 Annex B stream into access units as it arrives. The preview's command
+ * puts an access unit delimiter before each picture; a stream without them is split where a new
+ * picture's first slice, or a parameter set or SEI after a slice, begins.
  */
 export class AccessUnitSplitter {
   private pending: Buffer = Buffer.alloc(0)
@@ -30,11 +75,18 @@ export class AccessUnitSplitter {
   private sawSlice = false
   private key = false
 
+  private readonly nal: (data: Buffer, at: number) => NalUnit
+  /** Bytes of the NAL header, and the one after it, that must have arrived to read it. */
+  private readonly headerBytes: number
+
   /**
    * @param maxBytes An access unit that grows past this without an end is dropped: the stream is
-   * not H.264 or has lost its framing.
+   * not in this codec or has lost its framing.
    */
-  constructor(private readonly maxBytes = 8 * 1024 * 1024) {}
+  constructor(private readonly maxBytes = 8 * 1024 * 1024, codec: VideoCodec = 'h264') {
+    this.nal = codec === 'h265' ? hevcNal : h264Nal
+    this.headerBytes = codec === 'h265' ? 3 : 2
+  }
 
   /** Adds data; returns the access units it completes. */
   push(data: Buffer): Array<AccessUnit> {
@@ -49,13 +101,13 @@ export class AccessUnitSplitter {
         break
       }
       // The NAL header and the byte after it must have arrived as well.
-      if (start + 4 >= this.pending.length) {
+      if (start + 3 + this.headerBytes > this.pending.length) {
         from = start
         break
       }
-      const type = this.pending[start + 3]! & 0x1F
+      const nal = this.nal(this.pending, start + 3)
       const begin = start > 0 && this.pending[start - 1] === 0 ? start - 1 : start
-      if (this.startsNewUnit(type, this.pending[start + 4]!)) {
+      if (this.startsNewUnit(nal)) {
         if (this.sawSlice) {
           units.push({ data: this.pending.subarray(0, begin), key: this.key })
         }
@@ -67,9 +119,9 @@ export class AccessUnitSplitter {
       } else {
         from = start + 3
       }
-      if (type === NAL.slice || type === NAL.idr) {
+      if (nal.slice) {
         this.sawSlice = true
-        this.key ||= type === NAL.idr
+        this.key ||= nal.key
       }
     }
     this.scanned = from
@@ -93,18 +145,11 @@ export class AccessUnitSplitter {
     this.key = false
   }
 
-  private startsNewUnit(type: number, next: number): boolean {
-    if (type === NAL.aud) {
+  private startsNewUnit(nal: NalUnit): boolean {
+    if (nal.delimiter) {
       return true
     }
-    if (!this.sawSlice) {
-      return false
-    }
-    if (type === NAL.sei || type === NAL.sps || type === NAL.pps || (type >= 14 && type <= 18)) {
-      return true
-    }
-    // first_mb_in_slice is 0, written as the single bit 1, only in a picture's first slice.
-    return (type === NAL.slice || type === NAL.idr) && (next & 0x80) !== 0
+    return this.sawSlice && (nal.beforePicture || nal.firstSlice)
   }
 }
 

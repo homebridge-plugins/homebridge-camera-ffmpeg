@@ -347,4 +347,12 @@ describe('preview', () => {
   it('camera stream only, as pictures for the compatibility view, with sound and maps', () => {
     expect(previewCommand({ source, audio: true, mapvideo: '0:0', mapaudio: '0:2' }, { mode: 'camera', simulate: 'phone', format: 'jpeg' })).toMatchSnapshot()
   })
+
+  it('camera stream only, its H.265 as it is for a browser that decodes it, with sound', () => {
+    expect(previewCommand({ source, audio: true }, { mode: 'camera', simulate: 'away', format: 'h265' })).toMatchSnapshot()
+  })
+
+  it('what HomeKit gets with the camera\'s H.265 copied, for a browser that decodes it', () => {
+    expect(previewCommand({ source, vcodec: 'copy', audio: true, acodec: 'libopus' }, { mode: 'homekit', simulate: 'away', format: 'h265' })).toMatchSnapshot()
+  })
 })

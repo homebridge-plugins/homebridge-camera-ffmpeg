@@ -5,7 +5,7 @@
  */
 import type { PreviewSoundFormat, SoundCodec } from '../../protocol.js'
 import type { Backend, BackendEvents } from './backend.js'
-import type { DecoderKind, FromWorker, ToWorker } from './workerProtocol.js'
+import type { DecoderKind, FromWorker, ToWorker, VideoCodec } from './workerProtocol.js'
 
 function defaultWorker(): Worker {
   return new Worker(new URL('./decoder.worker.ts', import.meta.url), { type: 'module' })
@@ -14,9 +14,9 @@ function defaultWorker(): Worker {
 export class WorkerBackend implements Backend {
   private readonly worker: Worker
 
-  constructor(decoder: DecoderKind, size: { width: number, height: number }, private readonly events: BackendEvents, createWorker: () => Worker = defaultWorker) {
+  constructor(decoder: DecoderKind, video: VideoCodec, size: { width: number, height: number }, private readonly events: BackendEvents, createWorker: () => Worker = defaultWorker) {
     this.worker = createWorker()
-    this.post({ t: 'init', decoder, ...size })
+    this.post({ t: 'init', decoder, video, ...size })
   }
 
   load(): Promise<{ sound: Array<SoundCodec> }> {

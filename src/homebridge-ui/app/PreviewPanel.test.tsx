@@ -237,6 +237,14 @@ describe('the preview panel', () => {
         { name: 'compat', stream: 'jpeg', fallbackOnly: true, probe: async () => true },
       ],
       decodeJpeg: async () => ({ image: {} as CanvasImageSource, width: 640, height: 360, close: () => {} }),
+      // The decoder loads for H.264, and has none for H.265.
+      createWorker: () => {
+        worker = new FakeWorker()
+        if (requests.length > 0) {
+          worker.postMessage = message => message.t === 'init' && queueMicrotask(() => worker.reply({ t: 'failed', message: 'This decoder cannot decode H.265.' }))
+        }
+        return worker as unknown as Worker
+      },
     })
     await act(async () => {
       button('Start Preview')!.click()
@@ -249,13 +257,13 @@ describe('the preview panel', () => {
     await vi.waitFor(() => expect(root.querySelector('.cf-chip-live')).not.toBeNull())
     const notice = root.querySelector('.cf-preview-compat')!
     expect(notice.getAttribute('role')).toBe('status')
-    expect(notice.textContent).toBe('This browser cannot play the camera\'s H.265 video, so you are seeing a compatibility view (10 pictures a second). The statistics are from the real encoder. Why?')
+    expect(notice.textContent).toBe('No decoder for the camera\'s H.265 video could be loaded, so you are seeing a compatibility view (10 pictures a second). The statistics are from the real encoder. Why?')
     expect(root.querySelector('.cf-preview-bottom')!.textContent).toContain('Compatibility view')
     await act(async () => {
       button('Why?')!.click()
     })
     expect(button('Why?')!.getAttribute('aria-expanded')).toBe('true')
-    expect(notice.textContent).toContain('Compatibility view is only used when the camera\'s H.265 video is passed through')
+    expect(notice.textContent).toContain('Compatibility view is only used when no decoder for the camera\'s video can be loaded in this browser')
     await act(async () => {
       button('Stop')!.click()
     })

@@ -875,12 +875,12 @@ export const previewText = {
   },
   /** Why the Compatibility view plays, above the picture. */
   compat: {
-    h265: 'This browser cannot play the camera\'s H.265 video, so you are seeing a compatibility view (10 pictures a second).',
+    h265: 'No decoder for the camera\'s H.265 video could be loaded, so you are seeing a compatibility view (10 pictures a second).',
     load: 'The browser decoder could not be loaded, so you are seeing a compatibility view (10 pictures a second).',
     slow: 'This device cannot decode the video fast enough, so you are seeing a compatibility view (10 pictures a second).',
     realEncoder: 'The statistics are from the real encoder.',
     why: 'Why?',
-    whyText: 'Compatibility view is only used when the camera\'s H.265 video is passed through, when the browser decoder fails to load, or when this device is too slow to decode.',
+    whyText: 'Compatibility view is only used when no decoder for the camera\'s video can be loaded in this browser, for H.264 or H.265, or when this device is too slow to decode.',
   },
   ended: {
     limit: (seconds: number) => `Preview stopped after ${seconds < 120 ? `${seconds} seconds` : `${Math.round(seconds / 60)} minutes`}.`,
@@ -903,7 +903,7 @@ const failureTexts = {
   notFound: { title: 'The camera does not have a stream at this path.', hint: 'Check the path in the camera\'s address.' },
   busy: { title: 'The camera refused another connection.', hint: 'It may already have as many viewers as it allows.' },
   encoder: { title: (encoder: string) => `This FFmpeg does not have the encoder "${encoder}".`, hint: 'Choose another encoder for this camera\'s video.' },
-  codecCamera: { title: (codec: string) => `The camera sends ${codec}. This preview shows H.264 only.`, hint: 'Choose What HomeKit gets to see the video as HomeKit gets it.' },
+  codecCamera: { title: (codec: string) => `The camera sends ${codec}, which this preview cannot show.`, hint: 'Choose What HomeKit gets to see the video as HomeKit gets it.' },
   codecCopied: { title: (codec: string) => `The camera sends ${codec}, and the video is passed through. HomeKit needs H.264.`, hint: 'Let FFmpeg convert the video: choose an encoder instead of copy.' },
   noSound: { title: 'The camera\'s stream has no sound.', hint: 'Turn sound off for this camera, or turn it on in the camera.' },
   unreadable: 'The stream could not be understood.',

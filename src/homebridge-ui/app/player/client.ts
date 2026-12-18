@@ -15,6 +15,7 @@ import type {
   PreviewSoundFormat,
   PreviewStarted,
   PreviewStats,
+  PreviewStreamFormat,
 } from '../../protocol.js'
 import type { Host } from '../host.js'
 import type { SoundOutputOptions } from './audio.js'
@@ -36,8 +37,9 @@ export type PreviewPhase = 'idle' | 'loading' | 'connecting' | 'playing' | 'ende
 export type EndReason = PreviewEndReason | 'hidden'
 
 /**
- * Why the Compatibility view plays: the camera's video is H.265, which no decoder here takes; no
- * decoder could be loaded; or this device could not decode fast enough, even keyframes only.
+ * Why the Compatibility view plays: the camera's video is H.265 and no decoder for it could be
+ * loaded; no decoder could be loaded at all; or this device could not decode fast enough, even
+ * keyframes only.
  */
 export type CompatReason = 'h265' | 'load' | 'slow'
 
@@ -105,6 +107,8 @@ export class PreviewPlayer {
   private index = 0
   /** A player loaded but could not show the stream, so the stream, not the browser, is in doubt. */
   private undecoded = false
+  /** The camera's video is H.265, passed through: players that decode it ask for it as it is. */
+  private h265 = false
   private early: Array<PreviewEvent> = []
   private pieces = new Map<number, Array<string>>()
   private lastShown = 0
@@ -151,8 +155,8 @@ export class PreviewPlayer {
         continue
       }
       if (player.fallbackOnly) {
-        // Reached in order: every player before it failed to load.
-        this.compatReason.value ??= 'load'
+        // Reached in order: every player before it failed to load, for H.265 if that is the video.
+        this.compatReason.value ??= this.h265 ? 'h265' : 'load'
       }
       const backend = this.load(player)
       const ready = await backend.load().catch((error: unknown) => {
@@ -171,7 +175,7 @@ export class PreviewPlayer {
       this.player.value = player
       this.phase.value = 'connecting'
       try {
-        const started = await this.host.request<PreviewStarted>(PREVIEW_PATHS.start, { ...this.request, stream: player.stream, sound: ready.sound })
+        const started = await this.host.request<PreviewStarted>(PREVIEW_PATHS.start, { ...this.request, stream: this.streamFor(player), sound: ready.sound })
         if (run !== this.run) {
           void this.host.request(PREVIEW_PATHS.stop, { id: started.id }).catch(() => {})
           return
@@ -194,6 +198,11 @@ export class PreviewPlayer {
       return
     }
     this.fail({ kind: this.undecoded ? 'undecodable' : 'no-player', line: lastError })
+  }
+
+  /** The format a player asks for: H.265 as it is from a camera that sends it. */
+  private streamFor(player: PlayerEntry): PreviewStreamFormat {
+    return player.stream === 'h264' && this.h265 ? 'h265' : player.stream
   }
 
   /** The player cannot decode this stream before its first picture: the next one tries. */
@@ -271,6 +280,7 @@ export class PreviewPlayer {
 
   private reset(): void {
     this.undecoded = false
+    this.h265 = false
     this.player.value = undefined
     this.started.value = undefined
     this.stats.value = undefined
@@ -318,7 +328,7 @@ export class PreviewPlayer {
     }
     backend = player.stream === 'jpeg'
       ? new PictureBackend(events, this.options.decodeJpeg)
-      : new WorkerBackend(player.decoder ?? 'wasm', size, events, this.options.createWorker)
+      : new WorkerBackend(player.decoder ?? 'wasm', this.h265 ? 'h265' : 'h264', size, events, this.options.createWorker)
     this.backend = backend
     return backend
   }
@@ -372,7 +382,10 @@ export class PreviewPlayer {
       case 'end':
         if (event.reason === 'failed') {
           this.id = undefined
-          if (event.failure?.kind === 'h265' && this.switchToCompat('h265')) {
+          if (event.failure?.kind === 'h265' && !this.h265) {
+            // The camera's H.265, passed through: the players try again, asking for it as it is.
+            this.h265 = true
+            this.restartFrom(this.index, '')
             return
           }
           this.fail({ ...event.failure, kind: event.failure?.kind ?? 'unknown' })

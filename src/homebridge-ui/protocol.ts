@@ -34,12 +34,12 @@ export const PREVIEW_SIMULATIONS = {
 
 /**
  * How the video reaches the browser. Each player asks for the one it plays: H.264 Annex B is what
- * WebCodecs decoders take; `jpeg` is pictures FFmpeg makes from the video, ten a second, for the
- * Compatibility view, which needs no decoder in the browser. A player that needs another
- * (fragmented MP4 for a media element) adds its format here and its output in
- * previewVideoOutput() in ffmpeg/preview.ts.
+ * WebCodecs decoders take, and H.265 Annex B the same for a camera whose H.265 video is passed
+ * through; `jpeg` is pictures FFmpeg makes from the video, ten a second, for the Compatibility
+ * view, which needs no decoder in the browser. A player that needs another (fragmented MP4 for a
+ * media element) adds its format here and its output in previewVideoOutput() in ffmpeg/preview.ts.
  */
-export type PreviewStreamFormat = 'h264' | 'jpeg'
+export type PreviewStreamFormat = 'h264' | 'h265' | 'jpeg'
 
 /** The name of the server's events about a preview. */
 export const PREVIEW_EVENT = 'preview'
@@ -282,8 +282,8 @@ export interface PreviewStats {
 
 export type PreviewEvent
   /**
-   * Part `i` of `of` of picture `n`: an H.264 Annex B access unit, or a whole JPEG for the `jpeg`
-   * format, where every picture is `key`. `at` is when the server sent it.
+   * Part `i` of `of` of picture `n`: an H.264 or H.265 Annex B access unit, or a whole JPEG for the
+   * `jpeg` format, where every picture is `key`. `at` is when the server sent it.
    */
   = | { id: string, t: 'video', n: number, key: boolean, i: number, of: number, at: number, data: string }
   /** The sound's format, before its first data. */

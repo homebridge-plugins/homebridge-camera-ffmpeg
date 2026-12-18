@@ -73,6 +73,38 @@ describe('access units', () => {
   })
 })
 
+describe('access units of H.265', () => {
+  function hevcTypes(unit: Buffer): Array<number> {
+    const types: Array<number> = []
+    for (let i = unit.indexOf(Buffer.from([0, 0, 1])); i >= 0; i = unit.indexOf(Buffer.from([0, 0, 1]), i + 3)) {
+      types.push((unit[i + 3]! >> 1) & 0x3F)
+    }
+    return types
+  }
+
+  it('are split at the delimiters the preview inserts, whatever the pieces they arrive in', () => {
+    // 10 pictures of 320 x 240 by libx265, an IDR picture every fifth.
+    const stream = fixture('testsrc-aud.hevc')
+    for (const sizes of [[stream.length], [4096], [1], [2, 3, 5, 7, 11, 13]]) {
+      const units = feed(new AccessUnitSplitter(undefined, 'h265'), stream, sizes)
+      expect(units.map(unit => unit.key)).toEqual(Array.from({ length: 10 }, (_, i) => i % 5 === 0))
+      expect(Buffer.concat(units.map(unit => unit.data)).equals(stream)).toBe(true)
+      expect(units.every(unit => hevcTypes(unit.data)[0] === 35)).toBe(true)
+    }
+    // Delimiter, VPS, SPS, PPS, SEI, then the IDR picture.
+    expect(hevcTypes(feed(new AccessUnitSplitter(undefined, 'h265'), stream, [stream.length])[0]!.data)).toEqual([35, 32, 33, 34, 39, 20])
+  })
+
+  it('are split without delimiters, and start at a clean random access picture too', () => {
+    // 6 pictures in two slices each, an IDR picture, then a CRA picture after the third.
+    const stream = fixture('testsrc-slices-no-aud.hevc')
+    const units = feed(new AccessUnitSplitter(undefined, 'h265'), stream, [777])
+    expect(units.map(unit => unit.key)).toEqual([true, false, false, true, false, false])
+    expect(units.map(unit => hevcTypes(unit.data).filter(type => type < 32).length)).toEqual([2, 2, 2, 2, 2, 2])
+    expect(Buffer.concat(units.map(unit => unit.data)).equals(stream)).toBe(true)
+  })
+})
+
 describe('multipart JPEG', () => {
   // Three pictures of 160 x 120, as the Compatibility view's second FFmpeg writes them.
   const stream = fixture('testsrc.mpjpeg')

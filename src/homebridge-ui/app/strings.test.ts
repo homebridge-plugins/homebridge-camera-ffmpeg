@@ -30,12 +30,12 @@ describe('why a preview failed', () => {
     expect(failureText({ kind: 'unreachable', host: '192.168.1.22:554' }, 'camera').title).toBe('Could not reach the camera at 192.168.1.22:554.')
     expect(failureText({ kind: 'encoder', encoder: 'h264_vaapi' }, 'homekit').title).toBe('This FFmpeg does not have the encoder "h264_vaapi".')
     expect(failureText({ kind: 'ffmpeg-missing', path: '/usr/local/bin/ffmpeg' }, 'homekit').title).toBe('FFmpeg was not found at /usr/local/bin/ffmpeg.')
-    expect(failureText({ kind: 'not-h264', codec: 'mjpeg' }, 'camera').title).toBe('The camera sends MJPEG. This preview shows H.264 only.')
+    expect(failureText({ kind: 'not-h264', codec: 'mjpeg' }, 'camera').title).toBe('The camera sends MJPEG, which this preview cannot show.')
   })
 
   it('points an H.265 camera to the mode that converts it, or to an encoder', () => {
     expect(failureText({ kind: 'h265' }, 'camera')).toEqual({
-      title: 'The camera sends H.265. This preview shows H.264 only.',
+      title: 'The camera sends H.265, which this preview cannot show.',
       hint: 'Choose What HomeKit gets to see the video as HomeKit gets it.',
     })
     expect(failureText({ kind: 'h265' }, 'homekit').hint).toBe('Let FFmpeg convert the video: choose an encoder instead of copy.')

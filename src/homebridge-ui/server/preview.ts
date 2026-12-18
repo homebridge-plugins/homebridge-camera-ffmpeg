@@ -144,7 +144,7 @@ class PreviewSession {
   private readonly report = new StreamReportReader()
   private reportChanged = false
   private readonly progress = new ProgressReader()
-  private readonly splitter = new AccessUnitSplitter()
+  private readonly splitter: AccessUnitSplitter
   private readonly soundReader = new MatroskaSoundReader()
   private soundRoute?: 'packets' | 'pcm'
   private pcm: Array<Buffer> = []
@@ -168,6 +168,7 @@ class PreviewSession {
     private readonly onEnd: (session: PreviewSession) => void,
   ) {
     const command = previewCommand(body.videoConfig as VideoConfig, { mode: body.mode, simulate: body.simulate, format: body.stream })
+    this.splitter = new AccessUnitSplitter(undefined, body.stream === 'h265' ? 'h265' : 'h264')
     this.deadline = this.startedAt + limits.stepMs
     this.started = { id: this.id, limitSeconds: limits.stepMs / 1000, maxSeconds: limits.maxMs / 1000, video: command.video }
     this.run = new FfmpegRun({

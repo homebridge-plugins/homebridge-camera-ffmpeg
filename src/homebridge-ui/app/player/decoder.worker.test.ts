@@ -84,7 +84,7 @@ describe('the decoder\'s worker', () => {
   })
 
   it('loads the WebAssembly decoder from the vendor folder and decodes H.264 into pictures that fit', async () => {
-    listener({ data: { t: 'init', decoder: 'wasm', width: 160, height: 160 } })
+    listener({ data: { t: 'init', decoder: 'wasm', video: 'h264', width: 160, height: 160 } })
     const [ready] = await next('ready')
     expect(ready).toEqual({ t: 'ready', sound: ['opus', 'aac', 'g711'] })
     expect(fetched).toEqual([expect.stringMatching(/\/public\/vendor\/libav\/libav-[^/]+\.wasm\.wasm$/)])
@@ -95,6 +95,20 @@ describe('the decoder\'s worker', () => {
     units.forEach((unit, i) => listener({ data: { t: 'video', n: i + 1, key: unit.key, data: new Uint8Array(unit.data).buffer } }))
     const frames = await next('frame', units.length) as Array<Extract<FromWorker, { t: 'frame' }>>
     expect(frames[0]).toMatchObject({ n: 1, width: 320, height: 240, bitmap: { width: 160, height: 120 } })
+    expect(messages.filter(message => message.t === 'error')).toEqual([])
+  }, 30_000)
+
+  it('decodes H.265 when asked to, with the same build', async () => {
+    messages.length = 0
+    listener({ data: { t: 'init', decoder: 'wasm', video: 'h265', width: 160, height: 160 } })
+    expect(await next('ready')).toEqual([{ t: 'ready', sound: ['opus', 'aac', 'g711'] }])
+    const splitter = new AccessUnitSplitter(undefined, 'h265')
+    const units = [...splitter.push(await readFile(new URL('../../server/fixtures/testsrc-aud.hevc', import.meta.url))), ...splitter.flush()]
+    expect(units).toHaveLength(10)
+    units.forEach((unit, i) => listener({ data: { t: 'video', n: i + 1, key: unit.key, data: new Uint8Array(unit.data).buffer } }))
+    const frames = await next('frame', units.length) as Array<Extract<FromWorker, { t: 'frame' }>>
+    expect(frames.map(frame => frame.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    expect(frames[0]).toMatchObject({ width: 320, height: 240, bitmap: { width: 160, height: 120 } })
     expect(messages.filter(message => message.t === 'error')).toEqual([])
   }, 30_000)
 
