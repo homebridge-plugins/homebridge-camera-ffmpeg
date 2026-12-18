@@ -39,8 +39,9 @@ interface Rule {
 // RTSP camera that refuses a password also ends with "Invalid data found when processing input".
 const RULES: Array<Rule> = [
   { kind: 'encoder', pattern: /Unknown encoder '([^']+)'/ },
-  { kind: 'h265', pattern: /Codec 'hevc' .*not supported by the bitstream filter 'h264_metadata'/ },
-  { kind: 'not-h264', pattern: /Codec '([^']+)' .*not supported by the bitstream filter 'h264_metadata'/ },
+  // Video copied as it comes meets the preview's H.264 bitstream filters first, whichever they are.
+  { kind: 'h265', pattern: /Codec 'hevc' \(\d+\) is not supported by the bitstream filter/ },
+  { kind: 'not-h264', pattern: /Codec '([^']+)' \(\d+\) is not supported by the bitstream filter/ },
   { kind: 'auth', pattern: /\b401 Unauthorized|authorization failed|\b403 Forbidden/i },
   { kind: 'not-found', pattern: /\b404 Not Found|No such file or directory/i },
   { kind: 'busy', pattern: /\b453 Not Enough Bandwidth|\b503 Service Unavailable|5XX Server Error|Too many connections/i },
