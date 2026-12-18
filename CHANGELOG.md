@@ -16,12 +16,12 @@ Checked with Homebridge 2.5.1 and Homebridge UI 5.30.2, on Node.js 22.12 or late
 * The settings page no longer has the table of cached accessories.
 * Once Homebridge has started, the plugin asks its FFmpeg for its version and encoders and writes them, with the versions of the plugin and Homebridge, to `camera-ffmpeg/runtime.json` in the Homebridge storage folder, for the settings page. It also notes there, in `camera-ffmpeg/onvif-events.json`, which cameras have shown that they report when their own detected motion stops.
 * A camera whose `source` is not text is left out of HomeKit with the usual log line, as a camera without a source is, instead of failing with a TypeError.
+* The Sub Stream Source title in the classic form no longer limits it to motion detection.
 
 ### New config keys
 
 * `onvif`, for each camera: `address`, `username`, `password`, `deviceId`, `profile`, `subProfile`, `events`, `motion` (`topics`, `end`, `hold`) and `doorbell` (`topics`). The settings page writes it when a camera is added or linked through ONVIF. The plugin still streams from `source`, uses the block only for the camera's own events, and warns at start-up about a block it cannot use. Saving in the classic form may add `"onvif": { "events": false }` to a camera; the plugin reads a block without an address as no link.
 * `template`, for each camera: the camera model the settings page set the camera up from. The Camera tab shows it; the plugin does not read it.
-* The Sub Stream Source title in the classic form no longer limits it to motion detection.
 
 ### Features
 
