@@ -11,6 +11,7 @@ import { ffmpegPathString, getVersion, PLUGIN_NAME } from '../settings.js'
 import { ONVIF_EVENT, ONVIF_PATHS, PREVIEW_EVENT, PREVIEW_PATHS, SNAPSHOT_TEST_PATH } from './protocol.js'
 import { cachedAccessories } from './server/cachedAccessories.js'
 import { OnvifService } from './server/onvif.js'
+import { OnvifListener } from './server/onvifEvents.js'
 import { configuredFfmpeg, PreviewService, quietPreviewRequests } from './server/preview.js'
 import { runtimeAnswer } from './server/runtime.js'
 import { SnapshotTester } from './server/snapshot.js'
@@ -35,6 +36,12 @@ class PluginUiServer extends HomebridgePluginUiServer {
     send: (event: OnvifEvent) => this.pushEvent(ONVIF_EVENT, event),
   })
 
+  private readonly listener = new OnvifListener({
+    client: onvifClient,
+    send: (event: OnvifEvent) => this.pushEvent(ONVIF_EVENT, event),
+    storagePath: () => this.homebridgeStoragePath ?? '',
+  })
+
   constructor() {
     super()
     quietPreviewRequests()
@@ -50,14 +57,21 @@ class PluginUiServer extends HomebridgePluginUiServer {
     this.onRequest(ONVIF_PATHS.check, body => this.onvif.check(body))
     this.onRequest(ONVIF_PATHS.connect, body => this.onvif.connect(body))
     this.onRequest(ONVIF_PATHS.addresses, body => this.onvif.addresses(body))
+    this.onRequest(ONVIF_PATHS.listen, body => this.listener.listen(body))
+    this.onRequest(ONVIF_PATHS.listenBeat, body => this.listener.beat(body))
+    this.onRequest(ONVIF_PATHS.listenSync, body => this.listener.sync(body))
+    this.onRequest(ONVIF_PATHS.listenStop, body => this.listener.stop(body))
+    this.onRequest(ONVIF_PATHS.motionEnd, body => this.listener.motionEnd(body))
+    this.onRequest(ONVIF_PATHS.motionEndReset, body => this.listener.motionEndReset(body))
     // The Homebridge UI sends SIGTERM when the page closes (plugin-ui-utils turns a closed channel
     // into one too). No FFmpeg, a preview's or a snapshot's, may outlive the server: kill them,
-    // then exit, which a handler for SIGTERM must now do itself.
+    // then exit, which a handler for SIGTERM must now do itself. A camera the live event view
+    // listens to gets up to 2 seconds to end its pull point first.
     process.on('SIGTERM', () => {
       this.previews.close()
       this.onvif.close()
       killAllFfmpeg()
-      process.exit(0)
+      void this.listener.close().finally(() => process.exit(0))
     })
     this.ready()
   }

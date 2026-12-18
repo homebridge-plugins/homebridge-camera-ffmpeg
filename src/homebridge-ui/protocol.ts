@@ -8,6 +8,7 @@
  */
 import type { Progress, StreamReport } from '../ffmpeg/probeTypes.js'
 import type { DiscoveredDevice, OnvifFailureKind, OnvifSession, OnvifStep } from '../onvif/client.js'
+import type { CameraEventMessage } from '../onvif/match.js'
 
 /** What the preview runs: the whole HomeKit live view, or only a read of the camera's stream. */
 export type PreviewMode = 'homekit' | 'camera'
@@ -215,6 +216,17 @@ export const ONVIF_PATHS = {
   connect: '/onvif/connect',
   /** Reads the stream and snapshot addresses of profiles. */
   addresses: '/onvif/addresses',
+  /** Listens to a camera's events for the live event view; each batch comes as an event. */
+  listen: '/onvif/events/listen',
+  /** Keeps the listening going: without one for 15 seconds, it stops. */
+  listenBeat: '/onvif/events/beat',
+  /** Asks the camera to send its current states again. */
+  listenSync: '/onvif/events/sync',
+  listenStop: '/onvif/events/stop',
+  /** Whether the running plugin found that a camera reports when motion stops. */
+  motionEnd: '/onvif/events/motion-end',
+  /** Takes that finding back, so the plugin starts over at the next motion. */
+  motionEndReset: '/onvif/events/motion-end/reset',
 } as const
 
 /** The name of the server's events about ONVIF. */
@@ -274,6 +286,41 @@ export type OnvifAddressesAnswer = OnvifAnswer<{
   snapshot?: string
 }>
 
+export interface OnvifListenBody extends OnvifTargetBody {
+  ticket: string
+  /** The saved config has the plugin listening to this camera's events. */
+  pluginListens?: boolean
+  /** Listen even though the camera may allow only one listener. */
+  anyway?: boolean
+}
+
+export type OnvifListenAnswer = OnvifAnswer<
+  | { state: 'listening', topics: Array<string>, clockOffsetMs?: number }
+  /** The camera says it allows fewer than two listeners at once, and the plugin is one. */
+  | { state: 'confirm', maxPullPoints: number }
+  | { state: 'no-events' }
+>
+
+export interface OnvifTicketBody {
+  ticket: string
+}
+
+export interface OnvifMotionEndBody {
+  /** The camera's name, as the plugin knows it. */
+  name: string
+}
+
+/** Why listening ended. */
+export type OnvifListenEnd = 'stopped' | 'limit' | 'heartbeat' | 'replaced' | 'failed'
+
+/** An event that arrived, with the time it arrived at the server. */
+export type ArrivedEvent = CameraEventMessage & { at: number }
+
 export type OnvifEvent
   = | { ticket: string, t: 'found', device: DiscoveredDevice }
     | { ticket: string, t: 'step', step: OnvifStep }
+    | { ticket: string, t: 'listening' }
+    | { ticket: string, t: 'events', events: Array<ArrivedEvent> }
+    /** The connection broke; the server tries again by itself. */
+    | { ticket: string, t: 'lost', error: OnvifError }
+    | { ticket: string, t: 'ended', reason: OnvifListenEnd, error?: OnvifError }

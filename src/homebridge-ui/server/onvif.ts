@@ -17,16 +17,16 @@ export interface OnvifServiceOptions {
   send: (event: OnvifEvent) => void
 }
 
-class BadRequest extends Error {}
+export class BadRequest extends Error {}
 
-function record(body: unknown): Record<string, unknown> {
+export function record(body: unknown): Record<string, unknown> {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     throw new BadRequest('The request was not understood.')
   }
   return body as Record<string, unknown>
 }
 
-function textIn(body: Record<string, unknown>, key: string, required = false): string | undefined {
+export function textIn(body: Record<string, unknown>, key: string, required = false): string | undefined {
   const value = body[key]
   if (value === undefined && !required) {
     return undefined
@@ -37,7 +37,7 @@ function textIn(body: Record<string, unknown>, key: string, required = false): s
   return value
 }
 
-function target(body: Record<string, unknown>): OnvifTarget {
+export function target(body: Record<string, unknown>): OnvifTarget {
   const address = textIn(body, 'address', true)!
   if (!/^https?:\/\/\S+$/i.test(address)) {
     throw new BadRequest('The camera\'s ONVIF address must start with http:// or https://.')
@@ -49,7 +49,7 @@ function target(body: Record<string, unknown>): OnvifTarget {
  * An error as the page gets it. Our own failures say nothing secret, but a password the user typed
  * is taken out anyway, wherever it would show.
  */
-function asError(error: unknown, password?: string): OnvifError {
+export function asError(error: unknown, password?: string): OnvifError {
   const failure = error instanceof OnvifFailure
     ? error
     : error instanceof BadRequest
