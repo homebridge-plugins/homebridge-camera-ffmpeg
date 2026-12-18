@@ -163,6 +163,25 @@ export function loadConfig(blocks: unknown): ConfigDraft {
 }
 
 /**
+ * Picks up a draft kept from an earlier visit: the config it was loaded from, its blocks and the
+ * places of its cameras in that config. Undefined when the parts do not fit together.
+ */
+export function resumeDraft(original: unknown, blocks: unknown, cameraOrigins: unknown): ConfigDraft | undefined {
+  const loaded = loadConfig(original)
+  const { value: resumed, copied } = copy(blocks)
+  const { shape, cameras } = copied ? describe(resumed) : { shape: 'unreadable' as const, cameras: 0 }
+  const before = lookup(originalBlock(loaded), ['cameras']).value
+  const count = Array.isArray(before) ? before.length : 0
+  const origins = Array.isArray(cameraOrigins) ? cameraOrigins.map(origin => origin ?? undefined) : []
+  const fits = origins.length === cameras && origins.every(origin => origin === undefined || (Number.isInteger(origin) && origin >= 0 && origin < count))
+    && new Set(origins.filter(origin => origin !== undefined)).size === origins.filter(origin => origin !== undefined).length
+  if (loaded.shape === 'unreadable' || shape === 'unreadable' || !fits) {
+    return undefined
+  }
+  return shape === 'empty' ? { ...loaded, shape, blocks: [], cameraOrigins: [] } : settle(loaded, resumed as Array<unknown>, origins as Array<number | undefined>)
+}
+
+/**
  * Takes blocks someone else changed, such as the Homebridge UI's own form, as the draft, still
  * measured against the config as loaded. A camera keeps its place in the loaded list while the
  * number of cameras stays the same; after one is added or removed, cameras are matched by name.

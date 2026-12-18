@@ -657,3 +657,41 @@
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+/* A question asked in place: the Homebridge UI does not let the page open a dialog. */
+.cf-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 12px;
+  margin: 0;
+}
+
+.cf-confirm > .cf-icon {
+  margin-top: 4px;
+}
+
+.cf-confirm-text {
+  flex: 1 1 240px;
+}
+
+.cf-confirm-title {
+  font-weight: 500;
+}
+
+.cf-confirm-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+@media (max-width: 575.98px) {
+  .cf-confirm-buttons {
+    width: 100%;
+  }
+
+  .cf-confirm-buttons > .btn {
+    flex: 1;
+  }
+}

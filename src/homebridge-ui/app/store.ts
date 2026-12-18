@@ -11,6 +11,7 @@ import type { ReadonlySignal } from '@preact/signals'
 import type { ConfigDraft } from '../../config/patch.js'
 import type { SaveProblem } from '../../config/saveCheck.js'
 import type { CameraRow } from '../../config/summary.js'
+import type { Offer } from './draftStorage.js'
 import type { Host } from './host.js'
 
 import { batch, computed, signal } from '@preact/signals'
@@ -18,6 +19,7 @@ import { batch, computed, signal } from '@preact/signals'
 import { adoptBlocks, cameraList, exportConfig, isChanged, loadConfig } from '../../config/patch.js'
 import { saveProblems } from '../../config/saveCheck.js'
 import { listCameras } from '../../config/summary.js'
+import { forget, keep, KEEP_DELAY_MS, sessionStore, takeOffer } from './draftStorage.js'
 
 export type LoadState = 'loading' | 'ready' | 'failed'
 
@@ -51,6 +53,10 @@ export interface Store {
   problems: ReadonlySignal<Array<Problem>>
   /** Whether the draft differs from the config as loaded. */
   changed: ReadonlySignal<boolean>
+  /** When the draft kept from an earlier visit was kept, while the page offers it. */
+  offer: ReadonlySignal<number | undefined>
+  /** Takes the kept draft as the draft, or drops it. */
+  answerOffer: (restore: boolean) => void
   /** Applies a change to the draft. */
   edit: (change: (draft: ConfigDraft) => ConfigDraft) => void
   /** Notes text a field holds that cannot go into the config, or clears it with undefined. */
@@ -84,8 +90,9 @@ function topKeys(blocks: unknown): Array<string> {
   return typeof block === 'object' && block !== null ? Object.keys(block) : []
 }
 
-export function createStore(host: Host): Store {
+export function createStore(host: Host, storage: Storage | undefined = sessionStore()): Store {
   const loadState = signal<LoadState>('loading')
+  const offer = signal<Offer | undefined>(undefined)
   const draft = signal(loadConfig([]))
   const pending = signal<ReadonlyMap<string, PendingField>>(new Map())
   const bridgedNames = signal<Array<string>>([])
@@ -95,7 +102,14 @@ export function createStore(host: Host): Store {
   let held = asSaved([])
   const heldKeys = new Set<string>()
   let timer: ReturnType<typeof setTimeout> | undefined
+  let keepTimer: ReturnType<typeof setTimeout> | undefined
   let stopped = false
+
+  const keepNow = (): void => {
+    clearTimeout(keepTimer)
+    keepTimer = undefined
+    keep(storage, draft.value)
+  }
 
   const problems = computed<Array<Problem>>(() => {
     const cameras = cameraList(draft.value)
@@ -141,6 +155,8 @@ export function createStore(host: Host): Store {
     if (stopped || draft.value.shape === 'unreadable') {
       return
     }
+    clearTimeout(keepTimer)
+    keepTimer = setTimeout(keepNow, KEEP_DELAY_MS)
     const valid = problems.value.length === 0
     const differs = asSaved(exportConfig(draft.value, heldKeys)) !== held
     if (!valid || differs) {
@@ -168,6 +184,7 @@ export function createStore(host: Host): Store {
     if (loadState.value === 'loading') {
       draft.value = loadConfig(blocks)
       settled(blocks)
+      offer.value = takeOffer(storage, blocks)
       loadState.value = 'ready'
     }
   }, () => {
@@ -189,6 +206,7 @@ export function createStore(host: Host): Store {
         draft.value = adoptBlocks(draft.value, blocks)
       }
       pending.value = new Map()
+      offer.value = undefined
     })
     settled(blocks)
     changedNow()
@@ -198,6 +216,9 @@ export function createStore(host: Host): Store {
   const leave = (): void => {
     if (timer !== undefined) {
       push()
+    }
+    if (keepTimer !== undefined) {
+      keepNow()
     }
   }
   globalThis.addEventListener?.('blur', leave)
@@ -214,6 +235,17 @@ export function createStore(host: Host): Store {
     pending,
     problems,
     changed: computed(() => isChanged(draft.value)),
+    offer: computed(() => offer.value?.savedAt),
+    answerOffer: (restore) => {
+      const offered = offer.value
+      offer.value = undefined
+      if (restore && offered) {
+        draft.value = offered.draft
+        changedNow()
+      } else {
+        forget(storage)
+      }
+    },
     edit: (change) => {
       if (replace(change(draft.value))) {
         changedNow()
@@ -276,6 +308,7 @@ export function createStore(host: Host): Store {
     stop: () => {
       stopped = true
       clearTimeout(timer)
+      clearTimeout(keepTimer)
       stopFollowing()
       globalThis.removeEventListener?.('blur', leave)
       globalThis.removeEventListener?.('pagehide', leave)

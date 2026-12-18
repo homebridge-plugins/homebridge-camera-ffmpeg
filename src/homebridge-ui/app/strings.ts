@@ -53,6 +53,14 @@ export function addressText(address: CameraAddress): string {
   }
 }
 
+/** The offer of a draft kept from an earlier visit. */
+export const offerText = {
+  title: (time: string) => `You have unsaved changes from ${time}.`,
+  hint: 'They were kept when the page closed without saving.',
+  restore: 'Restore',
+  discard: 'Discard',
+} as const
+
 export const editorText = {
   allCameras: 'All Cameras',
 } as const
