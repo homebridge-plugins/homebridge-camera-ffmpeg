@@ -4,7 +4,9 @@
  * `setLanguage()` puts a language's texts in place before the page is drawn. The Homebridge UI
  * shows button labels in capitals.
  */
+import type { Speaker } from '../../config/controls.js'
 import type { CameraAddress, CameraRow } from '../../config/summary.js'
+import type { SignInFrom, TalkbackType } from '../../config/talkback.js'
 import type { FailureKind, MqttFailureKind, PreviewMode, SnapshotFetchedBy, TestToneFailureKind, TriggerFailureKind } from '../protocol.js'
 import type { PlayerName } from './player/players.js'
 
@@ -245,8 +247,42 @@ export const soundTabText = {
   speaker: 'Speaker output',
   speakerHint: 'FFmpeg output options that send audio to the camera. This differs by brand.',
   speakerMissing: 'Enter FFmpeg output options, or turn talking back off.',
+  speakerType: 'Camera speaker',
+  speakerTypeHint: 'The plugin talks to the speaker of these cameras itself. Other sends the sound with FFmpeg output options.',
+  speakerTypes: {
+    'onvif': 'ONVIF camera',
+    'tplink': 'TP-Link',
+    'tplink-streamd': 'TP-Link, older firmware (port 8800)',
+    'hikvision': 'Hikvision',
+    'other': 'Other (FFmpeg output)',
+  } satisfies Record<Speaker, string>,
+  speakerChoose: 'Choose a camera speaker',
+  speakerUnknown: (type: string) => `The talkback setting names a camera speaker this page does not know ("${type}"), so talking back is off. Choose one above.`,
+  talksTo: (address: string, signIn: SignInFrom, channel?: number, https?: boolean) => `Talks to ${address}${channel === undefined ? '' : `, two-way audio channel ${channel}`}${https ? ', over HTTPS' : ''}, ${({
+    source: 'with the stream address\'s sign-in',
+    onvif: 'with the ONVIF sign-in',
+    override: 'with the sign-in set below',
+    none: 'without a sign-in',
+  })[signIn]}.`,
+  speakerNoHost: 'The stream address names no camera to talk to. Enter the speaker host under "Use another address or sign-in".',
+  speakerNotRtsp: 'ONVIF talking back goes over the stream address, which must start with rtsp://.',
+  overrides: 'Use another address or sign-in',
+  overridesHint: 'For a stream that comes through a recorder or a relay. An empty field takes what the stream address says.',
+  overridesInUse: 'In use',
+  overridesNotInUse: 'Not in use',
+  speakerHost: 'Speaker host',
+  speakerPort: 'Speaker port',
+  speakerUsername: 'Speaker user name',
+  speakerPassword: 'Speaker password',
+  speakerChannel: 'Two-way audio channel',
+  speakerHttps: 'Over HTTPS',
+  portProblem: 'Enter a port from 1 to 65535, or leave it empty.',
+  channelProblem: 'Enter a channel from 1 to 999, or leave it empty.',
+  fromScript: (brand: string) => `This speaker output sends to a ${brand} camera through a script. The plugin now talks to it itself, with no script.`,
+  useBuiltIn: (label: string) => `Use "${label}" instead`,
   testTone: 'Play Test Tone',
   testToneHint: 'Plays a 2-second beep through the speaker output above, saved or not.',
+  testToneSpeakerHint: 'Plays a 2-second beep through the camera\'s speaker, as set above, saved or not.',
   tonePlaying: 'Playing the tone…',
   toneSent: 'Sent. You should hear a beep from the camera.',
   toneFailed: {
@@ -254,8 +290,21 @@ export const soundTabText = {
     'busy': () => 'A tone is still playing. Try again in a moment.',
     'no-ffmpeg': (message?: string) => `FFmpeg could not be started${message ? ` (${message})` : ''}. Check the FFmpeg in Plugin Settings.`,
     'failed': (message?: string) => message ? `FFmpeg could not send the tone: ${message}` : 'FFmpeg could not send the tone.',
-    'timeout': () => 'FFmpeg did not finish sending the tone. Check the address and port in the speaker output.',
-  } satisfies Record<TestToneFailureKind, (message?: string) => string>,
+    'timeout': (message?: string, speaker?: TalkbackType) => speaker
+      ? `The camera at ${message} did not answer in time. Check its address, and that it is on.`
+      : 'FFmpeg did not finish sending the tone. Check the address and port in the speaker output.',
+    'unreachable': (message?: string) => `Nothing answered at ${message}. Check the camera's address, and that it is on.`,
+    'auth': () => 'The camera refused the user name or password. Set the speaker\'s sign-in under "Use another address or sign-in".',
+    'unsupported': (_message?: string, speaker?: TalkbackType) => ({
+      'onvif': 'The camera has no ONVIF audio backchannel, or none in G.711. Choose another camera speaker, or Other.',
+      'tplink': 'The camera did not take talking back this way. Older TP-Link firmware takes "TP-Link, older firmware (port 8800)".',
+      'tplink-streamd': 'The camera did not take talking back on port 8800. Newer TP-Link firmware takes "TP-Link".',
+      'hikvision': 'The camera refused two-way audio on this channel, or does not use G.711. Check the channel, and that two-way audio is on in the camera\'s own settings.',
+    })[speaker ?? 'onvif'],
+    'no-speaker': (message?: string) => message === 'not-rtsp'
+      ? 'ONVIF talking back goes over the stream address, which must start with rtsp://.'
+      : 'The stream address names no camera to talk to. Enter the speaker\'s host under "Use another address or sign-in".',
+  } satisfies Record<TestToneFailureKind, (message?: string, speaker?: TalkbackType) => string>,
   template: 'Start from a template',
   templates: { rtpMulaw: 'RTP, G.711 \u00B5-law', rtpAlaw: 'RTP, G.711 A-law', mobotix: 'Mobotix RTP pager' } as Record<string, string>,
   recordings: 'HomeKit Secure Video clips include sound when the switch above is on and "Record Audio" is on for this camera in the Home app.',

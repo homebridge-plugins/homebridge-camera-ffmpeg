@@ -6,6 +6,7 @@
  *
  * Types and constants only: both sides import this file.
  */
+import type { TalkbackSettings, TalkbackType } from '../config/talkback.js'
 import type { Progress, StreamReport } from '../ffmpeg/probeTypes.js'
 import type { DiscoveredDevice, OnvifFailureKind, OnvifSession, OnvifStep } from '../onvif/client.js'
 import type { CameraEventMessage } from '../onvif/match.js'
@@ -131,18 +132,29 @@ export const TEST_TONE_PATH = '/test/tone'
 export interface TestToneBody {
   /** The draft's returnAudioTarget: FFmpeg output options. */
   returnAudioTarget?: string
+  /**
+   * The draft's talkback, for a camera the plugin talks to itself, with what its defaults come
+   * from: the stream address in source, and the ONVIF link's sign-in.
+   */
+  talkback?: TalkbackSettings
+  source?: string
+  onvif?: { address?: string, username?: string, password?: string }
 }
 
 /**
  * Why no beep went: no speaker output (`no-target`), another tone is playing (`busy`), FFmpeg could
  * not be started (`no-ffmpeg`), FFmpeg failed (`failed`, its last line), or it did not finish
- * (`timeout`).
+ * (`timeout`). Through a camera the plugin talks to itself, which the answer's `speaker` names:
+ * nothing answered (`unreachable`), the camera refused the sign-in (`auth`), it does not take
+ * talk-back this way (`unsupported`), it did not answer in time (`timeout`), or the settings name
+ * no camera to talk to (`no-speaker`, its message the TalkbackProblem). For `unreachable` and
+ * `timeout`, the message is the host and port.
  */
-export type TestToneFailureKind = 'no-target' | 'busy' | 'no-ffmpeg' | 'failed' | 'timeout'
+export type TestToneFailureKind = 'no-target' | 'busy' | 'no-ffmpeg' | 'failed' | 'timeout' | 'unreachable' | 'auth' | 'unsupported' | 'no-speaker'
 
 export type TestToneAnswer
   = | { ok: true }
-    | { ok: false, kind: TestToneFailureKind, message?: string }
+    | { ok: false, kind: TestToneFailureKind, message?: string, speaker?: TalkbackType }
 
 /**
  * How the snapshot came: downloaded from a picture address (`address`), by FFmpeg from

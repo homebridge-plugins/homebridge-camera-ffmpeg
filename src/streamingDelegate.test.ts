@@ -1,6 +1,7 @@
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 
 import type { API, HAP, PlatformAccessory } from 'homebridge'
+import type { Mock } from 'vitest'
 
 import type { Logger } from './logger.js'
 import type { CameraConfig } from './settings.js'
@@ -10,9 +11,15 @@ import { EventEmitter } from 'node:events'
 import { createServer } from 'node:http'
 import { PassThrough } from 'node:stream'
 
+import { pickPort } from 'pick-port'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { boundedSizeExpressions, hardwareFrames, isControllerAddress, PENDING_SESSION_TIMEOUT, SNAPSHOT_TIMEOUT, StreamingDelegate } from './streamingDelegate.js'
+import { openTalkback } from './talkback/open.js'
+import { TalkbackFailure } from './talkback/sink.js'
+
+// The camera's speaker: no test here talks to a camera.
+vi.mock('./talkback/open.js', () => ({ openTalkback: vi.fn(() => new Promise(() => {})) }))
 
 // Stands in for FFmpeg. Each test says what the next spawned process does.
 interface FakeProcess extends EventEmitter {
@@ -287,8 +294,7 @@ describe('streamingDelegate requests', () => {
     }
   })
 
-  async function streamArgs(videoConfig: Record<string, unknown>): Promise<Array<string>> {
-    const delegate = new StreamingDelegate(log, { name: 'Test Camera', videoConfig: { source: '-i rtsp://camera/stream', ...videoConfig } }, api, hap, {} as any)
+  async function streamArgs(videoConfig: Record<string, unknown>, delegate = new StreamingDelegate(log, { name: 'Test Camera', videoConfig: { source: '-i rtsp://camera/stream', ...videoConfig } }, api, hap, {} as any)): Promise<Array<string>> {
     await delegate.prepareStream(prepareRequest('192.168.1.20'), vi.fn())
     delegate.handleStreamRequest({
       type: 0,
@@ -325,6 +331,27 @@ describe('streamingDelegate requests', () => {
     delegate.stopStream('session-2')
 
     expect(changes).toEqual([true, false])
+  })
+
+  it('keeps the video going when the FFmpeg for talking back fails', async () => {
+    const delegate = new StreamingDelegate(log, { name: 'Test Camera', videoConfig: { source: '-i rtsp://camera/stream', returnAudioTarget: '-f rtp rtp://192.0.2.10:5656' } }, api, hap, {} as any)
+    await streamArgs({}, delegate)
+    const [main, talk] = spawned
+    expect(talk!.args).toContain('rtp://192.0.2.10:5656')
+    let quit = ''
+    main!.stdin.on('data', (data) => {
+      quit += String(data)
+    })
+
+    talk!.stderr.end('[rtp @ 0x1] [error] Connection refused\n')
+    talk!.emit('close', 1, null)
+    await new Promise(resolve => setImmediate(resolve))
+
+    expect(delegate.ongoingSessions.has('session-1')).toBe(true)
+    expect(quit).toBe('')
+    expect(main!.kill).not.toHaveBeenCalled()
+    expect(delegate.controller.forceStopStreamingSession).not.toHaveBeenCalled()
+    expect(vi.mocked(log.error).mock.calls.at(-1)![0]).toContain('the video goes on')
   })
 
   it('passes a filter with spaces to FFmpeg as one argument', async () => {
@@ -517,5 +544,261 @@ describe('snapshots from a plain URL', () => {
     await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0), { timeout: 2000, interval: 10 })
     await vi.advanceTimersByTimeAsync(SNAPSHOT_TIMEOUT)
     await failed
+  })
+})
+
+describe('talking back through a camera the plugin talks to itself', () => {
+  const PASSWORD = 'S3ntinel-pw'
+  const source = `-rtsp_transport tcp -i rtsp://admin:${PASSWORD}@192.0.2.10:554/Streaming/Channels/101`
+  let log: Logger
+  let api: API
+  let hap: HAP
+
+  interface FakeSink {
+    codec: 'PCMA' | 'PCMU'
+    sampleRate: 8000
+    write: Mock<(g711: Buffer) => void>
+    close: Mock<() => Promise<void>>
+  }
+
+  function sink(codec: 'PCMA' | 'PCMU' = 'PCMU'): FakeSink {
+    return { codec, sampleRate: 8000, write: vi.fn<(g711: Buffer) => void>(), close: vi.fn(async () => {}) }
+  }
+
+  /** An open that resolves or rejects when the test says. */
+  function deferred(): { promise: Promise<any>, resolve: (value: unknown) => void, reject: (error: unknown) => void } {
+    let resolve!: (value: unknown) => void
+    let reject!: (error: unknown) => void
+    const promise = new Promise((yes, no) => {
+      resolve = yes
+      reject = no
+    })
+    return { promise, resolve, reject }
+  }
+
+  const turn = (): Promise<void> => new Promise(resolve => setImmediate(resolve))
+  const delegates: Array<StreamingDelegate> = []
+
+  beforeEach(() => {
+    spawned.splice(0)
+    onSpawn = () => {}
+    vi.mocked(openTalkback).mockReset()
+    // A port of its own for each stream's socket, so that no stream fails to bind one.
+    vi.mocked(pickPort).mockImplementation(async () => 0)
+    log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as any
+    api = { on: vi.fn() } as any
+    hap = {
+      // eslint-disable-next-line prefer-arrow-callback
+      CameraController: Object.assign(vi.fn().mockImplementation(function () {
+        return { forceStopStreamingSession: vi.fn() }
+      }), { generateSynchronisationSource: () => 12345 }),
+      SRTPCryptoSuites: { AES_CM_128_HMAC_SHA1_80: 0 },
+      H264Profile: { BASELINE: 0, MAIN: 1, HIGH: 2 },
+      H264Level: { LEVEL3_1: 0, LEVEL3_2: 1, LEVEL4_0: 2 },
+    } as any
+  })
+
+  afterEach(() => {
+    for (const delegate of delegates.splice(0)) {
+      for (const sessionId of delegate.ongoingSessions.keys()) {
+        delegate.stopStream(sessionId)
+      }
+    }
+    vi.mocked(pickPort).mockImplementation(async () => 50000)
+  })
+
+  function camera(videoConfig: Record<string, unknown> = {}): StreamingDelegate {
+    const delegate = new StreamingDelegate(log, { name: 'Porch', videoConfig: { source, talkback: { type: 'hikvision' }, ...videoConfig } }, api, hap, {} as any)
+    delegates.push(delegate)
+    return delegate
+  }
+
+  async function start(delegate: StreamingDelegate, sessionID = 'session-1', callback = vi.fn(), opus = false): Promise<void> {
+    await delegate.prepareStream({
+      sessionID,
+      targetAddress: '192.0.2.20',
+      addressVersion: 'ipv4',
+      video: { port: 50000, srtpCryptoSuite: 0, srtp_key: Buffer.alloc(16, 1), srtp_salt: Buffer.alloc(14, 2) },
+      audio: { port: 50002, srtpCryptoSuite: 0, srtp_key: Buffer.alloc(16, 3), srtp_salt: Buffer.alloc(14, 4) },
+    } as any, vi.fn())
+    delegate.handleStreamRequest({
+      type: 0,
+      sessionID,
+      video: { codec: 0, profile: 2, level: 2, packetizationMode: 0, width: 1280, height: 720, fps: 30, pt: 99, ssrc: 1, max_bit_rate: 299, rtcp_interval: 0.5, mtu: 1378 },
+      audio: { codec: opus ? 3 : 2, channel: 1, bit_rate: 0, sample_rate: opus ? 24 : 16, packet_time: 30, pt: 110, ssrc: 2, max_bit_rate: 24, rtcp_interval: 5, comfort_pt: 13, comfortNoiseEnabled: false },
+    } as any, callback)
+  }
+
+  function twoWayAudio(): boolean | undefined {
+    return vi.mocked(hap.CameraController).mock.calls.at(-1)![0].streamingOptions.audio?.twoWayAudio
+  }
+
+  /** What the log shows without debug, as one text. */
+  function logged(): string {
+    return JSON.stringify([log.info, log.warn, log.error].map(method => vi.mocked(method).mock.calls))
+  }
+
+  it('offers HomeKit a microphone when talkback is set, and not for what the classic form writes', () => {
+    camera()
+    expect(twoWayAudio()).toBe(true)
+    camera({ talkback: { https: false } })
+    expect(twoWayAudio()).toBe(false)
+    camera({ talkback: undefined, returnAudioTarget: '-f rtp rtp://192.0.2.10:5656' })
+    expect(twoWayAudio()).toBe(true)
+    camera({ talkback: { type: 'reolink' } })
+    expect(twoWayAudio()).toBe(false)
+  })
+
+  it('opens the speaker in the background: the video starts and answers HomeKit without waiting', async () => {
+    const opening = deferred()
+    vi.mocked(openTalkback).mockReturnValue(opening.promise)
+    const delegate = camera()
+    const callback = vi.fn()
+    await start(delegate, 'session-1', callback)
+
+    // Only the video's FFmpeg runs while the speaker opens, and HomeKit hears of the stream.
+    expect(spawned).toHaveLength(1)
+    spawned[0]!.stderr.write('[info] Input #0, rtsp\n')
+    await turn()
+    expect(callback).toHaveBeenCalledWith()
+    expect(openTalkback).toHaveBeenCalledOnce()
+    expect(vi.mocked(openTalkback).mock.calls[0]![0]).toMatchObject({ type: 'hikvision', host: '192.0.2.10', port: 80, username: 'admin', password: PASSWORD })
+  })
+
+  it('runs an FFmpeg that writes the speaker\'s own G.711 to stdout, and hands it on', async () => {
+    for (const [codec, law, opus] of [['PCMU', 'mulaw', false], ['PCMA', 'alaw', true]] as const) {
+      spawned.splice(0)
+      const speaker = sink(codec)
+      vi.mocked(openTalkback).mockResolvedValue(speaker)
+      const delegate = camera()
+      await start(delegate, `session-${codec}`, vi.fn(), opus)
+      await vi.waitFor(() => expect(spawned).toHaveLength(2))
+      const talk = spawned[1]!
+      const args = talk.args.join(' ')
+      expect(args).toContain(`-f sdp -c:a ${opus ? 'libopus' : 'libfdk_aac'} -i pipe:`)
+      expect(args).toMatch(new RegExp(`-c:a pcm_${law} -ar 8000 -ac 1 -f ${law} -flush_packets 1 pipe:1$`))
+      expect(String(talk.stdin.read())).toContain('m=audio 0 RTP/AVP 110')
+      talk.stdout.write(Buffer.from([1, 2, 3]))
+      await turn()
+      expect(speaker.write).toHaveBeenCalledWith(Buffer.from([1, 2, 3]))
+      delegate.stopStream(`session-${codec}`)
+      await vi.waitFor(() => expect(speaker.close).toHaveBeenCalled())
+    }
+  })
+
+  it('lets the speaker go when the stream stops while it is still opening', async () => {
+    const opening = deferred()
+    vi.mocked(openTalkback).mockReturnValue(opening.promise)
+    const delegate = camera()
+    await start(delegate)
+    delegate.stopStream('session-1')
+
+    const speaker = sink()
+    opening.resolve(speaker)
+    await vi.waitFor(() => expect(speaker.close).toHaveBeenCalledOnce())
+    // No FFmpeg for a stream that has gone.
+    expect(spawned).toHaveLength(1)
+  })
+
+  it('gives the speaker to one viewer at a time, and to the next once the first has let it go', async () => {
+    const first = sink()
+    let release!: () => void
+    first.close.mockImplementation(() => new Promise<void>((resolve) => {
+      release = resolve
+    }))
+    const second = sink()
+    vi.mocked(openTalkback).mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+    const delegate = camera()
+    await start(delegate, 'session-1')
+    await start(delegate, 'session-2')
+    await vi.waitFor(() => expect(spawned).toHaveLength(3))
+    await turn()
+    expect(openTalkback).toHaveBeenCalledOnce()
+    expect(vi.mocked(log.debug).mock.calls.map(([message]) => message)).toContain('Another viewer has the camera\'s speaker, so this one cannot talk back.')
+
+    // The first viewer leaves; a third comes before the camera has let the first one's go.
+    delegate.stopStream('session-1')
+    delegate.stopStream('session-2')
+    await start(delegate, 'session-3')
+    await turn()
+    expect(openTalkback).toHaveBeenCalledOnce()
+    release()
+    await vi.waitFor(() => expect(openTalkback).toHaveBeenCalledTimes(2))
+    delegate.stopStream('session-3')
+    await vi.waitFor(() => expect(second.close).toHaveBeenCalled())
+  })
+
+  it('keeps the video going, in one line, when the speaker does not open', async () => {
+    vi.mocked(openTalkback).mockRejectedValue(new TalkbackFailure('auth', 'The camera refused DESCRIBE (403, realm "Porch cam").'))
+    const delegate = camera()
+    await start(delegate)
+    await vi.waitFor(() => expect(log.warn).toHaveBeenCalledOnce())
+
+    expect(vi.mocked(log.warn).mock.calls[0]).toEqual(['Talking back failed (auth): the camera refused the user name or password. The video goes on without it.', 'Porch] [Two-way'])
+    expect(delegate.ongoingSessions.has('session-1')).toBe(true)
+    expect(spawned).toHaveLength(1)
+    expect(spawned[0]!.kill).not.toHaveBeenCalled()
+    expect(delegate.controller.forceStopStreamingSession).not.toHaveBeenCalled()
+    // Neither the sign-in nor what the camera said.
+    expect(logged()).not.toContain(PASSWORD)
+    expect(logged()).not.toContain('realm')
+  })
+
+  it('keeps the video going when the speaker is lost later, or its FFmpeg fails', async () => {
+    const speaker = sink('PCMA')
+    vi.mocked(openTalkback).mockResolvedValue(speaker)
+    const delegate = camera()
+    await start(delegate)
+    await vi.waitFor(() => expect(spawned).toHaveLength(2))
+    const { onError } = vi.mocked(openTalkback).mock.calls[0]![1]!
+    onError!(new TalkbackFailure('unreachable', 'The camera at 192.0.2.10:80 ended the talk connection.'))
+    expect(vi.mocked(log.warn).mock.calls.at(-1)![0]).toBe('Talking back failed (unreachable): nothing answered at 192.0.2.10:80, or the connection broke. The video goes on without it.')
+
+    // FFmpeg keeps being read, whatever the speaker does with it.
+    spawned[1]!.stdout.write(Buffer.alloc(160))
+    await turn()
+    expect(speaker.write).toHaveBeenCalled()
+
+    spawned[1]!.emit('close', 1, null)
+    await vi.waitFor(() => expect(speaker.close).toHaveBeenCalled())
+    expect(delegate.ongoingSessions.has('session-1')).toBe(true)
+    expect(spawned[0]!.kill).not.toHaveBeenCalled()
+    expect(delegate.controller.forceStopStreamingSession).not.toHaveBeenCalled()
+  })
+
+  it('says a TP-Link camera that drops the connection is connected again, once', async () => {
+    vi.mocked(openTalkback).mockResolvedValue(sink('PCMA'))
+    const delegate = camera({ talkback: { type: 'tplink' } })
+    await start(delegate)
+    await vi.waitFor(() => expect(spawned).toHaveLength(2))
+    const { onError } = vi.mocked(openTalkback).mock.calls[0]![1]!
+    onError!(new TalkbackFailure('unreachable', 'dropped'))
+    onError!(new TalkbackFailure('unreachable', 'dropped'))
+    expect(vi.mocked(log.warn).mock.calls.map(([message]) => message)).toEqual(['Talking back: the camera at 192.0.2.10:554 dropped the talk connection (unreachable); connecting again.'])
+    onError!(new TalkbackFailure('auth', 'refused'))
+    expect(vi.mocked(log.warn).mock.calls.at(-1)![0]).toBe('Talking back failed (auth): the camera refused the user name or password. The video goes on without it.')
+  })
+
+  it('lets the speaker and its FFmpeg go when Homebridge shuts down', async () => {
+    const speaker = sink()
+    vi.mocked(openTalkback).mockResolvedValue(speaker)
+    const delegate = camera()
+    await start(delegate)
+    await vi.waitFor(() => expect(spawned).toHaveLength(2))
+    const shutdown = vi.mocked(api.on).mock.calls.find(([event]) => event === 'shutdown')![1] as () => void
+
+    shutdown()
+
+    expect(spawned[1]!.kill).toHaveBeenCalledWith('SIGTERM')
+    await vi.waitFor(() => expect(speaker.close).toHaveBeenCalled())
+    expect(delegate.ongoingSessions.size).toBe(0)
+  })
+
+  it('uses returnAudioTarget when both are set, and opens no speaker', async () => {
+    const delegate = camera({ returnAudioTarget: '-f rtp rtp://192.0.2.10:5656' })
+    await start(delegate)
+    await turn()
+    expect(openTalkback).not.toHaveBeenCalled()
+    expect(spawned[1]!.args).toContain('rtp://192.0.2.10:5656')
   })
 })

@@ -164,6 +164,78 @@
                 "type": "string",
                 "description": "The FFmpeg output command for directing audio back to a two-way capable camera. This feature is still in development and a configuration that works today may not work in the future."
               },
+              "talkback": {
+                "title": "Talk Back Through the Camera",
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "title": "Camera Speaker",
+                    "type": "string",
+                    "oneOf": [
+                      {
+                        "title": "ONVIF camera",
+                        "enum": [
+                          "onvif"
+                        ]
+                      },
+                      {
+                        "title": "TP-Link",
+                        "enum": [
+                          "tplink"
+                        ]
+                      },
+                      {
+                        "title": "TP-Link, older firmware (port 8800)",
+                        "enum": [
+                          "tplink-streamd"
+                        ]
+                      },
+                      {
+                        "title": "Hikvision",
+                        "enum": [
+                          "hikvision"
+                        ]
+                      }
+                    ],
+                    "description": "Talks back through the camera's speaker without FFmpeg output options. The address and sign-in come from the Source. Two-way Audio Target is used instead when it is set."
+                  },
+                  "host": {
+                    "title": "Speaker Host",
+                    "type": "string",
+                    "description": "Leave blank to use the host in the Source. Set it when the Source points at a recorder or a relay."
+                  },
+                  "port": {
+                    "title": "Speaker Port",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535,
+                    "description": "Leave blank for the camera type's own: the Source's RTSP port for ONVIF and TP-Link, 8800 for older TP-Link firmware, 80 or 443 for Hikvision."
+                  },
+                  "username": {
+                    "title": "Speaker Username",
+                    "type": "string",
+                    "description": "Leave blank to use the user name in the Source."
+                  },
+                  "password": {
+                    "title": "Speaker Password",
+                    "type": "string",
+                    "x-schema-form": {
+                      "type": "password"
+                    },
+                    "description": "Leave blank to use the password in the Source."
+                  },
+                  "channel": {
+                    "title": "Hikvision Two-way Audio Channel",
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Leave blank for channel 1."
+                  },
+                  "https": {
+                    "title": "Hikvision over HTTPS",
+                    "type": "boolean"
+                  }
+                }
+              },
               "maxStreams": {
                 "title": "Maximum Concurrent Streams",
                 "type": "integer",
@@ -626,6 +698,13 @@
                   "expanded": false,
                   "items": [
                     "cameras[].videoConfig.returnAudioTarget",
+                    "cameras[].videoConfig.talkback.type",
+                    "cameras[].videoConfig.talkback.host",
+                    "cameras[].videoConfig.talkback.port",
+                    "cameras[].videoConfig.talkback.username",
+                    "cameras[].videoConfig.talkback.password",
+                    "cameras[].videoConfig.talkback.channel",
+                    "cameras[].videoConfig.talkback.https",
                     "cameras[].videoConfig.debugReturn"
                   ]
                 },

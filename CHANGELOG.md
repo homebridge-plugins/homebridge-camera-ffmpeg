@@ -16,12 +16,14 @@ Checked with Homebridge 2.5.1 and Homebridge UI 5.30.2, on Node.js 22.12 or late
 * The settings page no longer has the table of cached accessories.
 * Once Homebridge has started, the plugin asks its FFmpeg for its version and encoders and writes them, with the versions of the plugin and Homebridge, to `camera-ffmpeg/runtime.json` in the Homebridge storage folder, for the settings page. It also notes there, in `camera-ffmpeg/onvif-events.json`, which cameras have shown that they report when their own detected motion stops.
 * A camera whose `source` is not text is left out of HomeKit with the usual log line, as a camera without a source is, instead of failing with a TypeError.
+* When the FFmpeg for talking back (`returnAudioTarget`) stops or fails during a live view, the video goes on, and the log says so; it used to end the live view.
 * The Sub Stream Source title in the classic form no longer limits it to motion detection.
 
 ### New config keys
 
 * `onvif`, for each camera: `address`, `username`, `password`, `deviceId`, `profile`, `subProfile`, `events`, `motion` (`topics`, `end`, `hold`) and `doorbell` (`topics`). The settings page writes it when a camera is added or linked through ONVIF. The plugin still streams from `source`, uses the block only for the camera's own events, and warns at start-up about a block it cannot use. Saving in the classic form may add `"onvif": { "events": false }` to a camera; the plugin reads a block without an address as no link.
 * `template`, for each camera: the camera model the settings page set the camera up from. The Camera tab shows it; the plugin does not read it.
+* `talkback`, in `videoConfig`: `type` (`onvif`, `tplink`, `tplink-streamd` or `hikvision`), and `host`, `port`, `username`, `password`, `channel` and `https` for a speaker that is not where `source` says. When `returnAudioTarget` is also set, the plugin uses `returnAudioTarget` and says once at start-up that `talkback` is ignored. Saving in the classic form may add `"talkback": { "https": false }`; a block without a type is off.
 
 ### Features
 
@@ -48,6 +50,12 @@ Checked with Homebridge 2.5.1 and Homebridge UI 5.30.2, on Node.js 22.12 or late
 * deleting a camera with UNDO until SAVE, and REVERT for one camera
 * unsaved changes listed above the cameras, with what keeps SAVE off, and offered again when the page is opened after closing without saving
 
+#### Talking back through the camera
+
+* talking back through the speaker of an ONVIF, TP-Link or Hikvision camera with the settings alone, with no FFmpeg output options or script (`talkback`): the plugin opens the speaker itself when a live view starts, without holding up the video, signs in as the stream address does, and lets the speaker go when the live view ends or Homebridge stops; one viewer talks at a time, and a failure gets one line in the log while the video goes on
+* the TP-Link types, MULTITRANS and the older firmware's port 8800, and Hikvision's two-way audio are tested on cameras; the ONVIF audio backchannel is not yet tested on a camera, and reports are welcome; talking back stays marked Experimental
+* Camera speaker on the Sound & Microphone tab, with a line that says where the plugin talks and whose sign-in it uses, another address or sign-in for a stream that comes through a recorder or a relay, and a button that turns a speaker output made for a script into the built-in type
+
 #### Motion and doorbell from the camera
 
 * motion and the doorbell from the camera's own detection (`onvif.events`): the plugin keeps an ONVIF pull point open on the camera, renews it, comes back after a lost connection or a restart of the camera, and closes it when Homebridge stops; the camera's usual motion and doorbell events are used unless others are picked
@@ -58,7 +66,7 @@ Checked with Homebridge 2.5.1 and Homebridge UI 5.30.2, on Node.js 22.12 or late
 
 * Plugin Settings for the plugin as a whole: Events over HTTP with its port, Only from this computer and a token made with GENERATE, the MQTT broker with TEST CONNECTION, a different FFmpeg with its version and encoders, which bridge the plugin runs on, and Help; a setting that is cleared leaves the config
 * SEND TEST MOTION and RING TEST DOORBELL on the Motion & Doorbell tab, and SEND TO HOMEKIT beside each trigger in Choose Events…, which send the event to the running plugin through its HTTP server on this computer, or its MQTT broker, as the saved config sets them up
-* PLAY TEST TONE on the Sound & Microphone tab, a 2-second beep through the speaker output
+* PLAY TEST TONE on the Sound & Microphone tab, a 2-second beep through the camera speaker or the speaker output, which says why when the camera refuses it
 * Share a Working Configuration under Help, which writes a camera's settings as a page to post to the tested configurations, with USERNAME, PASSWORD and CAMERA-IP in place of yours
 
 #### Everyone

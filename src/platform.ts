@@ -5,6 +5,7 @@ import type { MqttClient } from 'mqtt'
 
 import type { CameraEvents, EventSource } from './automation/cameraEvents.js'
 import type { ProvenStore } from './automation/motionEnd.js'
+import type { TalkbackProblem } from './config/talkback.js'
 import type { CameraIssue, CameraIssueCode } from './config/validate.js'
 import type { AutomationReturn, CameraConfig, FfmpegPlatformConfig, MqttAction } from './settings.js'
 
@@ -32,6 +33,13 @@ const version = getVersion()
 // Automation requests need no body. Cameras may still POST their own event data; drop anything larger.
 const MAX_HTTP_BODY_BYTES = 64 * 1024
 
+// Why a talkback block cannot be used, as the log says it.
+const TALKBACK_UNUSABLE: Record<Exclude<TalkbackProblem, 'unknown-type'>, string> = {
+  'not-object': 'The talkback setting is not an object. Talking back is off.',
+  'no-host': 'talkback has no host to talk to, and the stream address in source names none. Set talkback.host. Talking back is off.',
+  'not-rtsp': 'talkback type onvif talks over the stream address in source, which must start with rtsp://. Talking back is off.',
+}
+
 // What the log says about each problem the start-up check finds in a camera's settings.
 const CAMERA_ISSUES: Record<CameraIssueCode, (issue: CameraIssue) => string> = {
   nameMissing: issue => `One of your cameras has no name configured. It is named "${issue.detail}".`,
@@ -51,6 +59,9 @@ const CAMERA_ISSUES: Record<CameraIssueCode, (issue: CameraIssue) => string> = {
   onvifMotionEndUnknown: issue => `onvif.motion.end "${issue.detail}" is not one of auto, camera or timer. auto is used.`,
   onvifMotionHoldInvalid: issue => `onvif.motion.hold "${issue.detail}" is not a number of seconds above 0. 30 seconds are used.`,
   onvifTopicsInvalid: issue => `${issue.detail} is not a list of rules, each with a topic. The built-in rules are used.`,
+  talkbackIgnored: () => 'Both returnAudioTarget and talkback are set. Talking back uses returnAudioTarget; talkback is ignored.',
+  talkbackTypeUnknown: issue => `talkback.type "${issue.detail}" is not one of onvif, tplink, tplink-streamd or hikvision. Talking back is off.`,
+  talkbackUnusable: issue => TALKBACK_UNUSABLE[issue.detail as keyof typeof TALKBACK_UNUSABLE] ?? 'talkback cannot be used. Talking back is off.',
 }
 
 /**
@@ -175,6 +186,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
           this.log.error(message, name)
         } else if (issue.code === 'nameMissing') {
           this.log.warn(message)
+        } else if (issue.code === 'talkbackIgnored') {
+          this.log.info(message, name)
         } else {
           this.log.warn(message, name)
         }

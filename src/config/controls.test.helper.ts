@@ -38,6 +38,32 @@ const HAND_MADE: Array<Record<string, unknown>> = [
       doorbell: { topics: [{ topic: 'Visitor', match: 'contains' }] },
     },
   },
+  // Talking back through a camera the plugin talks to itself.
+  {
+    name: 'Talks back over ONVIF',
+    videoConfig: { source: '-rtsp_transport tcp -i rtsp://admin:hunter2@192.0.2.60:554/Streaming/Channels/101', talkback: { type: 'onvif' } },
+    onvif: { address: 'http://192.0.2.60/onvif/device_service', username: 'admin', password: 'hunter2' },
+  },
+  { name: 'Talks back to a TP-Link', videoConfig: { source: '-rtsp_transport tcp -i rtsp://admin:hunter2@192.0.2.61:554/stream1', talkback: { type: 'tplink' } } },
+  { name: 'Talks back to an older TP-Link', videoConfig: { source: '-i rtsp://admin:hunter2@192.0.2.62/stream1', talkback: { type: 'tplink-streamd', port: 8800 } } },
+  {
+    name: 'Talks back to a Hikvision behind a relay',
+    videoConfig: {
+      source: '-rtsp_transport tcp -i rtsp://relay:relay-pass@192.0.2.5:8554/porch',
+      talkback: { type: 'hikvision', host: '192.0.2.63', port: 443, username: 'admin', password: 'p@ss word', channel: 2, https: true },
+    },
+  },
+  // The classic form writes the switches that are off into every camera.
+  { name: 'Talk back saved by the classic form', videoConfig: { source: '-i rtsp://192.0.2.64/live', debug: false, talkback: { https: false } } },
+  { name: 'Both ways of talking back', videoConfig: { source: '-i rtsp://admin:hunter2@192.0.2.65/live', returnAudioTarget: '-f rtp rtp://192.0.2.65:5656', talkback: { type: 'hikvision', channel: 2 } } },
+  { name: 'A speaker the page does not know', videoConfig: { source: '-i rtsp://192.0.2.66/live', talkback: { type: 'acme', port: '8000' } } },
+  {
+    name: 'Talks back to a Hikvision through a script',
+    videoConfig: {
+      source: '-rtsp_transport tcp -i rtsp://admin:hunter2@192.0.2.67:554/Streaming/Channels/101',
+      returnAudioTarget: '-c:a pcm_mulaw -ar 8000 -ac 1 -f mulaw http://admin:hunter2@192.0.2.67/ISAPI/System/TwoWayAudio/channels/1/audioData',
+    },
+  },
 ]
 
 export function controlCameras(): Array<{ label: string, draft: ConfigDraft, index: number }> {

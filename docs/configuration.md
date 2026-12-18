@@ -84,7 +84,8 @@ Each camera is published as its own accessory instead of through the Homebridge 
 ### Optional videoConfig Parameters
 
 - `subSource`: FFmpeg options for the camera's lower resolution stream, with the same syntax as `source` (for example `-rtsp_transport tcp -i rtsp://camera.local:554/stream1`). The plugin uses it only for [FFmpeg motion detection](#ffmpeg-motion-detection). The settings page calls it the small stream, and fills it in from the camera's small ONVIF profile.
-- `returnAudioTarget`: The FFmpeg output options that send sound from the Home app to the camera's speaker, for two-way audio. They differ by brand, and the feature is marked Experimental on the settings page, whose Sound & Microphone tab has templates for RTP with G.711 and can play a test tone through them.
+- `returnAudioTarget`: The FFmpeg output options that send sound from the Home app to the camera's speaker, for two-way audio. They differ by brand, and the feature is marked Experimental on the settings page, whose Sound & Microphone tab has templates for RTP with G.711 and can play a test tone through them. When `talkback` is also set, the plugin uses `returnAudioTarget`.
+- `talkback`: Talks through the speaker of an ONVIF, TP-Link or Hikvision camera without FFmpeg output options: the plugin talks to the camera itself. See [Talking Back Through the Camera](#talking-back-through-the-camera).
 - `maxStreams`: The maximum number of streams that will be allowed at once to this camera. (Default: `2`)
 - `maxWidth`: The maximum width used for video streamed to HomeKit. If set to 0, the resolution of the source is used. If not set, will use any size HomeKit requests.
 - `maxHeight`: The maximum height used for video streamed to HomeKit. If set to 0, the resolution of the source is used. If not set, will use any size HomeKit requests.
@@ -102,7 +103,7 @@ Each camera is published as its own accessory instead of through the Homebridge 
 - `debug`: Includes debugging output from the main FFmpeg process in the Homebridge log. Without it, the log still shows FFmpeg's first error messages when a live view fails. (Default: `false`)
 - `recording`: Enables HomeKit Secure Video recording for this camera. HomeKit records when the camera's motion sensor or doorbell is triggered, so also enable `motion` or `doorbell` and a way to trigger it (the camera's own detection through ONVIF, switches, MQTT, HTTP or FFmpeg motion detection). Requires a home hub and an iCloud+ plan. (Default: `false`)
 - `prebuffer`: Keeps reading the camera stream in the background, so recordings start a few seconds before the motion or doorbell event. This runs one extra FFmpeg process per camera while recording is on in the Home app. Only used with `recording`. (Default: `false`)
-- `debugReturn`: Includes debugging output from the FFmpeg used for return audio in the Homebridge log. (Default: `false`)
+- `debugReturn`: Includes debugging output from the FFmpeg used for return audio in the Homebridge log, and with `talkback`, each step of talking to the camera. (Default: `false`)
 
 #### More Complicated Example
 
@@ -172,6 +173,88 @@ On the settings page, Convert with the graphics chip on the Video tab offers the
       }
     }
   ]
+}
+```
+
+### Talking Back Through the Camera
+
+With a `talkback` block, the Home app's microphone plays through the camera's speaker with no FFmpeg output options and no script. When a live view starts, the plugin opens the camera's speaker itself, without holding up the video, and FFmpeg turns the sound into the G.711 the speaker takes; when the live view ends, the plugin lets the speaker go. On the settings page, this is **Camera speaker** under **Talk back through the camera's speaker** on the Sound & Microphone tab, still marked Experimental.
+
+- `type`: _(Required)_ How the plugin reaches the speaker:
+  - `onvif`: the camera's ONVIF audio backchannel, over the RTSP stream address in `source`. It needs a camera whose RTSP server offers the backchannel in G.711. Not yet tested on a camera; please report how it works with yours.
+  - `tplink`: TP-Link cameras, on the RTSP port. Tested on cameras.
+  - `tplink-streamd`: TP-Link cameras with older firmware, on port 8800. Tested on cameras.
+  - `hikvision`: Hikvision's two-way audio, on the camera's web port. Tested on cameras.
+- `host`: The speaker's host, when it is not the one in `source`, as for a stream that comes through a recorder or a relay.
+- `port`: The speaker's port. (Default: for `onvif` and `tplink`, the port in `source` when `source` is an RTSP address on the same host, else `554`; `8800` for `tplink-streamd`; `80` for `hikvision`, or `443` with `https`)
+- `username`: The user name for the speaker, when it is not the one in `source`.
+- `password`: The password for the speaker, when it is not the one in `source`.
+- `channel`: For `hikvision`, the two-way audio channel. (Default: `1`)
+- `https`: For `hikvision`, talks over HTTPS. The camera's own certificate is accepted. (Default: `false`)
+
+Without `username` and `password`, the plugin signs in with the user name and password in `source`, or, for a camera linked to ONVIF whose `source` has none, with the ONVIF ones; so nothing new is stored. Each of `username` and `password` replaces only its own part.
+
+One viewer talks at a time: while a live view has the camera's speaker, another one at the same time has no microphone. When talking back fails, at the start or later, the log says so in one line with the kind of failure, and the video goes on. A TP-Link camera that drops the connection is connected again. Turn on `debugReturn` to see each step.
+
+When both `returnAudioTarget` and `talkback` are set, the plugin uses `returnAudioTarget` and says once at start-up that `talkback` is ignored. The settings page writes only one of the two. Saving in the classic form may add `"talkback": { "https": false }` to a camera; a block without a `type` is off.
+
+#### Talking Back Examples
+
+An ONVIF camera, signed in as its stream address is:
+
+```json
+{
+  "name": "Front Door",
+  "videoConfig": {
+    "source": "-rtsp_transport tcp -i rtsp://username:password@192.168.1.21:554/Streaming/Channels/101",
+    "audio": true,
+    "talkback": { "type": "onvif" }
+  }
+}
+```
+
+A TP-Link camera:
+
+```json
+{
+  "name": "Garden",
+  "videoConfig": {
+    "source": "-rtsp_transport tcp -i rtsp://username:password@192.168.1.22:554/stream1",
+    "audio": true,
+    "talkback": { "type": "tplink" }
+  }
+}
+```
+
+A TP-Link camera with older firmware:
+
+```json
+{
+  "name": "Garage",
+  "videoConfig": {
+    "source": "-rtsp_transport tcp -i rtsp://username:password@192.168.1.23:554/stream1",
+    "audio": true,
+    "talkback": { "type": "tplink-streamd" }
+  }
+}
+```
+
+A Hikvision camera whose stream comes through a relay, with the camera's own address and sign-in for talking back:
+
+```json
+{
+  "name": "Porch",
+  "videoConfig": {
+    "source": "-rtsp_transport tcp -i rtsp://viewer:password@192.168.1.5:8554/porch",
+    "audio": true,
+    "talkback": {
+      "type": "hikvision",
+      "host": "192.168.1.24",
+      "username": "talker",
+      "password": "password",
+      "channel": 1
+    }
+  }
 }
 ```
 

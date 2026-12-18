@@ -639,6 +639,126 @@ a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:AwMDAwMDAwMDAwMDAwMDAwQEBAQEBAQEBAQEBA
 ]
 `;
 
+exports[`live view > two-way audio through a camera the plugin talks to itself 1`] = `
+[
+  {
+    "args": [
+      "-rtsp_transport",
+      "tcp",
+      "-i",
+      "rtsp://user:pass@camera/stream",
+      "-an",
+      "-sn",
+      "-dn",
+      "-codec:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+      "-color_range",
+      "mpeg",
+      "-r",
+      "30",
+      "-f",
+      "rawvideo",
+      "-preset",
+      "ultrafast",
+      "-tune",
+      "zerolatency",
+      "-filter:v",
+      "scale='min(1280,iw)':'min(720,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2",
+      "-b:v",
+      "299k",
+      "-payload_type",
+      "99",
+      "-ssrc",
+      "1",
+      "-f",
+      "rtp",
+      "-srtp_out_suite",
+      "AES_CM_128_HMAC_SHA1_80",
+      "-srtp_out_params",
+      "AQEBAQEBAQEBAQEBAQEBAQICAgICAgICAgICAgIC",
+      "srtp://192.168.1.20:50000?rtcpport=50000&pkt_size=1316",
+      "-vn",
+      "-sn",
+      "-dn",
+      "-codec:a",
+      "libfdk_aac",
+      "-profile:a",
+      "aac_eld",
+      "-flags",
+      "+global_header",
+      "-f",
+      "null",
+      "-ar",
+      "16k",
+      "-b:a",
+      "24k",
+      "-ac",
+      "1",
+      "-payload_type",
+      "110",
+      "-ssrc",
+      "2",
+      "-f",
+      "rtp",
+      "-srtp_out_suite",
+      "AES_CM_128_HMAC_SHA1_80",
+      "-srtp_out_params",
+      "AwMDAwMDAwMDAwMDAwMDAwQEBAQEBAQEBAQEBAQE",
+      "srtp://192.168.1.20:50002?rtcpport=50002&pkt_size=188",
+      "-loglevel",
+      "level",
+      "-progress",
+      "pipe:1",
+    ],
+    "command": "/usr/bin/ffmpeg",
+    "stdin": "q
+",
+  },
+  {
+    "args": [
+      "-hide_banner",
+      "-nostats",
+      "-loglevel",
+      "level+verbose",
+      "-protocol_whitelist",
+      "pipe,udp,rtp,file,crypto",
+      "-f",
+      "sdp",
+      "-c:a",
+      "libfdk_aac",
+      "-i",
+      "pipe:",
+      "-c:a",
+      "pcm_alaw",
+      "-ar",
+      "8000",
+      "-ac",
+      "1",
+      "-f",
+      "alaw",
+      "-flush_packets",
+      "1",
+      "pipe:1",
+    ],
+    "command": "/usr/bin/ffmpeg",
+    "stdin": "v=0
+o=- 0 0 IN IP4 192.168.1.20
+s=Talk
+c=IN IP4 192.168.1.20
+t=0 0
+m=audio 40000 RTP/AVP 110
+b=AS:24
+a=rtpmap:110 MPEG4-GENERIC/16000/1
+a=rtcp-mux
+a=fmtp:110 profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3; config=F8F0212C00BC00
+a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:AwMDAwMDAwMDAwMDAwMDAwQEBAQEBAQEBAQEBAQE
+",
+  },
+]
+`;
+
 exports[`live view > with the default filters turned off, and debug 1`] = `
 [
   {
@@ -708,6 +828,53 @@ exports[`play test tone > through the speaker output of two-way audio 1`] = `
   "rtp://192.168.1.21:5656",
   "-loglevel",
   "level+warning",
+]
+`;
+
+exports[`play test tone > to the speaker of a camera the plugin talks to itself, in A-law and in µ-law 1`] = `
+[
+  [
+    "-hide_banner",
+    "-re",
+    "-f",
+    "lavfi",
+    "-i",
+    "sine=frequency=880:sample_rate=8000:duration=2",
+    "-c:a",
+    "pcm_alaw",
+    "-ar",
+    "8000",
+    "-ac",
+    "1",
+    "-f",
+    "alaw",
+    "-flush_packets",
+    "1",
+    "pipe:1",
+    "-loglevel",
+    "level+warning",
+  ],
+  [
+    "-hide_banner",
+    "-re",
+    "-f",
+    "lavfi",
+    "-i",
+    "sine=frequency=880:sample_rate=8000:duration=2",
+    "-c:a",
+    "pcm_mulaw",
+    "-ar",
+    "8000",
+    "-ac",
+    "1",
+    "-f",
+    "mulaw",
+    "-flush_packets",
+    "1",
+    "pipe:1",
+    "-loglevel",
+    "level+warning",
+  ],
 ]
 `;
 

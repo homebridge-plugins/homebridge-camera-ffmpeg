@@ -5,6 +5,7 @@
  * Runs in the browser and in Node. Keep it free of Node and Homebridge imports.
  */
 import { splitArgs } from '../ffmpeg/splitArgs.js'
+import { talkbackRoute } from './talkback.js'
 
 export type CameraIssueCode
   = | 'nameMissing'
@@ -23,6 +24,9 @@ export type CameraIssueCode
     | 'onvifMotionEndUnknown'
     | 'onvifMotionHoldInvalid'
     | 'onvifTopicsInvalid'
+    | 'talkbackIgnored'
+    | 'talkbackTypeUnknown'
+    | 'talkbackUnusable'
 
 export interface CameraIssue {
   code: CameraIssueCode
@@ -90,7 +94,25 @@ export function checkCamera(camera: unknown): Array<CameraIssue> {
     warn('prebufferWithoutRecording')
   }
   issues.push(...checkOnvif(camera))
+  issues.push(...checkTalkback(camera))
   return issues
+}
+
+/**
+ * Checks how the camera talks back. Neither keeps the camera from streaming: talking back is off
+ * when its settings cannot be used.
+ */
+function checkTalkback(camera: unknown): Array<CameraIssue> {
+  const route = talkbackRoute(camera)
+  if (route.way === 'ffmpeg' && route.ignored) {
+    return [{ code: 'talkbackIgnored', skipsCamera: false }]
+  }
+  if (route.way !== 'unusable') {
+    return []
+  }
+  return route.problem === 'unknown-type'
+    ? [{ code: 'talkbackTypeUnknown', skipsCamera: false, detail: route.type }]
+    : [{ code: 'talkbackUnusable', skipsCamera: false, detail: route.problem }]
 }
 
 function isTopicList(value: unknown): boolean {

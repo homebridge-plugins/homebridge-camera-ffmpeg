@@ -207,8 +207,9 @@ export function shareCamera(camera: unknown, input: ShareInput): Shared {
     }
   }
   for (const key of Object.keys(video)) {
-    if (key === 'returnAudioTarget') {
-      // Where the camera's speaker listens: an address with the camera's host and more in it.
+    if (key === 'returnAudioTarget' || key === 'talkback') {
+      // Where the camera's speaker listens: an address with the camera's host and more in it, or
+      // the host and sign-in it takes in place of the stream address's.
       left.push({ key: `videoConfig.${key}`, reason: { code: 'private' } })
     } else if (!['source', 'subSource', 'stillImageSource', ...VIDEO_KEYS].includes(key) && !LEFT_VIDEO_KEYS.has(key)) {
       left.push({ key: `videoConfig.${key}`, reason: { code: 'notShared' } })
@@ -238,7 +239,7 @@ function decoded(text: string): string {
 
 /**
  * The camera's own values that must not be in the shared text: its user names, passwords, hosts,
- * serial number and ONVIF link. Words anyone writes, such as admin, are not among them.
+ * serial number and ONVIF link, also the ones it talks back with. Words anyone writes, such as admin, are not among them.
  */
 export function privateValuesOf(camera: unknown): Set<string> {
   const found = new Set<string>()
@@ -271,6 +272,10 @@ export function privateValuesOf(camera: unknown): Set<string> {
       }
     }
   }
+  const talkback = isObject(video.talkback) ? video.talkback : {}
+  add(talkback.host)
+  add(talkback.username)
+  add(talkback.password)
   add(given.serialNumber)
   const onvif = isObject(given.onvif) ? given.onvif : {}
   add(onvif.username)

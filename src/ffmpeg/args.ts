@@ -256,21 +256,43 @@ export function liveProgress(debug?: boolean): Array<string> {
   return ['-loglevel', `level${debug ? '+verbose' : ''}`, '-progress', 'pipe:1']
 }
 
+/** The Home app's microphone as FFmpeg's input: SRTP, described by an SDP on stdin. */
+function returnInput(opus: boolean): Array<string> {
+  return ['-protocol_whitelist', 'pipe,udp,rtp,file,crypto', '-f', 'sdp', '-c:a', opus ? 'libopus' : 'libfdk_aac', '-i', 'pipe:']
+}
+
 /** Talking from the Home app: the audio comes in as SRTP described by an SDP on stdin. */
 export function returnAudio(videoConfig: VideoConfig, opus: boolean): Array<string> {
   return [
     '-hide_banner',
-    '-protocol_whitelist',
-    'pipe,udp,rtp,file,crypto',
-    '-f',
-    'sdp',
-    '-c:a',
-    opus ? 'libopus' : 'libfdk_aac',
-    '-i',
-    'pipe:',
+    ...returnInput(opus),
     ...splitArgs(videoConfig.returnAudioTarget),
     '-loglevel',
     `level${videoConfig.debugReturn ? '+verbose' : ''}`,
+  ]
+}
+
+/** G.711 as a camera's speaker takes it: µ-law (PCMU) or A-law (PCMA). */
+export type G711 = 'PCMA' | 'PCMU'
+
+/**
+ * G.711 for a camera the plugin talks to itself: 8 kHz mono, as raw bytes on stdout, each packet
+ * written at once.
+ */
+export function g711Output(codec: G711): Array<string> {
+  const law = codec === 'PCMA' ? 'alaw' : 'mulaw'
+  return ['-c:a', `pcm_${law}`, '-ar', '8000', '-ac', '1', '-f', law, '-flush_packets', '1', 'pipe:1']
+}
+
+/** Talking from the Home app through a camera the plugin talks to itself: see {@link g711Output}. */
+export function returnTalkback(opus: boolean, codec: G711, debug?: boolean): Array<string> {
+  return [
+    '-hide_banner',
+    '-nostats',
+    '-loglevel',
+    `level${debug ? '+verbose' : ''}`,
+    ...returnInput(opus),
+    ...g711Output(codec),
   ]
 }
 
@@ -292,6 +314,21 @@ export function testTone(videoConfig: VideoConfig): Array<string> {
     '-i',
     `sine=frequency=${TEST_TONE_HZ}:sample_rate=16000:duration=${TEST_TONE_SECONDS}`,
     ...splitArgs(videoConfig.returnAudioTarget),
+    '-loglevel',
+    'level+warning',
+  ]
+}
+
+/** Play Test Tone through a camera the plugin talks to itself: the beep, made at 8 kHz, in its G.711. */
+export function testToneG711(codec: G711): Array<string> {
+  return [
+    '-hide_banner',
+    '-re',
+    '-f',
+    'lavfi',
+    '-i',
+    `sine=frequency=${TEST_TONE_HZ}:sample_rate=8000:duration=${TEST_TONE_SECONDS}`,
+    ...g711Output(codec),
     '-loglevel',
     'level+warning',
   ]

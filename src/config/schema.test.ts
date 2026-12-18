@@ -51,6 +51,31 @@ describe('the onvif block', () => {
   })
 })
 
+describe('the talkback block', () => {
+  const camera = (talkback: unknown): unknown => ({ platform: file.pluginAlias, cameras: [{ name: 'A', videoConfig: { source: '-i x', talkback } }] })
+
+  it('takes every key the plugin reads, and what the classic form writes', () => {
+    expect(errors(camera({ type: 'hikvision', host: '192.0.2.10', port: 8080, username: 'admin', password: 'pw', channel: 2, https: true }))).toEqual([])
+    for (const type of ['onvif', 'tplink', 'tplink-streamd', 'hikvision']) {
+      expect(errors(camera({ type })), type).toEqual([])
+    }
+    expect(errors(camera({ https: false }))).toEqual([])
+  })
+
+  it('refuses what the plugin cannot use', () => {
+    expect(errors(camera({ type: 'reolink' }))).not.toEqual([])
+    expect(errors(camera({ type: 'tplink', port: 0 }))).not.toEqual([])
+    expect(errors(camera({ type: 'hikvision', channel: 0 }))).not.toEqual([])
+    expect(errors(camera('hikvision'))).not.toEqual([])
+  })
+
+  it('gives the form no default to write and hides the password', () => {
+    const video = (file.schema.cameras as Schema & { items: { properties: { videoConfig: { properties: { talkback: Schema } } } } }).items.properties.videoConfig.properties.talkback
+    expect(JSON.stringify(video)).not.toContain('"default"')
+    expect(video).toMatchObject({ properties: { password: { 'x-schema-form': { type: 'password' } } } })
+  })
+})
+
 describe('every control, over every camera shared in docs/_configs and a few more (RT-6)', () => {
   for (const [id, control] of Object.entries(CONTROLS) as Array<[string, Control<unknown>]>) {
     it(`${id}: a valid camera stays valid, and nothing new is wrong with any other`, () => {

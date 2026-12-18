@@ -199,6 +199,16 @@ describe('the build', () => {
     expect(build(page('-i rtsp://alice:s3cret/live')).report.skipped[0].reason).toMatch(/port that is not a number/)
   })
 
+  it('leaves out how a camera talks back, which names its own speaker and sign-in', () => {
+    const camera = { name: 'Cam', videoConfig: { source: '-i rtsp://cam.example/live', returnAudioTarget: '-f rtp rtp://cam.example:5656', talkback: { type: 'hikvision', host: 'speaker.example', password: 'talk-pass' } } }
+    const { catalog, report } = build({ file: 'Acme-Cam-1.md', text: `---\ntitle: Acme Cam 1\ndate: 2020-01-01\n---\n\`\`\`json\n${JSON.stringify(camera)}\n\`\`\`\n` })
+    expect(report.trimmed.map(entry => entry.key)).toEqual(['returnAudioTarget', 'talkback'])
+    expect(JSON.stringify(catalog)).not.toMatch(/talkback|speaker\.example|talk-pass/)
+    // What the classic form writes for a camera that does not talk back is nothing to leave out.
+    const classic = { name: 'Cam', videoConfig: { source: '-i rtsp://cam.example/live', talkback: { https: false } } }
+    expect(build({ file: 'Acme-Cam-1.md', text: `---\ntitle: Acme Cam 1\ndate: 2020-01-01\n---\n\`\`\`json\n${JSON.stringify(classic)}\n\`\`\`\n` }).report.trimmed).toEqual([])
+  })
+
   it('stops when a value from the pages would reach the catalogue', () => {
     expect(() => build(page('-i rtsp://cam.example/live/alice-home'), { file: 'Note.md', text: '"username": "alice-home"' })).toThrow(/private values/)
   })

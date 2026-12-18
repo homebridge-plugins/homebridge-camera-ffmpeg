@@ -81,6 +81,12 @@ Motion never stays on for more than an hour without a stop event. When it comes 
 
 Clear motion after does not apply to motion from the camera's own detection.
 
+### Talking Through the Camera
+
+A camera whose RTSP server offers the ONVIF audio backchannel can play the Home app's microphone through its speaker. On the Sound & Microphone tab, turn on **Talk back through the camera's speaker**: for a camera linked to ONVIF, the **Camera speaker** is **ONVIF camera**, which talks over the stream address in `source` with its sign-in, or with the ONVIF sign-in when the stream address has none. **PLAY TEST TONE** checks it before you save. The config is `"talkback": { "type": "onvif" }`; see [Talking Back Through the Camera]({{ site.baseurl }}/configuration/#talking-back-through-the-camera).
+
+Talking back over ONVIF has not yet been tested on a camera; please report how it works with yours. A camera that answers "The camera has no ONVIF audio backchannel" may still talk back by its brand's type, such as TP-Link or Hikvision.
+
 ### Troubleshooting
 
 **No cameras answered.**

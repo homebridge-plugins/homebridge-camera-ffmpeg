@@ -182,6 +182,20 @@ describe('the lines of a camera\'s JSON', () => {
     ])
   })
 
+  it('hide the passwords of their own, as of the ONVIF link and of talking back', () => {
+    const camera = {
+      name: 'Porch',
+      videoConfig: { source: '-i x', talkback: { type: 'hikvision', username: 'talker', password: 'S3ntinel-talk' } },
+      onvif: { address: 'http://192.0.2.10/onvif/device_service', username: 'admin', password: 'S3ntinel-onvif' },
+    }
+    const text = configLines(undefined, camera).map(line => line.text).join('\n')
+    expect(text).not.toContain('S3ntinel')
+    expect(text).toContain('"password": "\u2022\u2022\u2022\u2022\u2022\u2022"')
+    expect(text).toContain('"username": "talker"')
+    const changed = configLines(camera, { ...camera, onvif: { ...camera.onvif, password: 'S3ntinel-new' } }).map(line => line.text).join('\n')
+    expect(changed).not.toContain('S3ntinel')
+  })
+
   it('mark every line of a new camera as added', () => {
     expect(configLines(undefined, { name: 'A' }).map(line => line.mark)).toEqual(['added', 'added', 'added'])
   })

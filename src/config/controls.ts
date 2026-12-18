@@ -14,10 +14,12 @@
 import type { OnvifTopicRule } from '../onvif/topics.js'
 import type { ConfigDraft, ConfigPath } from './patch.js'
 import type { SourceFields, UrlSource } from './sourceParser.js'
+import type { TalkbackSettings, TalkbackType } from './talkback.js'
 
 import { splitArgs } from '../ffmpeg/splitArgs.js'
 import { cameraList, NEW_BLOCK, originalAt, platformBlock, removeValue, setValue, valueAt } from './patch.js'
 import { parseSource, serializeSource, transportOf, withTransport } from './sourceParser.js'
+import { TALKBACK_TYPES, talkbackSet } from './talkback.js'
 
 export type Camera = Readonly<Record<string, unknown>>
 
@@ -500,20 +502,104 @@ export function talkbackOptions(camera: unknown, template: string): string {
   return template.replace('{host}', urlFields(camera, 'source')?.host || 'CAMERA-IP')
 }
 
-/** Talking back through the camera: on while the speaker output is set. */
+const RETURN_AUDIO: ConfigPath = ['videoConfig', 'returnAudioTarget']
+const TALKBACK: ConfigPath = ['videoConfig', 'talkback']
+
+/** The camera speakers the page offers: the ones the plugin talks to itself, and FFmpeg output options. */
+export const SPEAKERS = [...TALKBACK_TYPES, 'other'] as const
+export type Speaker = typeof SPEAKERS[number]
+
+/**
+ * The speaker a camera talks back through: `other` for FFmpeg output options (returnAudioTarget,
+ * which wins when both are set). Undefined when it does not talk back, or talkback names a type
+ * the page does not know.
+ */
+export function speakerOf(camera: unknown): Speaker | undefined {
+  if (valueIn(camera, RETURN_AUDIO) !== undefined) {
+    return 'other'
+  }
+  const type = valueIn(camera, [...TALKBACK, 'type'])
+  return talkbackSet(valueIn(camera, TALKBACK)) && (TALKBACK_TYPES as ReadonlyArray<unknown>).includes(type) ? type as TalkbackType : undefined
+}
+
+/**
+ * Talks back through this speaker, and takes the other way away: the page writes one of the two.
+ * A new type keeps the host and sign-in of its own, and drops the port, channel and https, which
+ * mean something else to each type.
+ */
+function writeSpeaker(draft: ConfigDraft, index: number, speaker: Speaker): ConfigDraft {
+  const camera = cameraList(draft)[index]
+  const base: ConfigPath = ['cameras', index]
+  if (speaker === 'other') {
+    const next = removeValue(draft, [...base, ...TALKBACK])
+    return valueIn(camera, RETURN_AUDIO) !== undefined ? next : setValue(next, [...base, ...RETURN_AUDIO], talkbackOptions(camera, TALKBACK_TEMPLATES[0].options))
+  }
+  let next = removeValue(draft, [...base, ...RETURN_AUDIO])
+  const current = valueIn(camera, TALKBACK)
+  if (!isObject(current)) {
+    return setValue(next, [...base, ...TALKBACK], { type: speaker })
+  }
+  if (current.type === speaker) {
+    return next
+  }
+  next = setValue(next, [...base, ...TALKBACK, 'type'], speaker)
+  for (const key of ['port', 'channel', 'https']) {
+    next = removeValue(next, [...base, ...TALKBACK, key])
+  }
+  return next
+}
+
+/**
+ * Talking back through the camera: on while returnAudioTarget or a talkback type is set. On, it
+ * talks the ONVIF way to a camera linked to ONVIF, and through FFmpeg output options otherwise.
+ */
 function talkback(): Control<boolean> {
-  const path: ConfigPath = ['videoConfig', 'returnAudioTarget']
+  const read = (camera: Camera): boolean => valueIn(camera, RETURN_AUDIO) !== undefined || talkbackSet(valueIn(camera, TALKBACK))
   return owned({
-    paths: [path],
-    read: camera => valueIn(camera, path) !== undefined,
-    write: (draft, index, value) => setValue(
-      draft,
-      ['cameras', index, ...path],
-      value ? talkbackOptions(cameraList(draft)[index], TALKBACK_TEMPLATES[0].options) : undefined,
-    ),
+    paths: [RETURN_AUDIO, TALKBACK],
+    read,
+    write: (draft, index, value) => value
+      ? writeSpeaker(draft, index, isLinked(cameraList(draft)[index]) ? 'onvif' : 'other')
+      : removeValue(removeValue(draft, ['cameras', index, ...RETURN_AUDIO]), ['cameras', index, ...TALKBACK]),
     usable: () => true,
-    others: camera => [valueIn(camera, path) === undefined],
+    others: camera => [!read(camera)],
   })
+}
+
+/** The camera speaker, for a camera that talks back. */
+function speaker(): Control<Speaker> {
+  return owned<Speaker>({
+    paths: [RETURN_AUDIO, TALKBACK],
+    read: camera => speakerOf(camera)!,
+    write: (draft, index, value) => writeSpeaker(draft, index, value),
+    usable: camera => speakerOf(camera) !== undefined,
+    others: camera => SPEAKERS.filter(entry => entry !== speakerOf(camera)),
+  })
+}
+
+/** A setting of the talkback block, for a camera that talks back through one of these types. */
+function speakerSetting<V>(control: Control<V>, types: ReadonlyArray<TalkbackType> = TALKBACK_TYPES): Control<V> {
+  return {
+    ...control,
+    usable: (camera) => {
+      const found = speakerOf(camera)
+      return found !== undefined && found !== 'other' && types.includes(found) && control.usable(camera)
+    },
+  }
+}
+
+/**
+ * Talks back the built-in way in place of a returnAudioTarget that a script turned into it, with
+ * the settings talkbackFromTarget() found in it.
+ */
+export function useBuiltInTalkback(draft: ConfigDraft, index: number, settings: TalkbackSettings & { type: TalkbackType }): ConfigDraft {
+  let next = writeSpeaker(draft, index, settings.type)
+  for (const key of ['host', 'port', 'username', 'password', 'channel', 'https'] as const) {
+    if (settings[key] !== undefined) {
+      next = setValue(next, ['cameras', index, ...TALKBACK, key], settings[key])
+    }
+  }
+  return next
 }
 
 // Motion and doorbell.
@@ -627,7 +713,8 @@ function motionEnd(): Control<MotionEndChoice> {
 /** The keys of a camera the plugin reads, by section, as config.schema.json lists them. */
 const CAMERA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   '': new Set(['name', 'manufacturer', 'model', 'serialNumber', 'firmwareRevision', 'motion', 'doorbell', 'switches', 'motionTimeout', 'motionDoorbell', 'ffmpegMotionDetection', 'ffmpegMotionSensitivity', 'videoConfig', 'mqtt', 'onvif', 'template', 'homekitForm']),
-  'videoConfig': new Set(['source', 'subSource', 'stillImageSource', 'returnAudioTarget', 'maxStreams', 'maxWidth', 'maxHeight', 'maxFPS', 'maxBitrate', 'forceMax', 'vcodec', 'acodec', 'packetSize', 'videoFilter', 'encoderOptions', 'mapvideo', 'mapaudio', 'audio', 'debug', 'debugReturn', 'recording', 'prebuffer']),
+  'videoConfig': new Set(['source', 'subSource', 'stillImageSource', 'returnAudioTarget', 'talkback', 'maxStreams', 'maxWidth', 'maxHeight', 'maxFPS', 'maxBitrate', 'forceMax', 'vcodec', 'acodec', 'packetSize', 'videoFilter', 'encoderOptions', 'mapvideo', 'mapaudio', 'audio', 'debug', 'debugReturn', 'recording', 'prebuffer']),
+  'videoConfig.talkback': new Set(['type', 'host', 'port', 'username', 'password', 'channel', 'https']),
   'mqtt': new Set(Object.values(MQTT_KEYS).flat()),
   'onvif': new Set(['address', 'username', 'password', 'deviceId', 'profile', 'subProfile', 'events', 'motion', 'doorbell']),
   'onvif.motion': new Set(['topics', 'end', 'hold']),
@@ -690,7 +777,14 @@ export const CONTROLS = {
   'sound.format': soundFormat(),
   'sound.mapaudio': text(['videoConfig', 'mapaudio'], '0:1'),
   'sound.talkback': talkback(),
+  'sound.speakerType': speaker(),
   'sound.speaker': text(['videoConfig', 'returnAudioTarget'], '-f rtp rtp://192.0.2.9:5656'),
+  'sound.speakerHost': speakerSetting(text([...TALKBACK, 'host'], '192.0.2.77')),
+  'sound.speakerPort': speakerSetting(number([...TALKBACK, 'port'], [8554, 10554])),
+  'sound.speakerUsername': speakerSetting(text([...TALKBACK, 'username'], 'talker')),
+  'sound.speakerPassword': speakerSetting(text([...TALKBACK, 'password'], 'talk-pass')),
+  'sound.speakerChannel': speakerSetting(number([...TALKBACK, 'channel'], [2, 3], 1), ['hikvision']),
+  'sound.speakerHttps': speakerSetting(flag([...TALKBACK, 'https']), ['hikvision']),
   'motion.motion': flag(['motion']),
   'motion.doorbell': flag(['doorbell']),
   ...mqttControls(),
@@ -713,7 +807,7 @@ export const CONTROLS = {
   'advanced.subSource': sourceText('subSource'),
   'advanced.videoFilter': text(['videoConfig', 'videoFilter'], 'hflip'),
   'advanced.vcodec': text(['videoConfig', 'vcodec'], 'libx264'),
-} satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize> | Control<SoundFormat> | Control<OnvifBlock> | Control<TopicRules> | Control<MotionEndChoice>>
+} satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize> | Control<SoundFormat> | Control<OnvifBlock> | Control<TopicRules> | Control<MotionEndChoice> | Control<Speaker>>
 
 export type ControlId = keyof typeof CONTROLS
 
