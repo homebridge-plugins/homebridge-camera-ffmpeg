@@ -25,6 +25,9 @@ There are no breaking changes: the plugin reads the same config, and the setting
 * adding a camera through ONVIF: a search of the local network (or a check of a typed address), sign-in with WS-UsernameToken or HTTP Digest on the camera's own clock, the main and small streams chosen from the camera's profiles with H.264 preselected, and a preview before it is added; the camera gets a normal FFmpeg source and an `onvif` block
 * a camera's link to ONVIF on its Camera tab: Link to ONVIF…, the profiles, Refresh from Camera (which lists what differs before changing anything), Unlink, and an offer to update the stream addresses when the ONVIF password changes
 * an optional `onvif` block for each camera (address, user name, password and profiles), with start-up warnings for a block the plugin cannot use
+* motion and the doorbell from the camera's own detection (`onvif.events`): the plugin keeps an ONVIF pull point open on the camera, renews it, comes back after a lost connection or a restart of the camera, and closes it when Homebridge stops; the camera's usual motion and doorbell events are used unless others are picked
+* motion from the camera's own detection ends a set time after the last motion event (30 seconds by default) until the camera shows that it reports when motion stops; from then on it ends when the camera says so, and after an hour without a stop event it ends anyway (`onvif.motion.end`, `onvif.motion.hold`)
+* Choose Events… on the Motion & Doorbell tab: what the camera sends, live, with what each event would do, how long after a start the camera reports the stop, and any event picked as the motion or doorbell trigger
 * the plugin depends on [onvif](https://www.npmjs.com/package/onvif) 1.1.1 (MIT, no dependencies of its own)
 
 ## [4.3.0](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/compare/v4.2.0...v4.3.0) (unreleased)
