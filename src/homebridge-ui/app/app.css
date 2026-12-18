@@ -1890,6 +1890,43 @@ video.cf-preview-canvas {
   }
 }
 
+/* Share a Working Configuration, in Plugin Settings. */
+.cf-share {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cf-share > p {
+  margin: 0;
+}
+
+.cf-share-left ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+
+.cf-share-text {
+  max-height: 360px;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 6px;
+  background: var(--cf-panel);
+  font-family: var(--cf-mono);
+  font-size: 12.6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cf-share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
 /* Adding a camera through ONVIF. */
 .cf-onvif-alert {
   text-align: left;

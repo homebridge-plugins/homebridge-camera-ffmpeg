@@ -18,6 +18,7 @@ import type { AddressPattern, Catalog, Kind, Template } from './types.js'
 import { parseSource, parseStillImageSource, serializeSource } from '../../../config/sourceParser.js'
 import { splitArgs } from '../../../ffmpeg/splitArgs.js'
 import { expand, isPattern } from './expand.js'
+import { EMAIL, IPV4, isGeneric, MAC, PASSWORD_KEYS, PLAIN_DEVICE, PLAIN_VALUE, SECRET_KEYS, SHARE_WORDS, TOKEN_PART, USER_KEYS, UUID } from './rules.js'
 
 export interface Page {
   /** The file name, such as Reolink-RLC-410W.md. */
@@ -76,22 +77,7 @@ export interface Report {
   notesLeft: Array<Skipped>
 }
 
-// Query and path parameters that hold a user name or a password: they become placeholders.
-const USER_KEYS = new Set(['user', 'username', 'usr', 'u', 'http-user', 'loginuse', 'account', 'login', 'uid'])
-const PASSWORD_KEYS = new Set(['password', 'pwd', 'pass', 'passwd', 'psw', 'pw', 'p', 'http-password', 'loginpas', 'passcode'])
-// Parameters that hold a token or a key a placeholder cannot stand for: the address is left out.
-const SECRET_KEYS = new Set(['token', 'access_token', 'auth', 'authbasic', 'apikey', 'api_key', 'key', 'sid', 'session', 'sessionid', 'secret', 'signature', 'sig'])
-// A value that says how to read the stream, not who reads it: digits, short words, lists.
-const PLAIN_VALUE = /^[\w.,:+[\]-]{0,24}$/
-// A path part that looks like an opaque token, such as a recorder's stream id: letters of both
-// cases and digits, and long.
-const TOKEN_PART = /^(?=[a-z\d]*\d)(?=[a-z\d]*[a-z])(?=[a-z\d]*[A-Z])[a-z\d]{16,}$/i
-// …or one with a device's UUID in it.
-const UUID = /[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}/i
-const IPV4 = /\b(?:\d{1,3}\.){3}\d{1,3}\b/
 const IPV4_ALL = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g
-const MAC = /\b(?:[\da-f]{2}[:-]){5}[\da-f]{2}\b/i
-const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/
 // Settings of the computer it ran on rather than the camera's, and what they used to be.
 const MACHINE_ENCODERS = /^(?:h264_(?:omx|v4l2m2m|vaapi|qsv|videotoolbox|nvenc|mmal|rkmpp)|hevc_\w+)$/
 
@@ -205,12 +191,9 @@ function normalizeUrl(fields: UrlSource): { fields: UrlSource, ports: Record<str
   }
   rest = rewriteParameters(rest)
   const found = channelOf(rest)
-  next.rest = found.rest.replace(/^[^?#]*/, path => path.split('/').map(part => TOKEN_PART.test(part) || UUID.test(part) ? '{stream}' : part).join('/'))
+  next.rest = found.rest.replace(/^[^?#]*/, path => path.split('/').map(part => TOKEN_PART.test(part) || UUID.test(part) || part === SHARE_WORDS.stream ? '{stream}' : part).join('/'))
   return { fields: next, ports, channel: found.channel }
 }
-
-// Device inputs a template can keep: nothing in them names a machine.
-const PLAIN_DEVICE = /^(?:\/dev\/video\d+|\d+(?::\d+)?|default|hw:\d+(?:,\d+)?|:\d+(?:\.\d+)?(?:\+\d+,\d+)?|-|pipe:\d?)$/
 
 // Why a source the settings page keeps as text cannot become a template.
 const KEPT: Record<KeptReason['code'], string> = {
@@ -378,7 +361,8 @@ export function privateLiterals(pages: ReadonlyArray<Page>): Set<string> {
       }
       for (const [, key, value] of url.matchAll(/([a-z][\w-]*)=([^&;?#/]*)/gi)) {
         const name = key.toLowerCase()
-        if (USER_KEYS.has(name) || PASSWORD_KEYS.has(name) || SECRET_KEYS.has(name) || name === 'rs') {
+        // The cache-buster's own word, which the catalogue writes for every rs value, names no one.
+        if (USER_KEYS.has(name) || PASSWORD_KEYS.has(name) || SECRET_KEYS.has(name) || (name === 'rs' && value !== 'snapshot')) {
           add(value)
         }
       }
@@ -394,15 +378,6 @@ export function privateLiterals(pages: ReadonlyArray<Page>): Set<string> {
 }
 
 // Values too common to be anyone's: placeholders people wrote, and words any text may hold.
-const COMMON_WORDS = /^(?:admin|administrator|user|username|password|passwd|pass|root|guest|camera|cameras|test|demo|default|none|null|true|false|localhost|onvif|homebridge|service|viewer|operator|supervisor)$/i
-// Upper-case words such as PASSWORD or CAMERA_IP, addresses written with x, and <bracketed> words.
-const UPPER_CASE_WORD = /^[A-Z_][A-Z_.:-]*$/
-const WRITTEN_WITH_X = /^(?=.*x)[\dx.:]+$/i
-
-function isGeneric(value: string): boolean {
-  return COMMON_WORDS.test(value) || UPPER_CASE_WORD.test(value) || WRITTEN_WITH_X.test(value) || /^(?:[<{[]|\*+$)/.test(value)
-}
-
 /** Where the output still holds something private: the literal, or a kind of value. */
 export function leaksIn(output: string, literals: ReadonlySet<string>): Array<string> {
   const found: Array<string> = []

@@ -1098,6 +1098,38 @@ export const triggerText = {
   } satisfies Record<Exclude<TriggerFailureKind, 'mqtt'>, (port?: number, message?: string) => string>,
 }
 
+/** Share a Working Configuration, in Plugin Settings: a camera's settings as a page for docs/_configs. */
+export const shareText = {
+  open: 'Share a Working Configuration',
+  intro: 'Share a camera that works, so others with the same model set theirs up quicker. The page writes its settings with USERNAME, PASSWORD and CAMERA-IP in place of yours. Read the text, copy it and post it yourself, such as as a new page in docs/_configs on GitHub: the plugin sends nothing.',
+  camera: 'Camera',
+  unnamed: '(no name)',
+  title: 'Brand and model',
+  titlePlaceholder: 'Such as Reolink RLC-410W',
+  titleMissing: 'Enter the camera\'s brand and model.',
+  comment: 'How you run it',
+  commentPlaceholder: 'Such as Homebridge on a Raspberry Pi 4',
+  notes: 'Notes',
+  notesPlaceholder: 'What works, and what to know',
+  text: 'The text to share',
+  left: 'Left out',
+  reasons: {
+    unreadable: 'the page cannot read it part by part, so it cannot tell what in it is yours',
+    secret: (key: string) => `it carries ${key}=, which may be a key to your camera`,
+    privateValue: (key: string) => `its ${key} value may be yours`,
+    addressInPath: 'it has an address after the host',
+    portNotNumber: 'its port is not a number',
+    localFile: 'it is a file or device on this computer',
+    private: 'it holds an address or a value of yours',
+    notShared: 'it is not one of the camera\'s settings this page shares',
+  },
+  refused: (reason: string) => `Nothing to share: the stream address cannot be written without what is yours, because ${reason}.`,
+  own: 'The text holds this camera\'s password, user name, address or serial number. Take it out of what you typed before you copy.',
+  copy: 'Copy',
+  copied: 'Copied. Paste it where you share it.',
+  copyFailed: 'The browser did not let the page copy. Select the text and copy it.',
+}
+
 /** Every text above, by its name: what a translation gives in its own language. */
 const texts = {
   text,
@@ -1116,6 +1148,7 @@ const texts = {
   addText,
   modelText,
   catalogText,
+  shareText,
   clockTexts,
   onvifAddText,
   streamText,

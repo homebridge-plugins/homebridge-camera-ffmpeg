@@ -9,15 +9,17 @@ import type { TabId } from '../strings.js'
 import { useId } from 'preact/hooks'
 
 import { blockOf, PLUGIN_CONTROLS, valueIn } from '../../../config/controls.js'
+import { cameraList } from '../../../config/patch.js'
 import { ChipBar } from '../editor/ChipBar.js'
 import { Collapsible, SettingRow, SwitchRow, TextField, wholeNumber } from '../editor/rows.js'
 import { Icon } from '../icons.js'
 import { Logo } from '../logo.js'
 import { pendingKey, PLUGIN_SETTINGS } from '../store.js'
-import { settingsText as t } from '../strings.js'
+import { shareText, settingsText as t } from '../strings.js'
 import { UnsavedBanner } from '../UnsavedBanner.js'
 import { FfmpegInfo } from './FfmpegInfo.js'
 import { MqttTest } from './MqttTest.js'
+import { Share } from './Share.js'
 
 /**
  * A token for Events over HTTP: 128 random bits as hex. `getRandomValues` works on plain HTTP,
@@ -262,6 +264,11 @@ export function PluginSettings({ store, host, onList, onOpen, onAdd }: {
             </div>
             {classicFormOpen && <p class="cf-muted cf-note" role="status">{t.classicFormOpen}</p>}
           </>
+        )}
+        {cameraList(store.draft.value).length > 0 && (
+          <Collapsible title={shareText.open}>
+            <Share store={store} />
+          </Collapsible>
         )}
       </Section>
     </div>
