@@ -1,0 +1,10 @@
+{
+  "id": "mobotix/generic",
+  "brand": "Mobotix",
+  "model": "",
+  "kind": "camera",
+  "trust": "generic",
+  "source": "unknown",
+  "onvif": { "port": 80 },
+  "howTo": "onvif"
+}

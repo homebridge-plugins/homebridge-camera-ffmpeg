@@ -1,0 +1,10 @@
+{
+  "id": "wyze/generic",
+  "brand": "Wyze",
+  "model": "",
+  "kind": "camera",
+  "trust": "generic",
+  "source": "-rtsp_transport tcp -i rtsp://{username}:{password}@{host}:{port}/live",
+  "ports": { "rtsp": 554 },
+  "hints": ["wyzeFirmware"]
+}

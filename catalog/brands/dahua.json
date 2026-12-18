@@ -1,0 +1,14 @@
+{
+  "id": "dahua/generic",
+  "brand": "Dahua",
+  "model": "",
+  "kind": "camera",
+  "trust": "generic",
+  "source": "-rtsp_transport tcp -i rtsp://{username}:{password}@{host}:{port}/cam/realmonitor?channel={channel}&subtype=0",
+  "subSource": "-rtsp_transport tcp -i rtsp://{username}:{password}@{host}:{port}/cam/realmonitor?channel={channel}&subtype=1",
+  "stillImageSource": "-i http://{username}:{password}@{host}/cgi-bin/snapshot.cgi?channel={channel}",
+  "snapshotAuth": "digest",
+  "ports": { "rtsp": 554, "http": 80 },
+  "channel": { "default": "1", "base": 1 },
+  "hints": ["recorderChannel"]
+}

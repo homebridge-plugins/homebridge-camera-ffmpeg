@@ -12,7 +12,7 @@
  *
  * Pure: it is given the files' text and returns data. Not part of the settings page's bundle.
  */
-import type { ParsedStillImage, SourceFields, UrlSource } from '../../../config/sourceParser.js'
+import type { KeptReason, ParsedStillImage, SourceFields, UrlSource } from '../../../config/sourceParser.js'
 import type { AddressPattern, Catalog, Kind, Template } from './types.js'
 
 import { parseSource, parseStillImageSource, serializeSource } from '../../../config/sourceParser.js'
@@ -40,6 +40,11 @@ export interface Override {
   model?: string
   aliases?: Array<string>
   kind?: Kind
+  /**
+   * Settings that replace the shared camera's before the build reads it, to repair a typo the
+   * page has (null removes one). Written with placeholders such as camera.local.
+   */
+  videoConfig?: Record<string, string | null>
   /** Fields that replace what the build made of the configuration. */
   set?: Partial<Template>
 }
@@ -72,8 +77,8 @@ export interface Report {
 }
 
 // Query and path parameters that hold a user name or a password: they become placeholders.
-const USER_KEYS = new Set(['user', 'username', 'usr', 'http-user', 'loginuse', 'account', 'login', 'uid'])
-const PASSWORD_KEYS = new Set(['password', 'pwd', 'pass', 'passwd', 'psw', 'pw', 'http-password', 'loginpas', 'passcode'])
+const USER_KEYS = new Set(['user', 'username', 'usr', 'u', 'http-user', 'loginuse', 'account', 'login', 'uid'])
+const PASSWORD_KEYS = new Set(['password', 'pwd', 'pass', 'passwd', 'psw', 'pw', 'p', 'http-password', 'loginpas', 'passcode'])
 // Parameters that hold a token or a key a placeholder cannot stand for: the address is left out.
 const SECRET_KEYS = new Set(['token', 'access_token', 'auth', 'authbasic', 'apikey', 'api_key', 'key', 'sid', 'session', 'sessionid', 'secret', 'signature', 'sig'])
 // A value that says how to read the stream, not who reads it: digits, short words, lists.
@@ -112,7 +117,7 @@ function rewriteParameters(rest: string): string {
       return `${key}={password}`
     }
     if (SECRET_KEYS.has(name)) {
-      throw new Skip(`the address carries a ${key} the template cannot hold`)
+      throw new Skip(`the address carries ${key}=, which a template cannot hold`)
     }
     // A snapshot cache-buster: any text does.
     if (name === 'rs') {
@@ -167,7 +172,7 @@ function channelOf(rest: string): { rest: string, channel?: { value: string, dig
 }
 
 /** A URL with placeholders for whatever names the person who shared it, or the reason it cannot be. */
-function normalizeUrl(fields: UrlSource, findChannel: boolean): { fields: UrlSource, ports: Record<string, number>, channel?: { value: string, digits?: number } } {
+function normalizeUrl(fields: UrlSource): { fields: UrlSource, ports: Record<string, number>, channel?: { value: string, digits?: number } } {
   if ((fields.username ?? '').includes('@') || (fields.password ?? '').includes('@')) {
     throw new Skip('the address has more than one @, so where the host starts is unclear')
   }
@@ -199,13 +204,24 @@ function normalizeUrl(fields: UrlSource, findChannel: boolean): { fields: UrlSou
     throw new Skip('the address has an address or an @ after the host')
   }
   rest = rewriteParameters(rest)
-  const found = findChannel ? channelOf(rest) : { rest }
+  const found = channelOf(rest)
   next.rest = found.rest.replace(/^[^?#]*/, path => path.split('/').map(part => TOKEN_PART.test(part) || UUID.test(part) ? '{stream}' : part).join('/'))
   return { fields: next, ports, channel: found.channel }
 }
 
 // Device inputs a template can keep: nothing in them names a machine.
 const PLAIN_DEVICE = /^(?:\/dev\/video\d+|\d+(?::\d+)?|default|hw:\d+(?:,\d+)?|:\d+(?:\.\d+)?(?:\+\d+,\d+)?|-|pipe:\d?)$/
+
+// Why a source the settings page keeps as text cannot become a template.
+const KEPT: Record<KeptReason['code'], string> = {
+  notText: 'is not text',
+  noInput: 'has no -i input',
+  severalInputs: 'has more than one input, such as a separate one for sound',
+  inputWithoutValue: 'ends with -i and no input',
+  unknownOption: 'uses an FFmpeg option the settings page keeps as text',
+  hostNotUnderstood: 'has an address whose host cannot be read',
+  notExact: 'cannot be written back exactly as it was',
+}
 
 /** A source or snapshot input with placeholders; throws Skip with the reason when it cannot be. */
 function normalize(value: string, key: 'source' | 'stillImageSource'): Normalized {
@@ -215,16 +231,16 @@ function normalize(value: string, key: 'source' | 'stillImageSource'): Normalize
     if (fields?.kind !== 'url') {
       throw new Skip('the snapshot address cannot be read')
     }
-    const done = normalizeUrl(fields, false)
-    return { pattern: serializeSource(done.fields).replace(/^-i /, ''), ports: done.ports, left: [] }
+    const done = normalizeUrl(fields)
+    return { pattern: serializeSource(done.fields).replace(/^-i /, ''), ports: done.ports, channel: done.channel, left: [] }
   }
   if (parsed.kept) {
-    throw new Skip(`the ${key} cannot be shown as fields (${parsed.kept.code})`)
+    throw new Skip(`the ${key} ${KEPT[parsed.kept.code]}`)
   }
-  return normalizeFields(parsed.fields, key === 'source')
+  return normalizeFields(parsed.fields)
 }
 
-function normalizeFields(given: SourceFields, findChannel: boolean): Normalized {
+function normalizeFields(given: SourceFields): Normalized {
   // What follows the input is options, such as -vframes 1; anything else is part of an address
   // written with a space in it.
   const after = given.optionsAfterInput
@@ -238,7 +254,7 @@ function normalizeFields(given: SourceFields, findChannel: boolean): Normalized 
     }
     return { pattern: serializeSource(fields), ports: {}, left }
   }
-  const done = normalizeUrl(fields, findChannel)
+  const done = normalizeUrl(fields)
   return { pattern: serializeSource(done.fields), ports: done.ports, channel: done.channel, left }
 }
 
@@ -430,7 +446,8 @@ function fromCamera(camera: Record<string, unknown>, stem: string, trimmed: Repo
     }
     try {
       const done = key === 'subSource' ? normalize(value, 'source') : normalize(value, 'stillImageSource')
-      pattern[key] = done.pattern
+      // The same channel as the main stream's follows it; another stays as it was shared.
+      pattern[key] = done.channel && done.channel.value !== main.channel?.value ? done.pattern.replace('{channel}', done.channel.value) : done.pattern
       done.left.forEach(option => left.add(option))
       for (const [scheme, port] of Object.entries(done.ports)) {
         if (ports[scheme] !== undefined && ports[scheme] !== port) {
@@ -506,6 +523,17 @@ function communityTemplates(input: BuildInput, report: Report): Array<Template> 
     let first: ReturnType<typeof fromCamera> | undefined
     let reason: string | undefined
     for (const camera of cameras) {
+      if (override?.videoConfig && isObject(camera.videoConfig)) {
+        const video: Record<string, unknown> = { ...camera.videoConfig }
+        for (const [key, value] of Object.entries(override.videoConfig)) {
+          if (value === null) {
+            delete video[key]
+          } else {
+            video[key] = value
+          }
+        }
+        camera.videoConfig = video
+      }
       try {
         const made = fromCamera(camera, stem, report.trimmed)
         first ??= made
@@ -597,6 +625,12 @@ export function buildCatalog(input: BuildInput): { catalog: Catalog, report: Rep
     }
     return !problem
   })
+  for (const { file, template } of input.patterns ?? []) {
+    const problem = checkExpands(template)
+    if (problem || template.trust !== 'generic' || template.model !== '' || template.id !== `${slug(template.brand)}/generic`) {
+      throw new Error(`catalog/brands/${file}: ${problem ?? 'a brand pattern is trusted as generic, has no model and the id <brand>/generic'}`)
+    }
+  }
   // Notes are free text: one that still holds a private value goes, the template stays.
   for (const template of community) {
     if (template.notes && leaksIn(template.notes, literals).length > 0) {
