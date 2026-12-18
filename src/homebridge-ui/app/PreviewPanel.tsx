@@ -1,5 +1,6 @@
 import type { JSX } from 'preact'
 
+import type { StreamReport } from '../../ffmpeg/probeTypes.js'
 import type { PreviewMode, PreviewSimulation } from '../protocol.js'
 import type { Host } from './host.js'
 import type { SoundOutput } from './player/audio.js'
@@ -8,6 +9,7 @@ import type { PlayerOptions } from './player/client.js'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { PREVIEW_SIMULATIONS } from '../protocol.js'
+import { copyText } from './clipboard.js'
 import { Icon } from './icons.js'
 import { PreviewPlayer } from './player/client.js'
 import { SILENCE_DB } from './player/sound.js'
@@ -25,25 +27,6 @@ export interface PreviewCamera {
 
 function clock(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
-}
-
-async function copyText(text: string, fallback: HTMLElement | null): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {}
-  // Without HTTPS there is no clipboard API; a selection can still be copied.
-  if (fallback) {
-    const range = document.createRange()
-    range.selectNodeContents(fallback)
-    const selection = getSelection()
-    selection?.removeAllRanges()
-    selection?.addRange(range)
-    try {
-      return document.execCommand('copy')
-    } catch {}
-  }
-  return false
 }
 
 /** Where a level sits on the meter, from silence to full scale. */
@@ -98,7 +81,13 @@ function SoundMeter({ output, failed }: { output: SoundOutput, failed: boolean }
  * The preview: one camera at a time, nothing until START PREVIEW, and every state saying what
  * happened and what to do next.
  */
-export function PreviewPanel({ host, camera, playerOptions }: { host: Host, camera: PreviewCamera, playerOptions?: PlayerOptions }): JSX.Element {
+export function PreviewPanel({ host, camera, playerOptions, onReport }: {
+  host: Host
+  camera: PreviewCamera
+  playerOptions?: PlayerOptions
+  /** Called with what FFmpeg found in the camera's stream, once it says. */
+  onReport?: (report: StreamReport) => void
+}): JSX.Element {
   const canvas = useRef<HTMLCanvasElement>(null)
   const output = useRef<HTMLPreElement>(null)
   const [player, setPlayer] = useState<PreviewPlayer>()
@@ -163,6 +152,13 @@ export function PreviewPanel({ host, camera, playerOptions }: { host: Host, came
       start(next)
     }
   }
+
+  const report = player?.stats.value?.report
+  useEffect(() => {
+    if (report) {
+      onReport?.(report)
+    }
+  }, [report])
 
   const started = player?.started.value
   const failure = player?.failure.value

@@ -62,10 +62,11 @@ export interface Store {
   /** Notes text a field holds that cannot go into the config, or clears it with undefined. */
   setPending: (index: number, field: string, entry: PendingField | undefined) => void
   /**
-   * Applies a change that adds, removes or moves cameras. `removed` is the place of a camera that
-   * goes, `added` that of one that comes back, so that text pending in the others stays with them.
+   * Applies a change that adds, removes, moves or reverts cameras. `removed` is the place of a
+   * camera that goes, `added` that of one that comes back, so that text pending in the others stays
+   * with them; `cleared` is a camera whose pending text goes.
    */
-  editCameras: (change: (draft: ConfigDraft) => ConfigDraft, moved?: { removed?: number, added?: number }) => void
+  editCameras: (change: (draft: ConfigDraft) => ConfigDraft, moved?: { removed?: number, added?: number, cleared?: number }) => void
   /** Puts the draft back to the config as loaded. */
   discardAll: () => void
   /** Hands the draft to the Homebridge UI now rather than after the delay. */
@@ -276,6 +277,9 @@ export function createStore(host: Host, storage: Storage | undefined = sessionSt
         for (const [key, entry] of pending.value) {
           let index = Number(key.slice(0, key.indexOf('/')))
           const field = key.slice(key.indexOf('/') + 1)
+          if (index === moved.cleared) {
+            continue
+          }
           if (moved.removed !== undefined) {
             if (index === moved.removed) {
               continue

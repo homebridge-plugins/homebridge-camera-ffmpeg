@@ -81,8 +81,37 @@ export const offerText = {
   discard: 'Discard',
 } as const
 
+export type TabId = 'camera' | 'video' | 'sound' | 'motion' | 'recording' | 'snapshots' | 'advanced'
+
 export const editorText = {
   allCameras: 'All Cameras',
+  cameras: 'Cameras',
+  add: 'Add',
+  revert: 'Revert',
+  confirmRevert: (name: string) => `Put "${name}" back the way it was when you opened this page?`,
+  cancel: 'Cancel',
+  tabsLabel: 'Settings for this camera',
+  tabs: {
+    camera: 'Camera',
+    video: 'Video',
+    sound: 'Sound',
+    motion: 'Motion & Doorbell',
+    recording: 'Recording',
+    snapshots: 'Snapshots',
+    advanced: 'Advanced',
+  } satisfies Record<TabId, string>,
+  /** The full names of the tabs whose label is a short form. */
+  tabTitles: {
+    sound: 'Sound & Microphone',
+    recording: 'Recording (HomeKit Secure Video)',
+  } as Partial<Record<TabId, string>>,
+  hasErrors: 'has errors',
+  configChanges: (count: number) => `Config changes (${count})`,
+  copyJson: 'Copy JSON',
+  includesPasswords: 'Includes passwords.',
+  copied: 'Copied.',
+  copyFailed: 'The browser did not let the page copy it.',
+  changeMarks: { added: 'added', removed: 'removed', changed: 'changed' },
 } as const
 
 /** The preview panel's words. */
