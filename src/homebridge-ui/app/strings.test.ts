@@ -20,6 +20,11 @@ describe('why a preview failed', () => {
     expect(failureText({ kind: 'unknown' }, 'homekit')).toEqual({ title: 'The preview failed.' })
   })
 
+  it('sends a browser that cannot keep up to the hardware decoder, unless that is the one', () => {
+    expect(failureText({ kind: 'slow-browser' }, 'homekit', 'browser').hint).toContain('HTTPS')
+    expect(failureText({ kind: 'slow-browser' }, 'homekit', 'hardware').hint).toBe('Choose a smaller picture under Simulate.')
+  })
+
   it('names what it can', () => {
     expect(failureText({ kind: 'unreachable', host: '192.168.1.22:554' }, 'camera').title).toBe('Could not reach the camera at 192.168.1.22:554.')
     expect(failureText({ kind: 'encoder', encoder: 'h264_vaapi' }, 'homekit').title).toBe('This FFmpeg does not have the encoder "h264_vaapi".')

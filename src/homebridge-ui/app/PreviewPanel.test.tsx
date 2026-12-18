@@ -105,7 +105,9 @@ describe('the preview panel', () => {
     await act(async () => {
       button('Start Preview')!.click()
     })
-    await vi.waitFor(() => expect(message()).toContain('Connecting to the camera…'))
+    await vi.waitFor(() => expect(message()).toContain('Connecting to the camera… 0 s'))
+    // The seconds are not read out each time they change.
+    expect(root.querySelector('[role="status"] .cf-preview-seconds')?.getAttribute('aria-hidden')).toBe('true')
     expect(button('Cancel')).toBeDefined()
     expect(root.querySelector('[role="status"]')).not.toBeNull()
     expect(requests[0]).toEqual([PREVIEW_PATHS.start, { videoConfig: camera.videoConfig, mode: 'homekit', simulate: 'phone', stream: 'h264', sound: [] }])

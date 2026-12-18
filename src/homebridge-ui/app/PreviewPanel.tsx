@@ -147,7 +147,11 @@ export function PreviewPanel({ host, camera, playerOptions }: { host: Host, came
     overlay = (
       <div class="cf-preview-message" role="status">
         <div class="spinner-border spinner-border-sm" aria-hidden="true" />
-        <div>{phase === 'loading' && elapsed < 2 ? previewText.loading : previewText.connecting(elapsed)}</div>
+        <div>
+          {phase === 'loading' && elapsed < 2 ? previewText.loading : previewText.connecting}
+          {/* Outside the words read out: a number that changes every second would be read every second. */}
+          {phase === 'connecting' || elapsed >= 2 ? <span class="cf-preview-seconds" aria-hidden="true">{` ${previewText.seconds(elapsed)}`}</span> : null}
+        </div>
         {elapsed >= STILL_TRYING_SECONDS && <div class="cf-preview-hint">{previewText.stillTrying}</div>}
         <button type="button" class="btn btn-control cf-button" onClick={() => player?.stop()}>{previewText.cancel}</button>
       </div>
@@ -161,7 +165,7 @@ export function PreviewPanel({ host, camera, playerOptions }: { host: Host, came
       </div>
     )
   } else if (phase === 'failed' && failure) {
-    const { title, hint } = failureText(failure, mode)
+    const { title, hint } = failureText(failure, mode, playerEntry?.name)
     const lines = (failure.output ?? []).slice(-OUTPUT_LINES)
     overlay = (
       <div class="cf-preview-message cf-preview-failed" role="alert">

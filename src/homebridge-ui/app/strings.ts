@@ -62,7 +62,8 @@ export const previewText = {
   start: 'Start Preview',
   startHint: 'Opens one connection to the camera for up to 60 seconds.',
   loading: 'Loading the video decoder…',
-  connecting: (seconds: number) => `Connecting to the camera… ${seconds} s`,
+  connecting: 'Connecting to the camera…',
+  seconds: (seconds: number) => `${seconds} s`,
   stillTrying: 'Still trying. Some cameras take a while to send the first picture.',
   cancel: 'Cancel',
   stop: 'Stop',
@@ -127,7 +128,7 @@ export const previewText = {
 } as const
 
 /** Why a preview failed, and what to do about it. */
-export function failureText(failure: { kind: FailureKind, host?: string, encoder?: string, codec?: string, path?: string }, mode: PreviewMode): { title: string, hint?: string } {
+export function failureText(failure: { kind: FailureKind, host?: string, encoder?: string, codec?: string, path?: string }, mode: PreviewMode, player?: 'hardware' | 'browser'): { title: string, hint?: string } {
   const rtspTcp = 'If the camera\'s address is RTSP, try -rtsp_transport tcp before -i.'
   switch (failure.kind) {
     case 'auth':
@@ -156,7 +157,10 @@ export function failureText(failure: { kind: FailureKind, host?: string, encoder
     case 'ffmpeg-missing':
       return { title: failure.path ? `FFmpeg was not found at ${failure.path}.` : 'FFmpeg was not found.', hint: 'Check the FFmpeg path in the plugin\'s settings.' }
     case 'slow-browser':
-      return { title: 'This browser cannot decode the video fast enough.', hint: 'Choose a smaller picture under Simulate, or open the Homebridge UI over HTTPS to use the hardware decoder.' }
+      return {
+        title: 'This browser cannot decode the video fast enough.',
+        hint: player === 'hardware' ? 'Choose a smaller picture under Simulate.' : 'Choose a smaller picture under Simulate, or open the Homebridge UI over HTTPS to use the hardware decoder.',
+      }
     case 'no-player':
       return { title: 'This browser cannot play the preview.', hint: 'Use a current Chrome, Edge, Firefox or Safari.' }
     default:
