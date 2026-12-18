@@ -163,6 +163,10 @@ export function failureText(failure: { kind: FailureKind, host?: string, encoder
       }
     case 'no-player':
       return { title: 'This browser cannot play the preview.', hint: 'Use a current Chrome, Edge, Firefox or Safari.' }
+    case 'undecodable':
+      return mode === 'camera'
+        ? { title: 'The camera\'s video could not be decoded.', hint: 'Try What HomeKit gets, where FFmpeg encodes the video unless this camera copies it.' }
+        : { title: 'The video could not be decoded.', hint: 'If this camera copies its video, let FFmpeg encode it: choose an encoder instead of copy.' }
     default:
       return { title: 'The preview failed.' }
   }

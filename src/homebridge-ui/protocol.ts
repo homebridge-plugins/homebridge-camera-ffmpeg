@@ -95,8 +95,8 @@ export interface PreviewIdBody {
 export type PreviewEndReason = 'stopped' | 'limit' | 'heartbeat' | 'replaced' | 'finished' | 'failed'
 
 /**
- * Why a preview failed. `slow-browser` and `no-player` are the page's own findings; the server
- * finds the others in FFmpeg's output.
+ * Why a preview failed. `slow-browser`, `no-player` and `undecodable` are the page's own findings;
+ * the server finds the others in FFmpeg's output.
  */
 export type FailureKind
   = | 'ffmpeg-missing'
@@ -112,6 +112,7 @@ export type FailureKind
     | 'no-picture'
     | 'slow-browser'
     | 'no-player'
+    | 'undecodable'
     | 'unknown'
 
 export interface PreviewFailure {

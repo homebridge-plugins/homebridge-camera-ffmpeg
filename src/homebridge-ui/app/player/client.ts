@@ -86,6 +86,8 @@ export class PreviewPlayer {
   private request?: PreviewRequest
   private candidates: Array<PlayerEntry> = []
   private index = 0
+  /** A player loaded but could not show the stream, so the stream, not the browser, is in doubt. */
+  private undecoded = false
   private early: Array<PreviewEvent> = []
   private pieces = new Map<number, Array<string>>()
   private lastShown = 0
@@ -163,11 +165,12 @@ export class PreviewPlayer {
       }
       return
     }
-    this.fail({ kind: 'no-player', line: lastError })
+    this.fail({ kind: this.undecoded ? 'undecodable' : 'no-player', line: lastError })
   }
 
   /** The player cannot decode this stream before its first picture: the next one tries. */
   private fallThrough(message: string): void {
+    this.undecoded = true
     if (this.id) {
       void this.host.request(PREVIEW_PATHS.stop, { id: this.id }).catch(() => {})
       this.id = undefined
@@ -212,6 +215,7 @@ export class PreviewPlayer {
   }
 
   private reset(): void {
+    this.undecoded = false
     this.player.value = undefined
     this.started.value = undefined
     this.stats.value = undefined

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { failureText } from './strings.js'
 
-const KINDS: Array<FailureKind> = ['ffmpeg-missing', 'auth', 'unreachable', 'not-found', 'busy', 'encoder', 'h265', 'not-h264', 'no-sound', 'unreadable', 'no-picture', 'slow-browser', 'no-player', 'unknown']
+const KINDS: Array<FailureKind> = ['ffmpeg-missing', 'auth', 'unreachable', 'not-found', 'busy', 'encoder', 'h265', 'not-h264', 'no-sound', 'unreadable', 'no-picture', 'slow-browser', 'no-player', 'undecodable', 'unknown']
 
 describe('why a preview failed', () => {
   it('has its own sentence and something to do for every kind but the unknown', () => {

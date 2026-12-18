@@ -175,7 +175,23 @@ describe('the preview player', () => {
     clock += 6000
     await vi.advanceTimersByTimeAsync(1000)
     await vi.waitFor(() => expect(player.phase.value).toBe('failed'))
-    expect(player.failure.value).toEqual({ kind: 'no-player', line: 'The decoder showed no picture.' })
+    expect(player.failure.value).toEqual({ kind: 'undecodable', line: 'The decoder showed no picture.' })
+  })
+
+  it('blames the stream, not the browser, when every player loaded but none could decode it', async () => {
+    answers.push({ t: 'ready', sound: [] })
+    create()
+    await player.start(request)
+    send(picture(1, true))
+    workers[0]!.reply({ t: 'error', what: 'video', message: 'unsupported' })
+    await vi.waitFor(() => expect(player.player.value?.name).toBe('browser'))
+    send(picture(1, true))
+    workers[1]!.reply({ t: 'error', what: 'video', message: 'Invalid data found when processing input' })
+    await vi.waitFor(() => expect(player.phase.value).toBe('failed'))
+    expect(player.failure.value).toEqual({ kind: 'undecodable', line: 'Invalid data found when processing input' })
+    await player.start(request)
+    expect(player.phase.value).toBe('connecting')
+    expect(player.failure.value).toBeUndefined()
   })
 
   it('joins the pieces of a picture and starts at a keyframe', async () => {
