@@ -14,24 +14,24 @@ import { Field } from '../editor/rows.js'
 import { blankAddress, StreamAddress } from '../editor/StreamAddress.js'
 import { Icon } from '../icons.js'
 import { PreviewPanel } from '../PreviewPanel.js'
-import { addText as t } from '../strings.js'
+import { onvifAddText, addText as t } from '../strings.js'
 import { UnsavedBanner } from '../UnsavedBanner.js'
+import { OnvifAdd } from './onvif/OnvifAdd.js'
+import { addProblems } from './problems.js'
 
-export type AddStep = 'start' | 'manual'
+export type AddStep = 'start' | 'manual' | 'onvif'
 
-/** What keeps a camera from being added: its name and its stream address. */
-export function addProblems(cameras: ReadonlyArray<Record<string, unknown>>, name: string, source: string | undefined): { name?: string, source?: string } {
-  const trimmed = name.trim()
-  const taken = cameras.some(camera => typeof camera.name === 'string' && camera.name.trim() === trimmed)
-  return {
-    ...(trimmed === '' ? { name: t.nameMissing } : taken ? { name: t.nameDuplicate } : {}),
-    ...(source === undefined || source.trim() === '' ? { source: t.sourceMissing } : {}),
-  }
-}
-
-function Start({ onManual, onCancel }: { onManual: () => void, onCancel: () => void }): JSX.Element {
+function Start({ onOnvif, onManual, onCancel }: { onOnvif: () => void, onManual: () => void, onCancel: () => void }): JSX.Element {
   return (
     <>
+      <div class="cf-add-search">
+        <span class="cf-add-search-icon"><Icon name="broadcast" size={28} /></span>
+        <div class="cf-add-route-text">
+          <div class="cf-add-route-title">{onvifAddText.routeTitle}</div>
+          <div class="cf-row-hint">{onvifAddText.routeHint}</div>
+        </div>
+        <button type="button" class="btn btn-primary cf-button" onClick={onOnvif}>{onvifAddText.routeButton}</button>
+      </div>
       <div class="cf-add-route">
         <span class="cf-add-route-icon"><Icon name="keyboard" size={24} /></span>
         <div class="cf-add-route-text">
@@ -162,10 +162,12 @@ export function AddCamera({ store, host, step, onStep, onCancel, onAdded, onList
         ? (
             <>
               <h5 class="cf-title">{t.title}</h5>
-              <Start onManual={() => onStep('manual')} onCancel={onCancel} />
+              <Start onOnvif={() => onStep('onvif')} onManual={() => onStep('manual')} onCancel={onCancel} />
             </>
           )
-        : <Manual store={store} host={host} playerOptions={playerOptions} onBack={() => onStep('start')} onCancel={onCancel} onAdded={onAdded} />}
+        : step === 'onvif'
+          ? <OnvifAdd store={store} host={host} playerOptions={playerOptions} onBack={() => onStep('start')} onAdded={onAdded} />
+          : <Manual store={store} host={host} playerOptions={playerOptions} onBack={() => onStep('start')} onCancel={onCancel} onAdded={onAdded} />}
     </div>
   )
 }

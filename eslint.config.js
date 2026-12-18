@@ -63,7 +63,7 @@ export default antfu(
   {
     // The settings page runs these in the browser: no Node, no Homebridge, and none of the
     // plugin's modules that load either. Types are fine, TypeScript removes them.
-    files: ['src/config/**/*.ts', 'src/homebridge-ui/app/**/*.{ts,tsx}', 'src/onvif/client.ts'],
+    files: ['src/config/**/*.ts', 'src/homebridge-ui/app/**/*.{ts,tsx}', 'src/onvif/client.ts', 'src/onvif/streams.ts'],
     ignores: ['**/*.test.*'],
     rules: {
       'ts/no-restricted-imports': ['error', {

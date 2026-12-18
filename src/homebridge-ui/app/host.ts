@@ -29,6 +29,8 @@ export interface Host {
   request: <T>(path: string, body?: unknown) => Promise<T>
   /** Calls back with the data of each event the page's server sends by this name. */
   onEvent: (name: string, listener: (data: unknown) => void) => () => void
+  /** Whether Homebridge runs in Docker, where a network search may not reach the cameras. */
+  runningInDocker: () => boolean
 }
 
 /** The parts of `window.homebridge` the page uses; older Homebridge UIs lack some. */
@@ -86,5 +88,6 @@ export function connectHost(homebridge: HomebridgeUi): Host {
     onReady: listener => listen(homebridge, 'ready', () => listener()),
     request,
     onEvent: (name, listener) => listen(homebridge, name, event => listener((event as MessageEvent).data)),
+    runningInDocker: () => homebridge.serverEnv?.env?.runningInDocker === true,
   }
 }

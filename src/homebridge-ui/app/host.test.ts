@@ -58,6 +58,7 @@ describe('the Homebridge UI', () => {
     expect(await host.loadConfig()).toEqual([])
     expect(await host.cachedAccessoryNames()).toEqual([])
     expect(() => host.showClassicForm(true)).not.toThrow()
+    expect(host.runningInDocker()).toBe(false)
     await expect(host.request('/runtime')).rejects.toThrow()
 
     const refusing = oldHomebridgeUi()
@@ -65,6 +66,13 @@ describe('the Homebridge UI', () => {
       throw new Error('no')
     }
     expect(await connectHost(refusing).cachedAccessoryNames()).toEqual([])
+  })
+
+  it('says whether Homebridge runs in Docker', () => {
+    const homebridge = new MockHomebridgePluginUi()
+    expect(connectHost(homebridge).runningInDocker()).toBe(false)
+    homebridge.serverEnv.env.runningInDocker = true
+    expect(connectHost(homebridge).runningInDocker()).toBe(true)
   })
 
   it('shows and hides the form made from the schema', () => {

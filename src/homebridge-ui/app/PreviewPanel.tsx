@@ -82,10 +82,12 @@ function SoundMeter({ output, failed }: { output: SoundOutput, failed: boolean }
  * The preview: one camera at a time, nothing until START PREVIEW, and every state saying what
  * happened and what to do next.
  */
-export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck }: {
+export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck, initialMode = 'homekit' }: {
   host: Host
   camera: PreviewCamera
   playerOptions?: PlayerOptions
+  /** The mode the panel starts in. */
+  initialMode?: PreviewMode
   /** Called with what FFmpeg found in the camera's stream, once it says. */
   onReport?: (report: StreamReport) => void
   /** Each new count starts the preview in this mode, if it is not running, and moves the focus to its sound meter. */
@@ -96,7 +98,7 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck
   const canvas = useRef<HTMLCanvasElement>(null)
   const output = useRef<HTMLPreElement>(null)
   const [player, setPlayer] = useState<PreviewPlayer>()
-  const [mode, setMode] = useState<PreviewMode>('homekit')
+  const [mode, setMode] = useState<PreviewMode>(initialMode)
   const [simulate, setSimulate] = useState<PreviewSimulation>('phone')
   const [settingsChanged, setSettingsChanged] = useState(false)
   const [showOutput, setShowOutput] = useState(false)

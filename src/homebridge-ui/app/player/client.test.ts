@@ -87,6 +87,7 @@ describe('the preview player', () => {
     host = {
       loadConfig: async () => [],
       cachedAccessoryNames: async () => [],
+      runningInDocker: () => false,
       pushConfig: async () => {},
       enableSave: () => {},
       showClassicForm: () => {},

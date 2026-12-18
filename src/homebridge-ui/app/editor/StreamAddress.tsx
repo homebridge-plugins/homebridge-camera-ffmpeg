@@ -28,7 +28,7 @@ export function keptReason(text: string | undefined): string | undefined {
   return kept.code === 'unknownOption' ? streamText.keptReasons.unknownOption(kept.option) : streamText.keptReasons[kept.code]
 }
 const SPACE = /\s/
-const TRICKY_PASSWORD = /[@/:?#%]/
+export const TRICKY_PASSWORD = /[@/:?#%]/
 
 /** A blank address for a new camera: RTSP over TCP. */
 export function blankAddress(): UrlSource {

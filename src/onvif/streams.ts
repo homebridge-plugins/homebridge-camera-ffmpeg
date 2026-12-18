@@ -1,0 +1,199 @@
+/**
+ * From what an ONVIF camera says to the settings a camera gets: which profile is the main stream
+ * and which the small one, the FFmpeg source of each, the snapshot address, and the camera as the
+ * add flow puts it into the draft.
+ *
+ * Runs in the browser. Keep it free of Node and Homebridge imports.
+ */
+import type { UrlSource } from '../config/sourceParser.js'
+import type { OnvifDeviceInfo, OnvifProfile } from './client.js'
+
+import { parseSource, serializeSource, withTransport } from '../config/sourceParser.js'
+
+export function isH264(profile: OnvifProfile): boolean {
+  return profile.video?.codec === 'H264'
+}
+
+export function isH265(profile: OnvifProfile): boolean {
+  return profile.video?.codec === 'H265' || profile.video?.codec === 'HEVC'
+}
+
+function pixels(profile: OnvifProfile): number {
+  return (profile.video?.width ?? 0) * (profile.video?.height ?? 0)
+}
+
+/** The main stream: the largest H.264 profile, or the largest of any when there is no H.264. */
+export function pickMain(profiles: ReadonlyArray<OnvifProfile>): string | undefined {
+  const video = profiles.filter(profile => profile.video)
+  const choices = video.some(isH264) ? video.filter(isH264) : video
+  return [...choices].sort((a, b) => pixels(b) - pixels(a))[0]?.token
+}
+
+/** The small stream: the smallest profile other than the main one, H.264 first; none for a single profile. */
+export function pickSmall(profiles: ReadonlyArray<OnvifProfile>, main: string | undefined): string | undefined {
+  const others = profiles.filter(profile => profile.video && profile.token !== main)
+  const choices = others.some(isH264) ? others.filter(isH264) : others
+  return [...choices].sort((a, b) => pixels(a) - pixels(b))[0]?.token
+}
+
+/** Only H.265 is offered: HomeKit gets a converted stream, and the browser preview cannot show the camera's own. */
+export function onlyH265(profiles: ReadonlyArray<OnvifProfile>): boolean {
+  const video = profiles.filter(profile => profile.video)
+  return video.length > 0 && video.every(isH265)
+}
+
+function hostOf(address: string): string | undefined {
+  try {
+    return new URL(address).hostname
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The address a camera gave, at the host it was reached at. A camera behind NAT, or one that does
+ * not know its own address, gives a host that cannot be reached; `given` keeps the one it gave.
+ */
+export function atReachedHost(uri: string, deviceAddress: string): { uri: string, given?: string } {
+  const reached = hostOf(deviceAddress)
+  let url: URL
+  try {
+    url = new URL(uri)
+  } catch {
+    return { uri }
+  }
+  if (!reached || url.hostname === reached) {
+    return { uri }
+  }
+  const given = url.hostname
+  const fields = parseSource(`-i ${uri}`).fields
+  if (fields?.kind !== 'url') {
+    return { uri }
+  }
+  return { uri: serializeSource({ ...fields, host: reached.includes(':') ? `[${reached}]` : reached }).replace(/^-i /, ''), given }
+}
+
+function asFields(uri: string): UrlSource | undefined {
+  const fields = parseSource(`-i ${uri}`).fields
+  return fields?.kind === 'url' ? fields : undefined
+}
+
+/**
+ * An address with the user name and password put in, as the page writes any stream address: as
+ * typed, not encoded (the preview shows whether the camera takes it).
+ */
+export function withCredentials(uri: string, username?: string, password?: string): string {
+  const fields = asFields(uri)
+  if (!fields || !username) {
+    return uri
+  }
+  return serializeSource({ ...fields, username, password: password || undefined }).replace(/^-i /, '')
+}
+
+/** A stream's FFmpeg source over RTSP and TCP, as the manual route writes a new camera's. */
+export function streamSource(uri: string, username?: string, password?: string): string {
+  const fields = asFields(withCredentials(uri, username, password))
+  return fields ? serializeSource(withTransport(fields, 'tcp')) : `-i ${uri}`
+}
+
+/**
+ * The camera's snapshot address as stillImageSource. One that needs a password goes through
+ * FFmpeg, which answers HTTP Digest as most cameras ask; the plugin's own download sends Basic
+ * only. One without a password is downloaded directly, which is faster.
+ */
+export function snapshotSource(uri: string, username?: string, password?: string): string {
+  return username ? `-i ${withCredentials(uri, username, password)}` : uri
+}
+
+/** Whether a topic list offers motion, as the usual RuleEngine/CellMotionDetector/Motion. */
+export function offersMotion(topics: ReadonlyArray<string>): boolean {
+  return topics.some(topic => /Motion(?:Alarm)?$/i.test(topic))
+}
+
+/** Whether a topic list offers a doorbell press, as Reolink's Visitor. */
+export function offersDoorbell(topics: ReadonlyArray<string>): boolean {
+  return topics.some(topic => /(?:^|\/)Visitor$/i.test(topic))
+}
+
+/** What the add flow knows by its last step. */
+export interface OnvifChoice {
+  name: string
+  address: string
+  username?: string
+  password?: string
+  deviceId?: string
+  device: OnvifDeviceInfo
+  main: { profile: string, uri: string }
+  small?: { profile: string, uri: string }
+  snapshot?: string
+  sound: boolean
+  motion: boolean
+  doorbell: boolean
+  recording: boolean
+  /** The camera's event service is used for motion or the doorbell. */
+  events: boolean
+}
+
+/**
+ * The camera for the draft. Only what the user chose or the camera said is written; settings left
+ * at the plugin's defaults get no key. Its stream is a plain FFmpeg source; the onvif block is
+ * extra, so an older plugin still streams it.
+ */
+export function onvifCamera(choice: OnvifChoice): Record<string, unknown> {
+  const identity = (['manufacturer', 'model', 'serialNumber', 'firmwareRevision'] as const)
+    .map(key => [key, key === 'firmwareRevision' ? choice.device.firmwareVersion : choice.device[key]] as const)
+    .filter(([, value]) => value !== '')
+  return {
+    name: choice.name.trim(),
+    ...Object.fromEntries(identity),
+    ...(choice.motion && { motion: true }),
+    ...(choice.doorbell && { doorbell: true }),
+    videoConfig: {
+      source: streamSource(choice.main.uri, choice.username, choice.password),
+      ...(choice.small && { subSource: streamSource(choice.small.uri, choice.username, choice.password) }),
+      ...(choice.snapshot && { stillImageSource: snapshotSource(choice.snapshot, choice.username, choice.password) }),
+      ...(choice.sound && { audio: true }),
+      ...(choice.recording && { recording: true }),
+    },
+    onvif: {
+      address: choice.address,
+      ...(choice.username && { username: choice.username, password: choice.password ?? '' }),
+      ...(choice.deviceId && { deviceId: choice.deviceId }),
+      profile: choice.main.profile,
+      ...(choice.small && { subProfile: choice.small.profile }),
+      ...(choice.events && { events: true }),
+    },
+  }
+}
+
+function hostIn(value: unknown): string | undefined {
+  if (typeof value !== 'string') {
+    return undefined
+  }
+  const fields = parseSource(value).fields
+  return fields?.kind === 'url' ? fields.host.replace(/^\[|\]$/g, '').toLowerCase() : undefined
+}
+
+/** Whether a camera found on the network is already among the cameras: by its device ID, or by its host. */
+export function isAdded(cameras: ReadonlyArray<unknown>, device: { id?: string, host: string }): boolean {
+  const host = device.host.replace(/^\[|\]$/g, '').toLowerCase()
+  return cameras.some((camera) => {
+    if (typeof camera !== 'object' || camera === null) {
+      return false
+    }
+    const { onvif, videoConfig } = camera as Record<string, unknown>
+    const link = typeof onvif === 'object' && onvif !== null ? onvif as Record<string, unknown> : {}
+    const video = typeof videoConfig === 'object' && videoConfig !== null ? videoConfig as Record<string, unknown> : {}
+    return (device.id !== undefined && link.deviceId === device.id)
+      || hostOf(String(link.address ?? ''))?.replace(/^\[|\]$/g, '').toLowerCase() === host
+      || hostIn(video.source) === host
+  })
+}
+
+/** A name for a new camera: its make and model, as the camera gives them. */
+export function suggestedName(device: OnvifDeviceInfo, found?: { name?: string, hardware?: string }): string {
+  const make = device.manufacturer.trim()
+  const model = device.model.trim()
+  const both = model.toLowerCase().startsWith(make.toLowerCase()) ? model : `${make} ${model}`
+  return both.trim() || found?.name?.trim() || found?.hardware?.trim() || ''
+}

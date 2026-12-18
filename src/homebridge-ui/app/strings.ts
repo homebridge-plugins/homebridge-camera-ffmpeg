@@ -322,6 +322,100 @@ export const addText = {
   fixFirst: 'Put the marked fields right to add the camera.',
 } as const
 
+/** How far a camera's clock is off, as in "2 h 13 min". */
+export function clockOffText(offsetMs: number): string {
+  const minutes = Math.round(Math.abs(offsetMs) / 60_000)
+  const days = Math.floor(minutes / 1440)
+  const hours = Math.floor((minutes % 1440) / 60)
+  const rest = minutes % 60
+  return [days > 0 && `${days} d`, hours > 0 && `${hours} h`, (rest > 0 || minutes === 0) && `${rest} min`].filter(Boolean).join(' ')
+}
+
+/** Adding a camera found through ONVIF: find it, sign in, choose its streams, check and name it. */
+export const onvifAddText = {
+  routeTitle: 'Search your network',
+  routeHint: 'Finds cameras on your network and reads their stream addresses for you.',
+  routeButton: 'Search with ONVIF',
+  steps: ['Find', 'Sign in', 'Streams', 'Check & name'],
+  stepsLabel: 'Steps',
+  searching: 'Searching your network\u2026',
+  stop: 'Stop',
+  searchAgain: 'Search Again',
+  foundCount: (count: number) => count === 1 ? '1 camera answered.' : `${count} cameras answered.`,
+  stopped: 'Search stopped.',
+  alreadyAdded: 'Already added',
+  unnamed: 'ONVIF camera',
+  noneTitle: 'No cameras answered.',
+  noneReasons: ['ONVIF may be turned off in the camera\'s settings.', 'The camera may be on another network or VLAN.'],
+  docker: 'Homebridge is running in Docker. Network search may need host networking. You can enter the camera\'s address below instead.',
+  notListed: 'Camera not listed?',
+  host: 'IP address or host name',
+  hostPlaceholder: '192.168.1.50',
+  port: 'Port',
+  portPlaceholder: '80',
+  portRange: 'Enter a port from 1 to 65535, or leave it empty.',
+  hostWrong: 'Enter the camera\'s IP address or host name only, such as 192.168.1.50.',
+  checkAddress: 'Check This Address',
+  checking: 'Checking\u2026',
+  noServer: 'The plugin\'s helper process is not running, so previews and ONVIF are unavailable. Editing still works.',
+  username: 'Username',
+  usernamePlaceholder: 'admin',
+  password: 'Password',
+  accountHint: 'Use an account created for ONVIF if your camera has separate ONVIF users.',
+  progress: {
+    'reached': ['Reaching the camera', 'Reached the camera'],
+    'signed-in': ['Signing in', 'Signed in'],
+    'details': ['Reading the camera\'s details', 'Read the camera\'s details'],
+    'streams': ['Reading its streams', 'Read its streams'],
+  } as Record<string, [doing: string, done: string]>,
+  clock: (off: string) => `The camera's clock is ${off} off. Sign-in was adjusted for it; recordings on the camera itself may show the wrong time.`,
+  rejected: 'The camera rejected this user name or password.',
+  noAnswer: (at: string) => `The camera did not answer at ${at}.`,
+  notOnvif: 'This address answered, but not as an ONVIF device.',
+  noVideo: 'This device has no video service. It may be an I/O module.',
+  back: 'Back',
+  continue: 'Continue',
+  mainTitle: 'Main stream (live view and recording)',
+  smallTitle: 'Small stream (motion analysis and quick checks)',
+  none: 'None',
+  oneStream: 'This camera offers one stream.',
+  noSound: 'No sound',
+  h265Note: 'HomeKit needs H.264. Homebridge will convert it, which uses more CPU. Choose an H.264 stream if the camera has one.',
+  onlyH265: 'This camera offers H.265 only. HomeKit needs H.264, so Homebridge converts the video, which takes a lot of CPU; a graphics chip can do it, on the Video tab. The preview can show only What HomeKit gets, as browsers play H.264 only.',
+  useSnapshot: 'Use the camera\'s snapshot address',
+  readingAddresses: 'Reading the stream addresses\u2026',
+  givenHost: (given: string, used: string) => `The camera gave its address as ${given}, which may not be reachable from Homebridge, so ${used} is used, where it answered.`,
+  noSnapshot: 'The camera has no snapshot address, so still pictures come from the video stream.',
+  name: 'Name',
+  sound: 'Send the camera\'s sound to HomeKit',
+  motion: 'Motion sensor, from the camera\'s own detection',
+  doorbell: 'Doorbell',
+  recording: 'Record with HomeKit Secure Video',
+  recordingHint: 'Needs a home hub and an iCloud+ plan.',
+  recordingNeedsTrigger: 'Turn on the motion sensor or the doorbell to record.',
+  previewH265: 'This camera sends H.265, which browsers cannot show. The preview shows What HomeKit gets: the video after Homebridge converts it.',
+} as const
+
+/** A profile's video, as in "H.264 · 1920 × 1080 · 25 fps · 4096 kbit/s". */
+export function profileVideoText(video: { codec: string, width?: number, height?: number, fps?: number, kbps?: number }): string {
+  const codec: Record<string, string> = { H264: 'H.264', H265: 'H.265', HEVC: 'H.265', JPEG: 'MJPEG', MPEG4: 'MPEG-4' }
+  return [
+    codec[video.codec] ?? video.codec,
+    video.width && video.height ? `${video.width} \u00D7 ${video.height}` : undefined,
+    video.fps ? `${video.fps} fps` : undefined,
+    video.kbps ? `${video.kbps} kbit/s` : undefined,
+  ].filter(Boolean).join(' \u00B7 ')
+}
+
+/** A profile's sound, as in "AAC · 16 kHz". */
+export function profileSoundText(audio: { codec: string, sampleRate?: number } | undefined): string {
+  if (!audio) {
+    return onvifAddText.noSound
+  }
+  const codec: Record<string, string> = { 'AAC': 'AAC', 'MP4A-LATM': 'AAC', 'MPEG4-GENERIC': 'AAC', 'G711': 'G.711', 'PCMU': 'G.711 \u00B5-law', 'PCMA': 'G.711 A-law', 'G726': 'G.726' }
+  return [codec[audio.codec] ?? audio.codec, audio.sampleRate ? `${audio.sampleRate / 1000} kHz` : undefined].filter(Boolean).join(' \u00B7 ')
+}
+
 /** A stream address, given as fields, as a URL or as FFmpeg options. */
 export const streamText = {
   modeLabel: 'How the address is given',
