@@ -6,7 +6,7 @@ import { execPath } from 'node:process'
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { FfmpegRun, runningFfmpegCount, stopAllFfmpeg } from './ffmpegRunner.js'
+import { FfmpegRun, killAllFfmpeg, runningFfmpegCount, stopAllFfmpeg } from './ffmpegRunner.js'
 
 // Stand-ins for FFmpeg, named by what they do when asked to stop.
 const scripts = {
@@ -16,6 +16,8 @@ const scripts = {
   stuck: `process.on('SIGTERM', () => {}); process.stdin.resume(); setInterval(() => {}, 1000)`,
   // Exits at once without reading its input.
   quick: `process.stderr.write('line one\\nline two\\n'); process.exit(3)`,
+  // Writes to the extra pipes, as FFmpeg does with -progress pipe:3.
+  piped: `require('node:fs').writeSync(3, 'three'); require('node:fs').writeSync(4, 'four'); process.exit(0)`,
 }
 
 describe('ffmpeg runner', () => {
@@ -69,6 +71,28 @@ describe('ffmpeg runner', () => {
     const run = new FfmpegRun({ path: join(dir, 'missing'), args: [] })
     const exit = await run.exited
     expect(exit.error?.message).toContain('ENOENT')
+    expect(runningFfmpegCount()).toBe(0)
+  })
+
+  it('gives FFmpeg more pipes', async () => {
+    const run = new FfmpegRun({ path: path('piped'), args: [], extraPipes: 2 })
+    const read = (fd: number) => new Promise<string>((resolve) => {
+      let text = ''
+      run.pipe(fd)!.on('data', (data: Buffer) => {
+        text += data
+      }).on('end', () => resolve(text))
+    })
+    expect(await Promise.all([read(3), read(4)])).toEqual(['three', 'four'])
+    expect(await run.exited).toMatchObject({ code: 0 })
+    expect(run.pipe(5)).toBeUndefined()
+    expect(run.pipe(1)).toBeUndefined()
+  })
+
+  it('kills every FFmpeg at once, even one that ignores a request to stop', async () => {
+    const runs = [new FfmpegRun({ path: path('stuck'), args: [] }), new FfmpegRun({ path: path('polite'), args: [] })]
+    await Promise.all(runs.map(run => new Promise(resolve => run.process.once('spawn', resolve))))
+    killAllFfmpeg()
+    expect((await Promise.all(runs.map(run => run.exited))).map(exit => exit.signal)).toEqual(['SIGKILL', 'SIGKILL'])
     expect(runningFfmpegCount()).toBe(0)
   })
 

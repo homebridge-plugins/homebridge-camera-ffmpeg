@@ -1,0 +1,310 @@
+import type { PreviewEvent } from '../protocol.js'
+import type { PreviewLimits } from './preview.js'
+
+import { Buffer } from 'node:buffer'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { execPath } from 'node:process'
+import { fileURLToPath } from 'node:url'
+
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+
+import { previewCommand } from '../../ffmpeg/preview.js'
+import { killAllFfmpeg, runningFfmpegCount } from '../../ffmpegRunner.js'
+import { configuredFfmpeg, PreviewRequestError, PreviewService, quietPreviewRequests } from './preview.js'
+
+const fixtures = fileURLToPath(new URL('./fixtures/', import.meta.url))
+const ffmpegFixtures = fileURLToPath(new URL('../../ffmpeg/fixtures/', import.meta.url))
+
+// A stand-in for FFmpeg that behaves by its source: `-i fake://<behaviour>`.
+function fakeFfmpeg(argsFile: string) {
+  return `#!${execPath}
+const fs = require('node:fs')
+const args = process.argv.slice(2)
+fs.writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify(args))
+const source = args[args.indexOf('-i') + 1]
+const err = line => process.stderr.write(line + '\\n')
+const write = (fd, data) => { try { fs.writeSync(fd, data) } catch {} }
+if (source === 'fake://stubborn') {
+  process.on('SIGTERM', () => {})
+  process.stdin.resume()
+  setInterval(() => {}, 1000)
+} else {
+  process.stdin.on('data', data => String(data).includes('q') && process.exit(0))
+}
+if (source === 'fake://fail') {
+  err("[info] Input #0, rtsp, from 'rtsp://admin:secret@camera/live':")
+  err('[rtsp @ 0x1] [error] method DESCRIBE failed: 401 Unauthorized')
+  err('[in#0 @ 0x2] [error] Error opening input: Server returned 401 Unauthorized (authorization failed)')
+  process.exit(1)
+}
+if (source === 'fake://silent') {
+  err("[info] Input #0, rtsp, from 'rtsp://camera/live':")
+  setInterval(() => {}, 1000)
+}
+if (source === 'fake://stream' || source === 'fake://mulaw') {
+  process.stderr.write(fs.readFileSync(${JSON.stringify(join(ffmpegFixtures, 'homekit-h264-aac.stderr.txt'))}))
+  const video = fs.readFileSync(${JSON.stringify(join(fixtures, 'testsrc-aud.h264'))})
+  const sound = fs.readFileSync(${JSON.stringify(fixtures)} + (source === 'fake://mulaw' ? 'sine-mulaw.mka' : 'sine-opus.mka'))
+  if (args.includes('pipe:4')) write(4, sound)
+  let loops = 0
+  const timer = setInterval(() => {
+    // 20 pictures a tenth of a second: twice as fast as real time, to fill a backlog.
+    write(1, video)
+    if (args.includes('pipe:5')) write(5, Buffer.alloc(3200))
+    write(3, 'frame=' + (++loops * 20) + '\\nfps=25.0\\nbitrate= 299.0kbits/s\\nspeed=1.01x\\nprogress=continue\\n')
+    if (loops === 50) clearInterval(timer)
+  }, 100)
+}
+`
+}
+
+describe('the preview', () => {
+  let dir: string
+  let ffmpeg: string
+  let argsFile: string
+  let events: Array<PreviewEvent>
+  let accept: boolean
+  const services: Array<PreviewService> = []
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'camera-ffmpeg-preview-'))
+    argsFile = join(dir, 'args.json')
+    ffmpeg = join(dir, 'ffmpeg')
+    writeFileSync(ffmpeg, fakeFfmpeg(argsFile))
+    chmodSync(ffmpeg, 0o755)
+  })
+
+  afterEach(async () => {
+    for (const service of services.splice(0)) {
+      service.close()
+    }
+    killAllFfmpeg()
+    await vi.waitFor(() => expect(runningFfmpegCount()).toBe(0))
+  })
+
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  function service(limits: Partial<PreviewLimits> = {}): PreviewService {
+    events = []
+    accept = true
+    const created = new PreviewService({
+      ffmpegPath: () => ffmpeg,
+      send: (event) => {
+        events.push(event)
+        return accept
+      },
+      limits,
+    })
+    services.push(created)
+    return created
+  }
+
+  const body = (source: string, videoConfig: Record<string, unknown> = {}, more: Record<string, unknown> = {}) => ({
+    videoConfig: { source: `-i ${source}`, ...videoConfig },
+    mode: 'homekit',
+    simulate: 'away',
+    stream: 'h264',
+    sound: ['opus', 'aac', 'g711'],
+    ...more,
+  })
+
+  const of = <T extends PreviewEvent['t']>(t: T) => events.filter(event => event.t === t) as Array<Extract<PreviewEvent, { t: T }>>
+  const ended = () => of('end')[0]
+
+  it('runs the live view\'s command with pipes, and sends pictures, sound and figures', async () => {
+    const previews = service()
+    const videoConfig = { audio: true, acodec: 'libopus' }
+    const started = await previews.start(body('fake://stream', videoConfig))
+    expect(started).toMatchObject({ limitSeconds: 60, maxSeconds: 300, video: { vcodec: 'libx264', width: 1280, height: 720, fps: 30, bitrate: 299 } })
+    await vi.waitFor(() => expect(of('video').length).toBeGreaterThan(20))
+
+    expect(JSON.parse(readFileSync(argsFile, 'utf8'))).toEqual(previewCommand({ source: '-i fake://stream', ...videoConfig }, { mode: 'homekit', simulate: 'away', format: 'h264' }).args)
+    const first = of('video')[0]!
+    expect(first).toMatchObject({ id: started.id, n: 1, key: true, i: 0, of: 1 })
+    expect(Buffer.from(first.data, 'base64').subarray(0, 5)).toEqual(Buffer.from([0, 0, 0, 1, 0x09]))
+    expect(of('sound-format')).toEqual([{ id: started.id, t: 'sound-format', format: { codec: 'opus', config: expect.any(String), sampleRate: 24000, channels: 1 } }])
+    expect(of('sound')[0]!.packets.length).toBeGreaterThan(10)
+    await vi.waitFor(() => expect(of('stats').length).toBeGreaterThan(1))
+    expect(of('stats')[0]!.stats.report!.streams[0]).toMatchObject({ direction: 'input', codec: 'h264', width: 1920 })
+    expect(of('stats').at(-1)!.stats.progress).toMatchObject({ speed: 1.01, continuing: true })
+
+    expect(previews.ack({ id: started.id, shown: 20 })).toEqual({ running: true, remainingSeconds: expect.any(Number) })
+    expect(previews.ack({ id: started.id, shown: 20 }).remainingSeconds).toBeGreaterThan(58)
+    expect(previews.stop({ id: started.id })).toEqual({ running: false, remainingSeconds: 0 })
+    expect(ended()).toEqual({ id: started.id, t: 'end', reason: 'stopped' })
+    await vi.waitFor(() => expect(runningFfmpegCount()).toBe(0))
+    // Nothing after the end.
+    expect(events.at(-1)!.t).toBe('end')
+    expect(previews.ack({ id: started.id, shown: 40 })).toEqual({ running: false, remainingSeconds: 0 })
+  })
+
+  it('sends a camera\'s G.711 as it is to a page that decodes it, and as PCM to one that does not', async () => {
+    const previews = service()
+    await previews.start(body('fake://mulaw', { audio: true }, { mode: 'camera' }))
+    await vi.waitFor(() => expect(of('sound').length).toBeGreaterThan(0))
+    expect(of('sound-format')[0]!.format).toEqual({ codec: 'g711', law: 'mu', sampleRate: 8000, channels: 1 })
+    expect(of('pcm')).toEqual([])
+
+    await previews.start(body('fake://mulaw', { audio: true }, { mode: 'camera', sound: ['opus'] }))
+    await vi.waitFor(() => expect(of('pcm').length).toBeGreaterThan(2))
+    expect(of('sound-format').at(-1)!.format).toEqual({ codec: 'pcm', sampleRate: 16000, channels: 1 })
+    expect(Buffer.from(of('pcm').at(-1)!.data, 'base64').length % 2).toBe(0)
+  })
+
+  it('sends AAC-ELD for HomeKit as PCM', async () => {
+    const previews = service()
+    await previews.start(body('fake://stream', { audio: true }))
+    await vi.waitFor(() => expect(of('pcm').length).toBeGreaterThan(1))
+    expect(of('sound-format')[0]!.format).toEqual({ codec: 'pcm', sampleRate: 16000, channels: 1 })
+    expect(of('sound')).toEqual([])
+  })
+
+  it('stops after its time, which the page can extend up to the most', async () => {
+    const previews = service({ stepMs: 400, maxMs: 1000 })
+    const { id } = await previews.start(body('fake://stream'))
+    previews.extend({ id })
+    previews.extend({ id })
+    expect(previews.extend({ id }).remainingSeconds).toBeLessThanOrEqual(1)
+    await vi.waitFor(() => expect(ended()?.reason).toBe('limit'), { timeout: 2000 })
+    await vi.waitFor(() => expect(runningFfmpegCount()).toBe(0))
+  })
+
+  it('stops when the page stops acknowledging pictures', async () => {
+    const previews = service({ heartbeatMs: 300 })
+    const { id } = await previews.start(body('fake://stream'))
+    for (let i = 0; i < 4; i++) {
+      await new Promise(resolve => setTimeout(resolve, 150))
+      expect(previews.ack({ id, shown: 0 }).running).toBe(true)
+    }
+    await vi.waitFor(() => expect(ended()?.reason).toBe('heartbeat'), { timeout: 2000 })
+    await vi.waitFor(() => expect(runningFfmpegCount()).toBe(0))
+  })
+
+  it('runs one at a time', async () => {
+    const previews = service()
+    const first = await previews.start(body('fake://stream'))
+    const second = await previews.start(body('fake://stream'))
+    expect(events.find(event => event.t === 'end')).toEqual({ id: first.id, t: 'end', reason: 'replaced' })
+    expect(previews.ack({ id: first.id, shown: 1 }).running).toBe(false)
+    expect(previews.ack({ id: second.id, shown: 1 }).running).toBe(true)
+    await vi.waitFor(() => expect(runningFfmpegCount()).toBe(1))
+  })
+
+  it('leaves out pictures up to the next keyframe once the page falls behind', async () => {
+    const previews = service({ backlogMs: 150 })
+    await previews.start(body('fake://stream'))
+    await vi.waitFor(() => expect(of('stats').at(-1)?.stats.dropped).toBeGreaterThan(10), { timeout: 4000 })
+    // After a gap, sending starts again at a keyframe.
+    const sent = of('video').map(event => event.n)
+    for (let i = 1; i < sent.length; i++) {
+      if (sent[i]! > sent[i - 1]! + 1) {
+        expect(of('video')[i]!.key).toBe(true)
+      }
+    }
+  })
+
+  it('does not leave out pictures for a page that keeps up', async () => {
+    const previews = service({ backlogMs: 150 })
+    const { id } = await previews.start(body('fake://stream'))
+    const keepUp = setInterval(() => previews.ack({ id, shown: of('video').at(-1)?.n ?? 0 }), 20)
+    await vi.waitFor(() => expect(of('video').length).toBeGreaterThan(100), { timeout: 3000 })
+    clearInterval(keepUp)
+    expect(of('stats').at(-1)!.stats.dropped).toBe(0)
+  })
+
+  it('leaves out pictures up to the next keyframe when the channel is backed up', async () => {
+    const previews = service()
+    await previews.start(body('fake://stream'))
+    accept = false
+    await vi.waitFor(() => expect(of('stats').at(-1)?.stats.dropped).toBeGreaterThan(10))
+  })
+
+  it('sends only keyframes to a page that asks', async () => {
+    const previews = service()
+    const { id } = await previews.start(body('fake://stream'))
+    await vi.waitFor(() => expect(of('video').length).toBeGreaterThan(0))
+    previews.ack({ id, shown: 0, keyframesOnly: true })
+    const from = of('video').length
+    await vi.waitFor(() => expect(of('video').length).toBeGreaterThan(from + 5))
+    expect(of('video').slice(from).every(event => event.key)).toBe(true)
+  })
+
+  it('fails with FFmpeg\'s last lines, passwords hidden', async () => {
+    const previews = service()
+    await previews.start(body('fake://fail'))
+    await vi.waitFor(() => expect(ended()).toBeDefined())
+    expect(ended()).toMatchObject({ reason: 'failed', failure: { exit: { code: 1, signal: null } } })
+    const output = ended()!.failure!.output
+    expect(output.at(-1)).toContain('401 Unauthorized')
+    expect(output.join('\n')).toContain('rtsp://admin:***@camera/live')
+    expect(output.join('\n')).not.toContain('secret')
+  })
+
+  it('fails when no picture arrives in time, saying whether FFmpeg reached the camera', async () => {
+    const previews = service({ firstPictureMs: 300 })
+    await previews.start(body('fake://silent'))
+    await vi.waitFor(() => expect(ended()).toBeDefined(), { timeout: 2000 })
+    expect(ended()!.failure).toMatchObject({ noPicture: { connected: true, seconds: 0.3 } })
+    await vi.waitFor(() => expect(runningFfmpegCount()).toBe(0))
+  })
+
+  it('fails when FFmpeg is not there', async () => {
+    events = []
+    const previews = new PreviewService({ ffmpegPath: () => join(dir, 'missing'), send: event => events.push(event) > 0 })
+    services.push(previews)
+    await previews.start(body('fake://stream'))
+    await vi.waitFor(() => expect(ended()).toBeDefined())
+    expect(ended()!.failure!.exit!.error).toContain('ENOENT')
+  })
+
+  it('leaves no FFmpeg behind when the server closes, not even one that ignores a request to stop', async () => {
+    const previews = service()
+    await previews.start(body('fake://stubborn'))
+    await vi.waitFor(() => expect(readFileSync(argsFile, 'utf8')).toContain('stubborn'))
+    previews.close()
+    killAllFfmpeg()
+    await vi.waitFor(() => expect(runningFfmpegCount()).toBe(0), { timeout: 500 })
+  })
+
+  it('takes only requests it can run', async () => {
+    const previews = service()
+    for (const bad of [undefined, {}, { ...body('x'), videoConfig: { source: ' ' } }, body('fake://stream', {}, { mode: 'other' }), body('fake://stream', {}, { simulate: 'toString' }), body('fake://stream', {}, { stream: 'mjpeg' })]) {
+      await expect(previews.start(bad)).rejects.toBeInstanceOf(PreviewRequestError)
+    }
+    expect(runningFfmpegCount()).toBe(0)
+    expect(previews.ack({ id: 'nobody', shown: 1 })).toEqual({ running: false, remainingSeconds: 0 })
+    expect(previews.stop(null)).toEqual({ running: false, remainingSeconds: 0 })
+  })
+})
+
+describe('the preview\'s FFmpeg', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'camera-ffmpeg-config-'))
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('is the one the saved config names, or the plugin\'s own', async () => {
+    const config = join(dir, 'config.json')
+    writeFileSync(config, JSON.stringify({ platforms: [{ platform: 'Other', videoProcessor: '/other' }, { platform: 'Camera-ffmpeg', videoProcessor: '/opt/ffmpeg' }] }))
+    expect(await configuredFfmpeg(config, '/bundled')).toBe('/opt/ffmpeg')
+    writeFileSync(config, JSON.stringify({ platforms: [{ platform: 'Camera-ffmpeg', cameras: [] }] }))
+    expect(await configuredFfmpeg(config, '/bundled')).toBe('/bundled')
+    writeFileSync(config, '{ not json')
+    expect(await configuredFfmpeg(config, '/bundled')).toBe('/bundled')
+    expect(await configuredFfmpeg(undefined, '/bundled')).toBe('/bundled')
+  })
+})
+
+describe('the server\'s log', () => {
+  it('leaves out the preview\'s requests, which come every second', () => {
+    const lines: Array<Array<unknown>> = []
+    const target = { log: (...args: Array<unknown>) => lines.push(args) }
+    quietPreviewRequests(target)
+    target.log('Incoming Request:', '/preview/ack')
+    target.log('Incoming Request:', '/runtime')
+    target.log('something else')
+    expect(lines).toEqual([['Incoming Request:', '/runtime'], ['something else']])
+  })
+})

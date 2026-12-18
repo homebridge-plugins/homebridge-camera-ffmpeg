@@ -1,7 +1,14 @@
+import type { PreviewEvent } from './protocol.js'
+
+import process from 'node:process'
+
 import { HomebridgePluginUiServer } from '@homebridge/plugin-ui-utils'
 
-import { getVersion, PLUGIN_NAME } from '../settings.js'
+import { killAllFfmpeg } from '../ffmpegRunner.js'
+import { ffmpegPathString, getVersion, PLUGIN_NAME } from '../settings.js'
+import { PREVIEW_EVENT, PREVIEW_PATHS } from './protocol.js'
 import { cachedAccessories } from './server/cachedAccessories.js'
+import { configuredFfmpeg, PreviewService, quietPreviewRequests } from './server/preview.js'
 import { runtimeAnswer } from './server/runtime.js'
 
 /**
@@ -9,11 +16,40 @@ import { runtimeAnswer } from './server/runtime.js'
  * it when they close it. What it does is in ./server, as functions that can be tested without it.
  */
 class PluginUiServer extends HomebridgePluginUiServer {
+  private readonly previews = new PreviewService({
+    ffmpegPath: () => configuredFfmpeg(this.homebridgeConfigPath, ffmpegPathString),
+    send: event => this.sendPreviewEvent(event),
+  })
+
   constructor() {
     super()
+    quietPreviewRequests()
     this.onRequest('/runtime', () => runtimeAnswer(this.homebridgeStoragePath, getVersion()))
     this.onRequest('/cachedAccessories', () => cachedAccessories(this.homebridgeStoragePath, PLUGIN_NAME))
+    this.onRequest(PREVIEW_PATHS.start, body => this.previews.start(body))
+    this.onRequest(PREVIEW_PATHS.ack, body => this.previews.ack(body))
+    this.onRequest(PREVIEW_PATHS.extend, body => this.previews.extend(body))
+    this.onRequest(PREVIEW_PATHS.stop, body => this.previews.stop(body))
+    // The Homebridge UI sends SIGTERM when the page closes (plugin-ui-utils turns a closed channel
+    // into one too). No FFmpeg may outlive the server: kill them, then exit, which a handler for
+    // SIGTERM must now do itself.
+    process.on('SIGTERM', () => {
+      this.previews.close()
+      killAllFfmpeg()
+      process.exit(0)
+    })
     this.ready()
+  }
+
+  /**
+   * pushEvent, with the answer it drops: process.send() returns false when the channel to the
+   * Homebridge UI is backed up, which is when the preview should send less.
+   */
+  private sendPreviewEvent(event: PreviewEvent): boolean {
+    if (!process.send || !process.connected) {
+      return true
+    }
+    return process.send({ action: 'stream', payload: { event: PREVIEW_EVENT, data: event } })
   }
 }
 

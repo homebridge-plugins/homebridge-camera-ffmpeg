@@ -1,4 +1,5 @@
 import type { ChildProcess } from 'node:child_process'
+import type { Readable } from 'node:stream'
 
 import { spawn } from 'node:child_process'
 import os from 'node:os'
@@ -24,6 +25,8 @@ export interface FfmpegRunOptions {
   quitOnStdin?: boolean
   /** Called with each line FFmpeg writes on stderr. */
   onStderrLine?: (line: string) => void
+  /** How many more pipes FFmpeg gets after stderr, as fd 3, 4…, for outputs such as `pipe:3`. */
+  extraPipes?: number
 }
 
 export interface FfmpegExit {
@@ -52,7 +55,12 @@ export class FfmpegRun {
     this.quitOnStdin = options.quitOnStdin !== false
     this.process = spawn(options.path, options.args, {
       env,
-      stdio: [options.stdin === false ? 'ignore' : 'pipe', options.stdout === false ? 'ignore' : 'pipe', 'pipe'],
+      stdio: [
+        options.stdin === false ? 'ignore' : 'pipe',
+        options.stdout === false ? 'ignore' : 'pipe',
+        'pipe',
+        ...Array.from({ length: options.extraPipes ?? 0 }, () => 'pipe' as const),
+      ],
     })
     running.add(this)
     // Writing to FFmpeg after it exits fails with EPIPE. Without this listener, that would crash Homebridge.
@@ -74,6 +82,11 @@ export class FfmpegRun {
         resolve({ code, signal, error })
       })
     })
+  }
+
+  /** One of the extra pipes, by its file descriptor: 3 for `pipe:3`. */
+  pipe(fd: number): Readable | undefined {
+    return fd > 2 ? (this.process.stdio[fd] as Readable | null | undefined) ?? undefined : undefined
   }
 
   /** Whether FFmpeg is still running. */
@@ -121,6 +134,16 @@ export class FfmpegRun {
 export function stopAllFfmpeg(): void {
   for (const run of running) {
     run.stop()
+  }
+}
+
+/**
+ * Kills every FFmpeg that is still running, at once: for a process that is about to exit, which
+ * would not be there to kill one that ignored a request to stop.
+ */
+export function killAllFfmpeg(): void {
+  for (const run of running) {
+    run.kill()
   }
 }
 

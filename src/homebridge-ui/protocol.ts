@@ -1,0 +1,108 @@
+/**
+ * What the settings page and its server say to each other about a preview. The page asks with
+ * requests (`homebridge.request(path, body)`); the server answers them and sends the pictures,
+ * sound and figures as `preview` events (`pushEvent`). Both carry JSON only, so media is base64.
+ *
+ * Types and constants only: both sides import this file.
+ */
+import type { PreviewMode, PreviewSimulation, PreviewStreamFormat } from '../ffmpeg/preview.js'
+import type { Progress, StreamReport } from '../ffmpeg/probe.js'
+
+export type { PreviewMode, PreviewSimulation, PreviewStreamFormat }
+
+/** The name of the server's events about a preview. */
+export const PREVIEW_EVENT = 'preview'
+
+export const PREVIEW_PATHS = {
+  start: '/preview/start',
+  /** Every second while a preview runs: what the page has shown. It also keeps the preview alive. */
+  ack: '/preview/ack',
+  extend: '/preview/extend',
+  stop: '/preview/stop',
+} as const
+
+/** Sound the page can decode itself, from packets; the server sends PCM for anything else. */
+export type SoundCodec = 'opus' | 'aac' | 'g711'
+
+export interface PreviewStartBody {
+  /** The camera's videoConfig as the page has it, saved or not. */
+  videoConfig: Record<string, unknown>
+  mode: PreviewMode
+  simulate: PreviewSimulation
+  /** The video format the page's player takes. */
+  stream: PreviewStreamFormat
+  sound: Array<SoundCodec>
+}
+
+export interface PreviewStarted {
+  id: string
+  /** How long the preview runs unless extended, and the most it can be extended to. */
+  limitSeconds: number
+  maxSeconds: number
+  /** The video as the live view sends it; 0 means the camera's own value. */
+  video: { vcodec: string, width: number, height: number, fps: number, bitrate: number }
+}
+
+export interface PreviewAckBody {
+  id: string
+  /** The number of the last picture the page showed. */
+  shown: number
+  /** The page cannot keep up: send only keyframes. */
+  keyframesOnly?: boolean
+}
+
+export interface PreviewAckAnswer {
+  /** False once the preview has ended, or for a preview that is not this server's. */
+  running: boolean
+  remainingSeconds: number
+}
+
+export interface PreviewIdBody {
+  id: string
+}
+
+/**
+ * Why a preview ended: the page asked (`stopped`), its time was up (`limit`), the page stopped
+ * acknowledging pictures (`heartbeat`), another preview started in its place (`replaced`), FFmpeg
+ * finished as at the end of a file (`finished`), or it failed.
+ */
+export type PreviewEndReason = 'stopped' | 'limit' | 'heartbeat' | 'replaced' | 'finished' | 'failed'
+
+export interface PreviewFailure {
+  /** FFmpeg's exit, when it exited. */
+  exit?: { code: number | null, signal: string | null, error?: string }
+  /** No picture arrived in time; `connected` says whether FFmpeg had opened the camera's stream. */
+  noPicture?: { connected: boolean, seconds: number }
+  /** The last lines FFmpeg wrote, passwords hidden. */
+  output: Array<string>
+}
+
+/** How the sound arrives: as packets of a codec the page decodes, or as PCM. */
+export type PreviewSoundFormat
+  = | { codec: 'opus' | 'aac', config?: string, sampleRate?: number, channels?: number }
+    | { codec: 'g711', law: 'mu' | 'a', sampleRate: number, channels: number }
+    | { codec: 'pcm', sampleRate: number, channels: 1 }
+
+export interface PreviewStats {
+  progress?: Progress
+  /** What FFmpeg found and made, once it says. */
+  report?: StreamReport
+  /** Milliseconds from the start to the first picture. */
+  firstPictureMs?: number
+  /** Pictures the server left out to catch up. */
+  dropped: number
+  /** Pictures sent. */
+  sent: number
+}
+
+export type PreviewEvent
+  /** Part `i` of `of` of picture `n`, H.264 Annex B; `at` is when the server sent it. */
+  = | { id: string, t: 'video', n: number, key: boolean, i: number, of: number, at: number, data: string }
+  /** The sound's format, before its first data. */
+    | { id: string, t: 'sound-format', format: PreviewSoundFormat }
+  /** Sound packets, each with its time in milliseconds. */
+    | { id: string, t: 'sound', packets: Array<[number, string]> }
+  /** 16-bit little-endian PCM. */
+    | { id: string, t: 'pcm', data: string }
+    | { id: string, t: 'stats', stats: PreviewStats }
+    | { id: string, t: 'end', reason: PreviewEndReason, failure?: PreviewFailure }
