@@ -11,7 +11,15 @@ import { signal } from '@preact/signals'
 /** The part of the server's `/runtime` answer the page uses. */
 interface RuntimeInfo {
   running?: { ffmpeg?: { encoders?: Array<string> } }
+  /** The running plugin is the page's version and offers HomeKit's newer camera form. */
+  modernCamera?: boolean
 }
+
+/**
+ * Whether this release has HomeKit's newer camera form (HKSV3) to offer. It comes in 4.5.0; until
+ * then the place kept for it stays empty, whatever the running plugin says.
+ */
+export const MODERN_CAMERA_FORM = false
 
 let asked = false
 const runtime = signal<RuntimeInfo | undefined>(undefined)
@@ -31,6 +39,14 @@ export function loadRuntime(host: Host): void {
 /** The encoders of the FFmpeg the running plugin uses; undefined when that is not known. */
 export function knownEncoders(): ReadonlyArray<string> | undefined {
   return runtime.value?.running?.ffmpeg?.encoders
+}
+
+/**
+ * Whether the page shows the place kept for HomeKit's newer camera form: only in a release that has
+ * it, and only when the running plugin says it offers it.
+ */
+export function modernCameraShown(released: boolean = MODERN_CAMERA_FORM): boolean {
+  return released && runtime.value?.modernCamera === true
 }
 
 /** Keeps what a preview found in a stream address. */

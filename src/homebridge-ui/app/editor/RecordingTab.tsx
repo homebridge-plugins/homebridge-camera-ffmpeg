@@ -1,10 +1,12 @@
 import type { JSX } from 'preact'
 
+import type { Host } from '../host.js'
 import type { Store } from '../store.js'
 
 import { cameraAt, CONTROLS, MQTT_KEYS, valueIn } from '../../../config/controls.js'
 import { Icon } from '../icons.js'
 import { recordingTabText as t } from '../strings.js'
+import { ModernCameraSlot } from './ModernCameraSlot.js'
 import { SwitchRow } from './rows.js'
 
 /**
@@ -35,7 +37,7 @@ function Need({ met, label, missing }: { met: boolean | undefined, label: string
 }
 
 /** The Recording tab: HomeKit Secure Video, with what it needs checked as the user goes. */
-export function RecordingTab({ store, index }: { store: Store, index: number }): JSX.Element {
+export function RecordingTab({ store, host, index }: { store: Store, host: Host, index: number }): JSX.Element {
   const draft = store.draft.value
   const camera = cameraAt(draft, index)
   const recording = CONTROLS['recording.recording']
@@ -44,6 +46,7 @@ export function RecordingTab({ store, index }: { store: Store, index: number }):
   const sensor = valueIn(camera, ['motion']) === true || valueIn(camera, ['doorbell']) === true
   return (
     <div class="cf-rows">
+      <ModernCameraSlot host={host} place="recording" />
       <SwitchRow
         label={t.recording}
         checked={on}
