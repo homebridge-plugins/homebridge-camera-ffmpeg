@@ -23,6 +23,8 @@ The plugin sends nothing by itself. Before you post, check that the text holds n
 
 iSpyConnect [maintains a large database](https://www.ispyconnect.com/sources.aspx) of camera manufacturers, supported methods (MJPEG, FFMPEG, RTSP), and the necessary URLs for accessing video, audio, and stills. If you don’t know that information, iSpyConnect is a great place to start. A camera that answers ONVIF gives its addresses itself: see [ONVIF]({{ site.baseurl }}/onvif/).
 
+Talking back through an ONVIF, TP-Link or Hikvision camera needs no FFmpeg output options or script any more: see [Talking Back Through the Camera]({{ site.baseurl }}/configuration/#talking-back-through-the-camera). Share a Working Configuration leaves `talkback` and `returnAudioTarget` out, as they hold the camera's own address.
+
 Keep in mind that many configs on this site were written for older versions of the plugin, and may require tweaks for the current version. Also, while many of these configs use the `-re` setting in the source, the FFmpeg developers recommend against using that for live sources, so I'd suggest first trying without that set. If you have any updates for any of these configs, please open an issue on the GitHub page.
 
 ### The List

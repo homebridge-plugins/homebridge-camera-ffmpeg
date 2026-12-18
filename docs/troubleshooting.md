@@ -77,10 +77,24 @@ SEND TEST MOTION, RING TEST DOORBELL and SEND TO HOMEKIT reach the running plugi
 - "This event's MQTT trigger is a pattern, so there is no message to send. Turn on Events over HTTP to test from here."
 - "Sent to the broker at … on …": the broker took the message. HomeKit shows the event only if the running plugin is connected to the same broker.
 
-PLAY TEST TONE:
+PLAY TEST TONE, through FFmpeg output options (Other):
 
 - "FFmpeg did not finish sending the tone. Check the address and port in the speaker output."
 - "FFmpeg could not send the tone: …", followed by FFmpeg's own message. The speaker output's options differ by brand.
+
+PLAY TEST TONE, through a camera speaker the plugin talks to itself:
+
+- "Nothing answered at …": nothing took the connection at that address and port. Check the camera's address, that it is on, and the port under Use another address or sign-in.
+- "The camera at … did not answer in time.": something took the connection but did not answer as the camera should. Check the port: a TP-Link camera with older firmware takes TP-Link, older firmware (port 8800).
+- "The camera refused the user name or password.": the plugin signs in as the stream address does, or with the ONVIF sign-in. Set the speaker's own user name and password under Use another address or sign-in if they differ. Cameras lock an account for a while after several wrong passwords.
+- "The camera has no ONVIF audio backchannel, or none in G.711.": the camera does not offer talking back over ONVIF. Choose its brand's type, or Other.
+- "The camera did not take talking back this way." or "… on port 8800.": a TP-Link camera takes one of the two TP-Link types, depending on its firmware; try the other.
+- "The camera refused two-way audio on this channel, or does not use G.711.": check the channel, that two-way audio is on in the camera's own settings, and that its audio encoding for two-way audio is G.711.
+- "The stream address names no camera to talk to.": enter the speaker host under Use another address or sign-in.
+
+#### When talking back fails during a live view
+
+The log says so in one line, with the camera's name and the kind of failure, and the live view goes on without talking back: `unreachable` (nothing answered, or the connection broke), `timeout` (the camera did not answer in time), `auth` (the camera refused the user name or password) or `unsupported` (the camera does not take talking back this way, as for the test tone above). A TP-Link camera that drops the connection is connected again, and the log says so once. Only one viewer talks at a time; a second live view at the same time has no microphone. Turn on Log FFmpeg output for talk-back (`debugReturn`) on the Advanced tab to see each step.
 
 TEST CONNECTION, for the MQTT broker:
 
