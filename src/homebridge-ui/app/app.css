@@ -1733,11 +1733,13 @@ video.cf-preview-canvas {
   font-size: 12.6px;
 }
 
+/* list-group keeps the Homebridge UI's padding for lists in a dialog off these. */
 .cf-model-list,
 .cf-model-more {
   margin: 0;
   padding: 0;
   list-style: none;
+  border-radius: 0;
 }
 
 .cf-model-list > li,

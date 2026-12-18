@@ -82,7 +82,7 @@ function Results({ result, query, onChoose, onManual }: { result: SearchResult, 
             <span>{t.columns.stream}</span>
             <span>{t.columns.source}</span>
           </div>
-          <ul class="cf-model-list">
+          <ul class="list-group cf-model-list">
             {shown.map(({ template }) => (
               <li key={template.id}>
                 <button type="button" class="cf-model-row" onClick={() => onChoose(template)}>
@@ -95,7 +95,7 @@ function Results({ result, query, onChoose, onManual }: { result: SearchResult, 
           </ul>
         </>
       )}
-      <ul class="cf-model-more">
+      <ul class="list-group cf-model-more">
         {pattern && !patternListed && (
           <li>
             <button type="button" class="cf-model-more-row" onClick={() => onChoose(pattern)}>
