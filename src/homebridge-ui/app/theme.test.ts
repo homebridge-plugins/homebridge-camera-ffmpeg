@@ -1,4 +1,8 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { accentColours, ACCENTS, contrast, followHostTheme, parseColour, readHostTheme, TEXT_CONTRAST } from './theme.js'
@@ -153,5 +157,26 @@ describe('the theme\'s colours', () => {
 
   it('keeps an accent that reads already as it is', () => {
     expect(accentColours([103, 58, 183], false).text).toBe('rgb(103, 58, 183)')
+  })
+})
+
+describe('the blue Bootstrap brings', () => {
+  // Read from disk: the page's style sheet is not loaded here.
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'app.css'), 'utf8')
+  const rule = (selector: string): string => {
+    const at = css.indexOf(`${selector} {`)
+    return at === -1 ? '' : css.slice(at, css.indexOf('}', at))
+  }
+
+  it('gives way to the theme on checked and focused controls, and on the browser\'s own', () => {
+    expect(rule('.cf-app .form-check-input[type="checkbox"]:indeterminate')).toContain('background-color: var(--cf-accent)')
+    expect(css).toMatch(/\.cf-app \.form-check-input:checked,\s*\.cf-app \.form-check-input\[type="checkbox"\]:indeterminate \{/)
+    expect(rule('.cf-app .form-check-input:focus')).toContain('rgba(var(--cf-accent-rgb), 0.25)')
+    expect(rule('.cf-app[data-bs-theme]')).toContain('accent-color: var(--cf-accent)')
+    expect(rule('.cf-app[data-bs-theme]')).toContain('--bs-focus-ring-color: rgba(var(--cf-accent-rgb), 0.25)')
+  })
+
+  it('is written nowhere in the page\'s own styles', () => {
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/#0d6efd|#86b7fe|13,\s*110,\s*253/i)
   })
 })

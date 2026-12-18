@@ -49,6 +49,49 @@
   opacity: 1 !important;
 }
 
+/*
+ * Bootstrap's own controls in the theme's colour. Bootstrap paints a checked box, radio button or
+ * switch, and the ring round a focused field, in its own blue (#0d6efd) whatever the theme; the
+ * Homebridge UI's style sheets come after this one, so these rules win by being more specific.
+ */
+.cf-app[data-bs-theme] {
+  /* The browser's own check boxes and radio buttons, such as the preview's, take it too. */
+  accent-color: var(--cf-accent);
+  --bs-primary: var(--cf-accent);
+  --bs-primary-rgb: var(--cf-accent-rgb);
+  --bs-link-color: var(--cf-accent-text);
+  --bs-link-hover-color: var(--cf-accent-text);
+  --bs-focus-ring-color: rgba(var(--cf-accent-rgb), 0.25);
+}
+
+.cf-app .form-check-input:checked,
+.cf-app .form-check-input[type="checkbox"]:indeterminate {
+  border-color: var(--cf-accent);
+  background-color: var(--cf-accent);
+}
+
+.cf-app .form-control:focus,
+.cf-app .form-select:focus,
+.cf-app .form-check-input:focus {
+  border-color: color-mix(in srgb, var(--cf-accent) 50%, #ffffff);
+  box-shadow: 0 0 0 0.25rem rgba(var(--cf-accent-rgb), 0.25);
+}
+
+/* The knob of a focused switch that is off stays grey, as it is unfocused, rather than light blue. */
+.cf-app .form-switch .form-check-input:focus:not(:checked) {
+  --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='rgba%280, 0, 0, 0.25%29'/%3e%3c/svg%3e");
+}
+
+.cf-app[data-bs-theme="dark"] .form-switch .form-check-input:focus:not(:checked) {
+  --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='rgba%28255, 255, 255, 0.25%29'/%3e%3c/svg%3e");
+}
+
+/* A heading the page moves focus to shows the theme's ring, not the browser's. */
+.cf-app [tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--cf-accent-text);
+  outline-offset: 2px;
+}
+
 /* Nothing slides, fades or spins for someone whose system asks for less motion. */
 @media (prefers-reduced-motion: reduce) {
   .cf-app *,
