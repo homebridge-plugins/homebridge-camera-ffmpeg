@@ -223,6 +223,269 @@
   margin: 0;
 }
 
+.cf-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+}
+
+/* The preview: the picture, and beside it its options and figures. */
+.cf-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.cf-preview-screen {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #000000;
+  color: #ffffff;
+}
+
+.cf-preview-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.cf-preview-dim .cf-preview-canvas {
+  opacity: 0.35;
+}
+
+.cf-preview-message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 16px;
+  text-align: center;
+}
+
+.cf-preview-hint {
+  max-width: 340px;
+  font-size: 12.6px;
+  line-height: 18px;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.cf-preview-play {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  padding: 0 0 0 4px;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+/* A failure says more than the picture has room for: the panel grows to hold it. */
+.cf-preview-screen.cf-preview-has-failure {
+  aspect-ratio: auto;
+  min-height: 225px;
+}
+
+.cf-preview-has-failure .cf-preview-canvas {
+  display: none;
+}
+
+.cf-preview-failed {
+  position: static;
+  min-height: 225px;
+  padding: 16px;
+}
+
+.cf-preview-error-icon {
+  color: #ef9a9a;
+}
+
+.cf-preview-title {
+  font-weight: 500;
+}
+
+.cf-preview-line {
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-size: 11.5px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.cf-preview-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.cf-preview-output {
+  max-height: 240px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  color: #e0e0e0;
+  font-size: 11px;
+  line-height: 15px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cf-preview-top,
+.cf-preview-bottom {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cf-preview-top {
+  top: 8px;
+}
+
+.cf-preview-bottom {
+  bottom: 8px;
+  justify-content: flex-end;
+}
+
+.cf-preview-notice {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 48px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.7);
+  font-size: 12.6px;
+  line-height: 18px;
+}
+
+.cf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.cf-chip-live::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #e53935;
+}
+
+.cf-preview-screen .btn-control {
+  padding: 2px 10px;
+  border: 0;
+  background: rgba(0, 0, 0, 0.6);
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.cf-preview-message .btn-control {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.cf-preview-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cf-preview-options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.cf-radio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.cf-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+}
+
+.cf-select > span {
+  flex-shrink: 0;
+}
+
+.cf-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  font-size: 12.6px;
+  line-height: 20px;
+}
+
+.cf-stat {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  column-gap: 8px;
+}
+
+.cf-stat dt {
+  font-weight: 400;
+  color: var(--cf-muted);
+}
+
+.cf-stat dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.cf-stat-warning {
+  color: var(--cf-attention);
+}
+
+.cf-stat-warning-text {
+  color: var(--cf-attention);
+}
+
+@media (max-width: 767.98px) {
+  .cf-preview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* A phone: the actions get a line of their own and each camera takes two lines. */
 @media (max-width: 575.98px) {
   .cf-head .cf-actions {

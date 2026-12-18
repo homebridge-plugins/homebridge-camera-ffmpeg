@@ -3,6 +3,7 @@
  * translated later. The Homebridge UI shows button labels in capitals.
  */
 import type { CameraAddress, CameraRow } from '../../config/summary.js'
+import type { FailureKind, PreviewMode } from '../protocol.js'
 
 export const text = {
   cameras: 'Cameras',
@@ -50,4 +51,131 @@ export function addressText(address: CameraAddress): string {
     default:
       return ''
   }
+}
+
+/** The preview panel's words. */
+export const previewText = {
+  start: 'Start Preview',
+  startHint: 'Opens one connection to the camera for up to 60 seconds.',
+  loading: 'Loading the video decoder…',
+  connecting: (seconds: number) => `Connecting to the camera… ${seconds} s`,
+  stillTrying: 'Still trying. Some cameras take a while to send the first picture.',
+  cancel: 'Cancel',
+  stop: 'Stop',
+  live: 'Live',
+  extend: '+60 s',
+  extendLabel: 'Play 60 seconds longer',
+  timeLeft: 'Time left',
+  keyframesOnly: 'This browser cannot decode every picture in time, so the preview shows keyframes only.',
+  settingsChanged: 'Settings changed.',
+  restart: 'Restart Preview',
+  startAgain: 'Start Again',
+  tryAgain: 'Try Again',
+  showOutput: 'Show FFmpeg Output',
+  hideOutput: 'Hide FFmpeg Output',
+  copy: 'Copy',
+  copied: 'Copied.',
+  copyFailed: 'Select the text and copy it.',
+  simulate: 'Simulate',
+  mode: 'Preview',
+  modes: {
+    homekit: 'What HomeKit gets',
+    camera: 'Camera stream only',
+  },
+  modeHints: {
+    homekit: 'Runs the same FFmpeg command as a live view in the Home app.',
+    camera: 'Shows the camera\'s own stream, passed through, with nothing converted.',
+  },
+  simulations: {
+    phone: 'iPhone or iPad · 1920 × 1080',
+    away: 'Away from home · 1280 × 720',
+    small: 'Small view · 640 × 360',
+    watch: 'Apple Watch · 320 × 240',
+  },
+  stats: {
+    input: 'Input',
+    inputSound: 'Input sound',
+    output: 'Output',
+    encoder: 'Encoder',
+    firstPicture: 'First picture',
+    dropped: 'Dropped',
+    player: 'Player',
+  },
+  none: 'None',
+  passedThrough: 'Passed through',
+  slowEncoder: (speed: string) => `This computer cannot convert the video fast enough (${speed}). Choose a smaller picture or pass the video through.`,
+  players: {
+    hardware: 'Hardware decoder',
+    browser: 'Browser decoder',
+  },
+  playerHints: {
+    hardware: 'The browser\'s own video decoder.',
+    browser: 'A video decoder that runs in this page. Browsers lend a page their own decoder only over HTTPS.',
+  },
+  ended: {
+    limit: (seconds: number) => `Preview stopped after ${seconds < 120 ? `${seconds} seconds` : `${Math.round(seconds / 60)} minutes`}.`,
+    stopped: 'Preview stopped.',
+    hidden: 'Preview stopped while the page was in the background.',
+    heartbeat: 'Preview stopped because the page stopped answering.',
+    replaced: 'Preview stopped because another one started.',
+    finished: 'The stream ended.',
+  },
+} as const
+
+/** Why a preview failed, and what to do about it. */
+export function failureText(failure: { kind: FailureKind, host?: string, encoder?: string, codec?: string, path?: string }, mode: PreviewMode): { title: string, hint?: string } {
+  const rtspTcp = 'If the camera\'s address is RTSP, try -rtsp_transport tcp before -i.'
+  switch (failure.kind) {
+    case 'auth':
+      return { title: 'The camera rejected the user name or password.', hint: 'Check the user name and password in the camera\'s address.' }
+    case 'unreachable':
+      return { title: failure.host ? `Could not reach the camera at ${failure.host}.` : 'Could not reach the camera.', hint: 'Check the address and that the camera is on.' }
+    case 'not-found':
+      return { title: 'The camera does not have a stream at this path.', hint: 'Check the path in the camera\'s address.' }
+    case 'busy':
+      return { title: 'The camera refused another connection.', hint: 'It may already have as many viewers as it allows.' }
+    case 'encoder':
+      return { title: `This FFmpeg does not have the encoder "${failure.encoder ?? '?'}".`, hint: 'Choose another encoder for this camera\'s video.' }
+    case 'h265':
+    case 'not-h264': {
+      const codec = failure.kind === 'h265' ? 'H.265' : codecName(failure.codec ?? '')
+      return mode === 'camera'
+        ? { title: `The camera sends ${codec}. This preview shows H.264 only.`, hint: 'Choose What HomeKit gets to see the video as HomeKit gets it.' }
+        : { title: `The camera sends ${codec}, and the video is passed through. HomeKit needs H.264.`, hint: 'Let FFmpeg convert the video: choose an encoder instead of copy.' }
+    }
+    case 'no-sound':
+      return { title: 'The camera\'s stream has no sound.', hint: 'Turn sound off for this camera, or turn it on in the camera.' }
+    case 'unreadable':
+      return { title: 'The stream could not be understood.', hint: rtspTcp }
+    case 'no-picture':
+      return { title: 'Connected, but no picture arrived.', hint: rtspTcp }
+    case 'ffmpeg-missing':
+      return { title: failure.path ? `FFmpeg was not found at ${failure.path}.` : 'FFmpeg was not found.', hint: 'Check the FFmpeg path in the plugin\'s settings.' }
+    case 'slow-browser':
+      return { title: 'This browser cannot decode the video fast enough.', hint: 'Choose a smaller picture under Simulate, or open the Homebridge UI over HTTPS to use the hardware decoder.' }
+    case 'no-player':
+      return { title: 'This browser cannot play the preview.', hint: 'Use a current Chrome, Edge, Firefox or Safari.' }
+    default:
+      return { title: 'The preview failed.' }
+  }
+}
+
+/** A codec as people know it, from FFmpeg's name for it. */
+export function codecName(codec: string): string {
+  const names: Record<string, string> = {
+    h264: 'H.264',
+    hevc: 'H.265',
+    aac: 'AAC',
+    opus: 'Opus',
+    mjpeg: 'MJPEG',
+    mpeg4: 'MPEG-4',
+    pcm_mulaw: 'G.711 µ-law',
+    pcm_alaw: 'G.711 A-law',
+    libx264: 'H.264',
+    libfdk_aac: 'AAC',
+    rawvideo: 'Uncompressed',
+    wrapped_avframe: 'Uncompressed',
+    pcm_s16le: 'PCM',
+  }
+  return names[codec] ?? codec.toUpperCase()
 }

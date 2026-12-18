@@ -21,6 +21,13 @@ const SHAPES = {
     </>
   ),
   close: <path d="M18 6L6 18M6 6l12 12" />,
+  play: <path d="M8 5v14l11-7z" />,
+  error: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v6M12 16.5h.01" />
+    </>
+  ),
 } satisfies Record<string, JSX.Element>
 
 export type IconName = keyof typeof SHAPES
