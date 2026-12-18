@@ -1,0 +1,345 @@
+/**
+ * Cuts the preview's FFmpeg output into pieces the page can use: H.264 into access units (one
+ * picture each) and Matroska sound into packets, and both into messages small enough for the
+ * Homebridge UI's channel, which carries JSON only and at most 1 MB a message.
+ */
+import { Buffer } from 'node:buffer'
+
+const START_CODE = Buffer.from([0, 0, 1])
+
+/** NAL unit types (H.264 table 7-1) that the splitter looks at. */
+const NAL = { slice: 1, idr: 5, sei: 6, sps: 7, pps: 8, aud: 9 } as const
+
+/** One picture of H.264, Annex B, start codes included. */
+export interface AccessUnit {
+  data: Buffer
+  /** It holds an IDR picture: decoding can start here. */
+  key: boolean
+}
+
+/**
+ * Splits an H.264 Annex B stream into access units as it arrives. The preview's command puts an
+ * access unit delimiter before each picture; a stream without them is split where a new picture's
+ * first slice, or a parameter set or SEI after a slice, begins.
+ */
+export class AccessUnitSplitter {
+  private pending: Buffer = Buffer.alloc(0)
+  /** Where in `pending` the current access unit's NAL units have been read up to. */
+  private scanned = 0
+  private sawSlice = false
+  private key = false
+
+  /**
+   * @param maxBytes An access unit that grows past this without an end is dropped: the stream is
+   * not H.264 or has lost its framing.
+   */
+  constructor(private readonly maxBytes = 8 * 1024 * 1024) {}
+
+  /** Adds data; returns the access units it completes. */
+  push(data: Buffer): Array<AccessUnit> {
+    this.pending = this.pending.length === 0 ? data : Buffer.concat([this.pending, data])
+    const units: Array<AccessUnit> = []
+    let from = this.scanned
+    for (;;) {
+      const start = this.pending.indexOf(START_CODE, from)
+      if (start < 0) {
+        // A start code may straddle this push and the next: look at the last two bytes again.
+        from = Math.max(from, this.pending.length - 2)
+        break
+      }
+      // The NAL header and the byte after it must have arrived as well.
+      if (start + 4 >= this.pending.length) {
+        from = start
+        break
+      }
+      const type = this.pending[start + 3]! & 0x1F
+      const begin = start > 0 && this.pending[start - 1] === 0 ? start - 1 : start
+      if (this.startsNewUnit(type, this.pending[start + 4]!)) {
+        if (this.sawSlice) {
+          units.push({ data: this.pending.subarray(0, begin), key: this.key })
+        }
+        // Anything before the first unit's start is not a picture; it is dropped with it.
+        this.pending = this.pending.subarray(begin)
+        this.sawSlice = false
+        this.key = false
+        from = start - begin + 3
+      } else {
+        from = start + 3
+      }
+      if (type === NAL.slice || type === NAL.idr) {
+        this.sawSlice = true
+        this.key ||= type === NAL.idr
+      }
+    }
+    this.scanned = from
+    if (this.pending.length > this.maxBytes) {
+      this.reset()
+    }
+    return units
+  }
+
+  /** The last access unit, once the stream has ended. */
+  flush(): Array<AccessUnit> {
+    const rest = this.pending.length > 0 && this.sawSlice ? [{ data: this.pending, key: this.key }] : []
+    this.reset()
+    return rest
+  }
+
+  private reset(): void {
+    this.pending = Buffer.alloc(0)
+    this.scanned = 0
+    this.sawSlice = false
+    this.key = false
+  }
+
+  private startsNewUnit(type: number, next: number): boolean {
+    if (type === NAL.aud) {
+      return true
+    }
+    if (!this.sawSlice) {
+      return false
+    }
+    if (type === NAL.sei || type === NAL.sps || type === NAL.pps || (type >= 14 && type <= 18)) {
+      return true
+    }
+    // first_mb_in_slice is 0, written as the single bit 1, only in a picture's first slice.
+    return (type === NAL.slice || type === NAL.idr) && (next & 0x80) !== 0
+  }
+}
+
+/**
+ * The most bytes of media in one message. Base64 makes them a third larger, so a message stays
+ * near 256 kB, well within the channel's 1 MB.
+ */
+export const MAX_CHUNK_BYTES = 192 * 1024
+
+/** Cuts data into pieces of at most `max` bytes, base64 encoded. */
+export function base64Chunks(data: Buffer, max = MAX_CHUNK_BYTES): Array<string> {
+  const chunks: Array<string> = []
+  for (let offset = 0; offset < data.length; offset += max) {
+    chunks.push(data.subarray(offset, offset + max).toString('base64'))
+  }
+  return chunks.length > 0 ? chunks : ['']
+}
+
+/** The sound track in a Matroska stream, as the page needs it to set up a decoder. */
+export interface SoundTrack {
+  /** Matroska's codec ID: `A_OPUS`, `A_AAC`, `A_MS/ACM`… */
+  codecId: string
+  /** The decoder configuration: OpusHead for Opus, AudioSpecificConfig for AAC. */
+  codecPrivate?: Buffer
+  sampleRate?: number
+  channels?: number
+}
+
+/** One sound packet, with its time in milliseconds from the start of the stream. */
+export interface SoundPacket {
+  data: Buffer
+  ms: number
+}
+
+const ID = {
+  ebml: 0x1A45DFA3,
+  segment: 0x18538067,
+  info: 0x1549A966,
+  timecodeScale: 0x2AD7B1,
+  tracks: 0x1654AE6B,
+  trackEntry: 0xAE,
+  trackNumber: 0xD7,
+  trackType: 0x83,
+  codecId: 0x86,
+  codecPrivate: 0x63A2,
+  audio: 0xE1,
+  samplingFrequency: 0xB5,
+  channels: 0x9F,
+  cluster: 0x1F43B675,
+  timecode: 0xE7,
+  simpleBlock: 0xA3,
+  blockGroup: 0xA0,
+  block: 0xA1,
+} as const
+
+/** Elements whose children are read; the size of these may be unknown in a live stream. */
+const MASTERS = new Set<number>([ID.segment, ID.info, ID.tracks, ID.trackEntry, ID.audio, ID.cluster, ID.blockGroup])
+
+interface Element {
+  id: number
+  /** Undefined for an unknown size. */
+  size?: number
+  headerLength: number
+}
+
+/** Reads a Matroska element header at `offset`; undefined when not all of it has arrived. */
+function readElement(data: Buffer, offset: number): Element | undefined | null {
+  if (offset >= data.length) {
+    return undefined
+  }
+  const first = data[offset]!
+  const idLength = first >= 0x80 ? 1 : first >= 0x40 ? 2 : first >= 0x20 ? 3 : first >= 0x10 ? 4 : 0
+  if (idLength === 0) {
+    return null
+  }
+  if (offset + idLength >= data.length) {
+    return undefined
+  }
+  const id = data.readUIntBE(offset, idLength)
+  const sizeFirst = data[offset + idLength]!
+  let sizeLength = 1
+  while (sizeLength <= 8 && (sizeFirst & (0x80 >> (sizeLength - 1))) === 0) {
+    sizeLength += 1
+  }
+  if (sizeLength > 8) {
+    return null
+  }
+  if (offset + idLength + sizeLength > data.length) {
+    return undefined
+  }
+  let size = sizeFirst & (0xFF >> sizeLength)
+  let unknown = size === (0xFF >> sizeLength)
+  for (let i = 1; i < sizeLength; i++) {
+    const byte = data[offset + idLength + i]!
+    unknown &&= byte === 0xFF
+    size = size * 256 + byte
+  }
+  return { id, size: unknown ? undefined : size, headerLength: idLength + sizeLength }
+}
+
+function readUnsigned(data: Buffer): number {
+  let value = 0
+  for (const byte of data) {
+    value = value * 256 + byte
+  }
+  return value
+}
+
+/**
+ * Reads the sound packets out of a Matroska stream as it arrives, as FFmpeg writes it to a pipe:
+ * one track, sizes of the segment and clusters possibly unknown, a packet per block.
+ */
+export class MatroskaSoundReader {
+  track?: SoundTrack
+  private pending: Buffer = Buffer.alloc(0)
+  private timecodeScale = 1_000_000
+  private clusterTime = 0
+  private entry?: SoundTrack & { type?: number }
+  private failed = false
+
+  /** Adds data; returns the packets it completes. The track is set before its first packet. */
+  push(data: Buffer): Array<SoundPacket> {
+    if (this.failed) {
+      return []
+    }
+    this.pending = this.pending.length === 0 ? data : Buffer.concat([this.pending, data])
+    const packets: Array<SoundPacket> = []
+    let offset = 0
+    for (;;) {
+      const element = readElement(this.pending, offset)
+      if (element === null) {
+        // Not Matroska, or lost: stop rather than guess.
+        this.failed = true
+        break
+      }
+      if (element === undefined) {
+        break
+      }
+      const bodyStart = offset + element.headerLength
+      if (MASTERS.has(element.id)) {
+        this.enter(element.id)
+        offset = bodyStart
+        continue
+      }
+      if (element.size === undefined) {
+        this.failed = true
+        break
+      }
+      const bodyEnd = bodyStart + element.size
+      if (bodyEnd > this.pending.length) {
+        break
+      }
+      const packet = this.leaf(element.id, this.pending.subarray(bodyStart, bodyEnd))
+      if (packet) {
+        packets.push(packet)
+      }
+      offset = bodyEnd
+    }
+    this.pending = this.pending.subarray(offset)
+    return packets
+  }
+
+  private enter(id: number): void {
+    if (id === ID.trackEntry) {
+      this.finishEntry()
+      this.entry = { codecId: '' }
+    } else if (id === ID.cluster) {
+      this.finishEntry()
+    }
+  }
+
+  private finishEntry(): void {
+    // The first sound track is the one; FFmpeg writes only one to this pipe.
+    if (this.entry && !this.track && (this.entry.type === undefined || this.entry.type === 2)) {
+      const track: SoundTrack = { ...this.entry }
+      delete (track as { type?: number }).type
+      this.track = track
+    }
+    this.entry = undefined
+  }
+
+  private leaf(id: number, body: Buffer): SoundPacket | undefined {
+    switch (id) {
+      case ID.timecodeScale:
+        this.timecodeScale = readUnsigned(body) || 1_000_000
+        break
+      case ID.trackType:
+        if (this.entry) {
+          this.entry.type = readUnsigned(body)
+        }
+        break
+      case ID.codecId:
+        if (this.entry) {
+          this.entry.codecId = body.toString('latin1').replace(/\0+$/, '')
+        }
+        break
+      case ID.codecPrivate:
+        if (this.entry) {
+          this.entry.codecPrivate = Buffer.from(body)
+        }
+        break
+      case ID.samplingFrequency:
+        if (this.entry) {
+          this.entry.sampleRate = body.length === 4 ? body.readFloatBE(0) : body.length === 8 ? body.readDoubleBE(0) : undefined
+        }
+        break
+      case ID.channels:
+        if (this.entry) {
+          this.entry.channels = readUnsigned(body)
+        }
+        break
+      case ID.timecode:
+        this.clusterTime = readUnsigned(body)
+        break
+      case ID.simpleBlock:
+      case ID.block:
+        return this.block(body)
+    }
+    return undefined
+  }
+
+  private block(body: Buffer): SoundPacket | undefined {
+    this.finishEntry()
+    // Track number (a variable-length integer), relative time, flags, then the frame.
+    const first = body[0] ?? 0
+    const trackLength = first >= 0x80 ? 1 : first >= 0x40 ? 2 : first >= 0x20 ? 3 : 4
+    if (body.length < trackLength + 3) {
+      return undefined
+    }
+    const relative = body.readInt16BE(trackLength)
+    const flags = body[trackLength + 2]!
+    if ((flags & 0x06) !== 0) {
+      // Laced blocks hold several frames; FFmpeg does not write them for sound.
+      return undefined
+    }
+    const ms = ((this.clusterTime + relative) * this.timecodeScale) / 1_000_000
+    return { data: Buffer.from(body.subarray(trackLength + 3)), ms }
+  }
+}

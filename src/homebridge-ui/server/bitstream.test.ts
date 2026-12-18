@@ -1,0 +1,133 @@
+import type { AccessUnit, SoundPacket } from './bitstream.js'
+
+import { Buffer } from 'node:buffer'
+import { readFileSync } from 'node:fs'
+
+import { describe, expect, it } from 'vitest'
+
+import { AccessUnitSplitter, base64Chunks, MatroskaSoundReader, MAX_CHUNK_BYTES } from './bitstream.js'
+
+// Made by FFmpeg 8.0 as the preview makes them: 2 s of 320 x 240 at 10 fps with a keyframe every
+// second, and sound written to a pipe, so with the sizes a live Matroska stream leaves unknown.
+function fixture(name: string): Buffer {
+  return readFileSync(new URL(`./fixtures/${name}`, import.meta.url))
+}
+
+function nalTypes(unit: Buffer): Array<number> {
+  const types: Array<number> = []
+  for (let i = unit.indexOf(Buffer.from([0, 0, 1])); i >= 0; i = unit.indexOf(Buffer.from([0, 0, 1]), i + 3)) {
+    types.push(unit[i + 3]! & 0x1F)
+  }
+  return types
+}
+
+/** Feeds data in pieces of the given sizes, over and over, as a pipe might deliver it. */
+function feed(splitter: AccessUnitSplitter, data: Buffer, sizes: Array<number>): Array<AccessUnit> {
+  const units: Array<AccessUnit> = []
+  let n = 0
+  for (let offset = 0; offset < data.length; n++) {
+    const size = sizes[n % sizes.length]!
+    units.push(...splitter.push(data.subarray(offset, offset + size)))
+    offset += size
+  }
+  units.push(...splitter.flush())
+  return units
+}
+
+describe('access units', () => {
+  it('are split at the delimiters the preview inserts, whatever the pieces they arrive in', () => {
+    const stream = fixture('testsrc-aud.h264')
+    for (const sizes of [[stream.length], [4096], [1], [2, 3, 5, 7, 11, 13], [65536, 3]]) {
+      const units = feed(new AccessUnitSplitter(), stream, sizes)
+      expect(units).toHaveLength(20)
+      expect(units.map(unit => unit.key)).toEqual(Array.from({ length: 20 }, (_, i) => i % 10 === 0))
+      // Nothing lost, nothing added.
+      expect(Buffer.concat(units.map(unit => unit.data)).equals(stream)).toBe(true)
+      for (const unit of units) {
+        expect(nalTypes(unit.data)[0]).toBe(9)
+      }
+    }
+    // The first: delimiter, parameter sets, SEI, then the keyframe's slices.
+    expect(nalTypes(feed(new AccessUnitSplitter(), stream, [stream.length])[0]!.data)).toEqual([9, 7, 8, 6, 5, 5, 5])
+  })
+
+  it('are split without delimiters, at a picture\'s first slice or its parameter sets', () => {
+    const stream = fixture('testsrc-slices-no-aud.h264')
+    const units = feed(new AccessUnitSplitter(), stream, [777])
+    expect(units).toHaveLength(20)
+    expect(units.map(unit => unit.key)).toEqual(Array.from({ length: 20 }, (_, i) => i % 10 === 0))
+    // Each picture is in several slices, and they stay together.
+    expect(units.map(unit => nalTypes(unit.data).filter(type => type === 1 || type === 5).length)).toEqual(Array.from({ length: 20 }).fill(3))
+    expect(Buffer.concat(units.map(unit => unit.data)).equals(stream)).toBe(true)
+  })
+
+  it('drop what comes before the first picture, and a stream that is not H.264', () => {
+    const stream = fixture('testsrc-aud.h264')
+    const units = feed(new AccessUnitSplitter(), Buffer.concat([Buffer.from('noise'), stream]), [1000])
+    expect(units).toHaveLength(20)
+    expect(units[0]!.data.subarray(0, 4)).toEqual(Buffer.from([0, 0, 0, 1]))
+
+    const splitter = new AccessUnitSplitter(1024)
+    expect(splitter.push(Buffer.alloc(4096, 7))).toEqual([])
+    expect(splitter.flush()).toEqual([])
+  })
+})
+
+describe('chunks', () => {
+  it('keep a message within the channel\'s limit, and lose nothing', () => {
+    const keyframe = Buffer.alloc(MAX_CHUNK_BYTES * 2 + 5, 0xAB)
+    const chunks = base64Chunks(keyframe)
+    expect(chunks).toHaveLength(3)
+    for (const chunk of chunks) {
+      expect(chunk.length).toBeLessThanOrEqual(256 * 1024)
+    }
+    expect(Buffer.concat(chunks.map(chunk => Buffer.from(chunk, 'base64'))).equals(keyframe)).toBe(true)
+    expect(base64Chunks(Buffer.from('abc'))).toEqual(['YWJj'])
+    expect(base64Chunks(Buffer.alloc(0))).toEqual([''])
+  })
+})
+
+describe('sound in Matroska', () => {
+  function read(name: string, size: number) {
+    const reader = new MatroskaSoundReader()
+    const data = fixture(name)
+    const packets: Array<SoundPacket> = []
+    for (let offset = 0; offset < data.length; offset += size) {
+      packets.push(...reader.push(data.subarray(offset, offset + size)))
+    }
+    return { track: reader.track, packets }
+  }
+
+  it('gives Opus packets with their times and the decoder\'s setup', () => {
+    for (const size of [5203, 100, 1]) {
+      const { track, packets } = read('sine-opus.mka', size)
+      expect(track).toEqual({ codecId: 'A_OPUS', codecPrivate: expect.any(Buffer), sampleRate: 24000, channels: 1 })
+      expect(track!.codecPrivate!.subarray(0, 8).toString()).toBe('OpusHead')
+      expect(packets).toHaveLength(51)
+      // 20 ms apart, in order.
+      expect(packets[2]!.ms - packets[1]!.ms).toBe(20)
+      expect(packets.every((packet, i) => i === 0 || packet.ms > packets[i - 1]!.ms)).toBe(true)
+    }
+  })
+
+  it('gives AAC packets with their AudioSpecificConfig', () => {
+    const { track, packets } = read('camera-aac.mka', 512)
+    // AAC-LC, 16 kHz, mono, and the sync extension saying there is no SBR.
+    expect(track).toEqual({ codecId: 'A_AAC', codecPrivate: Buffer.from([0x14, 0x08, 0x56, 0xE5, 0x00]), sampleRate: 16000, channels: 1 })
+    expect(packets).toHaveLength(17)
+  })
+
+  it('gives G.711 as it came', () => {
+    const { track, packets } = read('sine-mulaw.mka', 4096)
+    expect(track).toMatchObject({ codecId: 'A_MS/ACM', sampleRate: 8000, channels: 1 })
+    expect(packets).toHaveLength(4)
+    expect(packets.reduce((total, packet) => total + packet.data.length, 0)).toBe(4000)
+  })
+
+  it('stops at data that is not Matroska', () => {
+    const reader = new MatroskaSoundReader()
+    expect(reader.push(Buffer.alloc(64, 0))).toEqual([])
+    expect(reader.push(fixture('sine-opus.mka'))).toEqual([])
+    expect(reader.track).toBeUndefined()
+  })
+})
