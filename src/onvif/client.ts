@@ -5,6 +5,8 @@
  * Types and plain data only, apart from the error class: the settings page imports this file too.
  */
 
+import type { CameraEventMessage } from './match.js'
+
 /** The camera's clock is this far off before the page says so. */
 export const CLOCK_NOTICE_MS = 5 * 60_000
 
@@ -100,6 +102,33 @@ export interface OnvifSession {
  */
 export type OnvifStep = 'reached' | 'signed-in' | 'details' | 'streams'
 
+/** What the camera says of its event service. */
+export interface OnvifEventCapabilities {
+  /** How many pull points it allows at once, when it says. Cameras are known to say it wrong. */
+  maxPullPoints?: number
+}
+
+/**
+ * A pull point on the camera: a subscription to its events that the plugin asks for news. The
+ * camera keeps it for a lifetime that each renewal starts again; it ends it at the end of one.
+ */
+export interface OnvifSubscription {
+  /** Milliseconds the camera granted when it made the pull point. */
+  readonly lifetimeMs: number
+  /**
+   * Waits up to `timeoutMs` for events, and returns at most `limit` of them; none when the wait
+   * ran out. `signal` stops the wait. A camera that does not know the pull point any more, as
+   * after it restarted, refuses (`refused`).
+   */
+  pull: (timeoutMs: number, limit: number, signal?: AbortSignal) => Promise<Array<CameraEventMessage>>
+  /** Extends the lifetime; resolves to the milliseconds the camera granted. */
+  renew: (lifetimeMs: number) => Promise<number>
+  /** Asks the camera to send the current state of each of its states again, as Initialized. */
+  synchronize: () => Promise<void>
+  /** Ends the pull point. Waits at most a few seconds, and never rejects. */
+  unsubscribe: () => Promise<void>
+}
+
 export interface OnvifConnection {
   readonly session: OnvifSession
   /** The RTSP address of a profile's stream, as the camera gives it: with no user name or password. */
@@ -111,6 +140,10 @@ export interface OnvifConnection {
    * without namespace prefixes. Empty when it has no event service or will not say.
    */
   eventTopics: () => Promise<Array<string>>
+  /** What the event service says of itself; nothing for a camera that will not say. */
+  eventCapabilities: () => Promise<OnvifEventCapabilities>
+  /** Makes a pull point for all of the camera's events, kept for about `lifetimeMs`. */
+  subscribe: (lifetimeMs: number) => Promise<OnvifSubscription>
   close: () => Promise<void>
 }
 

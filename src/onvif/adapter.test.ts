@@ -263,3 +263,95 @@ describe('the device service address', () => {
     expect(deviceServiceAddress('fe80::1', '80')).toBe('http://[fe80::1]/onvif/device_service')
   })
 })
+
+describe('events', () => {
+  const MOTION = 'RuleEngine/CellMotionDetector/Motion'
+
+  it.each(['ws', 'digest'] as const)('makes a pull point and reads its events, signed in with %s', async (auth) => {
+    const fake = await device({ auth, events: [MOTION], maxPullPoints: 4 })
+    const connection = await signIn(fake)
+    expect(await connection.eventCapabilities()).toEqual({ maxPullPoints: 4 })
+
+    const subscription = await connection.subscribe(600_000)
+    expect(subscription.lifetimeMs).toBe(600_000)
+    expect(fake.pullPoints()).toBe(1)
+    fake.emit({ topic: MOTION, data: { IsMotion: 'true' } })
+    const [message] = await subscription.pull(5000, 10)
+
+    expect(message).toMatchObject({
+      topic: `tns1:${MOTION}`,
+      operation: 'Changed',
+      source: [{ name: 'VideoSourceConfigurationToken', value: 'VideoSource_1' }],
+      data: [{ name: 'IsMotion', value: 'true' }],
+    })
+    expect(Date.parse(message!.time!)).toBeGreaterThan(Date.now() - 60_000)
+    expect(await subscription.renew(300_000)).toBe(300_000)
+    await subscription.unsubscribe()
+    expect(fake.pullPoints()).toBe(0)
+    expect(fake.requests.filter(request => request.path.includes('Subscription')).every(request => request.answered)).toBe(true)
+  })
+
+  it('waits for news, and comes back empty when there is none', async () => {
+    const fake = await device({ events: [MOTION] })
+    const subscription = await (await signIn(fake)).subscribe(60_000)
+    const pulled = subscription.pull(2000, 10)
+    setTimeout(() => fake.emit({ topic: MOTION, data: { IsMotion: 'false' } }), 200)
+
+    expect((await pulled).map(message => message.data[0]!.value)).toEqual(['false'])
+    expect(await subscription.pull(1000, 10)).toEqual([])
+  })
+
+  it('stops a wait when told', async () => {
+    const fake = await device({ events: [MOTION] })
+    const subscription = await (await signIn(fake)).subscribe(60_000)
+    const abort = new AbortController()
+    const pulled = subscription.pull(20_000, 10, abort.signal)
+    setTimeout(() => abort.abort(), 100)
+
+    expect((await refusal(pulled)).kind).toBe('timeout')
+  })
+
+  it('says the connection broke when the camera cuts a wait short', async () => {
+    const fake = await device({ events: [MOTION], cutPullsAfterMs: 300 })
+    const subscription = await (await signIn(fake)).subscribe(60_000)
+
+    expect((await refusal(subscription.pull(5000, 10))).kind).toBe('unreachable')
+  })
+
+  it('repeats the current states when asked', async () => {
+    const fake = await device({ events: [MOTION] })
+    fake.emit({ topic: MOTION, data: { IsMotion: 'true' } })
+    const subscription = await (await signIn(fake)).subscribe(60_000)
+    await subscription.synchronize()
+
+    expect(await subscription.pull(1000, 10)).toMatchObject([{ operation: 'Initialized', data: [{ name: 'IsMotion', value: 'true' }] }])
+  })
+
+  it('is refused by a camera that forgot the pull point, as after a restart', async () => {
+    const fake = await device({ events: [MOTION] })
+    const subscription = await (await signIn(fake)).subscribe(60_000)
+    fake.restart()
+
+    expect((await refusal(subscription.pull(1000, 10))).kind).toBe('refused')
+    expect((await refusal(subscription.renew(60_000))).kind).toBe('refused')
+    await subscription.unsubscribe()
+  })
+
+  it('says when the camera allows no more pull points, and when it has no events', async () => {
+    const fake = await device({ events: [MOTION], maxPullPoints: 1 })
+    const connection = await signIn(fake)
+    await connection.subscribe(60_000)
+    expect((await refusal(connection.subscribe(60_000))).kind).toBe('refused')
+
+    const plain = await signIn(await device())
+    expect(await plain.eventCapabilities()).toEqual({})
+    expect((await refusal(plain.subscribe(60_000))).kind).toBe('refused')
+  })
+
+  it('reads the lifetime the camera granted, on its own clock', async () => {
+    const fake = await device({ events: [MOTION], clockSkewMs: 2 * 3600_000, grantedLifetimeMs: 120_000 })
+    const subscription = await (await signIn(fake)).subscribe(600_000)
+
+    expect(subscription.lifetimeMs).toBe(120_000)
+  })
+})

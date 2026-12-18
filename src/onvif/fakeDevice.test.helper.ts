@@ -67,6 +67,17 @@ export interface FakeDeviceOptions {
   noVideo?: boolean
   /** Write SOAP as gSOAP does, under SOAP-ENV:, as TP-Link cameras do. */
   gsoap?: boolean
+  /** The most pull points at once, which GetServiceCapabilities also says; more are refused. */
+  maxPullPoints?: number
+  /** Grants pull points this lifetime, whatever is asked. */
+  grantedLifetimeMs?: number
+  /** Cuts a waiting PullMessages connection after this long, as some cameras cut idle ones. */
+  cutPullsAfterMs?: number
+  /** The port of the device service; any free one by default. */
+  port?: number
+  /** The ports the stream and snapshot addresses name: 554 and 80 by default. */
+  rtspPort?: number
+  snapshotPort?: number
 }
 
 export interface FakeRequest {
@@ -83,7 +94,7 @@ export const SUB_H264: FakeProfile = { token: 'Profile_2', name: 'subStream', en
 export const MAIN_H265: FakeProfile = { token: 'Profile_3', name: 'mainStreamHEVC', encoding: 'H265', width: 2560, height: 1440, fps: 25, bitrate: 6144, audio: { encoding: 'AAC', sampleRate: 16 }, path: '/Streaming/Channels/301' }
 export const SUB_H265: FakeProfile = { token: 'Profile_4', name: 'subStreamHEVC', encoding: 'H265', width: 640, height: 360, fps: 15, bitrate: 512, path: '/Streaming/Channels/302' }
 
-const NS = 'xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tt="http://www.onvif.org/ver10/schema" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tr2="http://www.onvif.org/ver20/media/wsdl" xmlns:tev="http://www.onvif.org/ver10/events/wsdl" xmlns:wstop="http://docs.oasis-open.org/wsn/t-1" xmlns:tns1="http://www.onvif.org/ver10/topics" xmlns:ter="http://www.onvif.org/ver10/error"'
+const NS = 'xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:wsnt="http://docs.oasis-open.org/wsn/b-2" xmlns:wsa="http://www.w3.org/2005/08/addressing" xmlns:wsrf-rw="http://docs.oasis-open.org/wsrf/rw-2" xmlns:tt="http://www.onvif.org/ver10/schema" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tr2="http://www.onvif.org/ver20/media/wsdl" xmlns:tev="http://www.onvif.org/ver10/events/wsdl" xmlns:wstop="http://docs.oasis-open.org/wsn/t-1" xmlns:tns1="http://www.onvif.org/ver10/topics" xmlns:ter="http://www.onvif.org/ver10/error"'
 
 function envelope(body: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?><s:Envelope ${NS}><s:Header/><s:Body>${body}</s:Body></s:Envelope>`
@@ -155,6 +166,15 @@ function profile2(profile: FakeProfile): string {
     }</tr2:Configurations></tr2:Profiles>`
 }
 
+/** An event as the fake camera sends it. */
+export interface FakeEvent {
+  /** Without a prefix, tns1: is put in front. */
+  topic: string
+  data?: Record<string, string>
+  source?: Record<string, string>
+  operation?: 'Initialized' | 'Changed' | 'Deleted'
+}
+
 export interface FakeDevice {
   /** The device service address, http://127.0.0.1:<port>/onvif/device_service. */
   address: string
@@ -162,7 +182,35 @@ export interface FakeDevice {
   requests: Array<FakeRequest>
   /** The camera's clock now. */
   now: () => Date
+  /** Sends an event to every pull point, and keeps its state for SetSynchronizationPoint. */
+  emit: (event: FakeEvent) => void
+  /** The pull points open now. */
+  pullPoints: () => number
+  /** Forgets every pull point, as a camera does when it restarts. */
+  restart: () => void
   close: () => Promise<void>
+}
+
+/** Milliseconds in an xs:duration such as PT1M or PT20S; undefined for anything else. */
+function durationMs(text: string | undefined): number | undefined {
+  const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/.exec(text?.trim() ?? '')
+  return match ? ((Number(match[1] ?? 0) * 60 + Number(match[2] ?? 0)) * 60 + Number(match[3] ?? 0)) * 1000 : undefined
+}
+
+function notification(event: FakeEvent, time: Date): string {
+  const items = (list: Record<string, string> = {}): string => Object.entries(list).map(([name, value]) => `<tt:SimpleItem Name="${escapeXml(name)}" Value="${escapeXml(value)}"/>`).join('')
+  const topic = event.topic.includes(':') ? event.topic : `tns1:${event.topic}`
+  return `<wsnt:NotificationMessage><wsnt:Topic Dialect="http://www.onvif.org/ver10/tev/topicExpression/ConcreteSet">${escapeXml(topic)}</wsnt:Topic>`
+    + `<wsnt:Message><tt:Message UtcTime="${time.toISOString()}" PropertyOperation="${event.operation ?? 'Changed'}"><tt:Source>${items(event.source ?? { VideoSourceConfigurationToken: 'VideoSource_1' })}</tt:Source>`
+    + `<tt:Data>${items(event.data)}</tt:Data></tt:Message></wsnt:Message></wsnt:NotificationMessage>`
+}
+
+interface FakePullPoint {
+  /** The camera's time at which it ends, in milliseconds. */
+  ends: number
+  queue: Array<FakeEvent & { time: Date }>
+  /** Answers the PullMessages that waits, if one does. */
+  wake?: () => void
 }
 
 /** Starts a pretend camera on 127.0.0.1. */
@@ -177,6 +225,31 @@ export async function startFakeDevice(options: FakeDeviceOptions = {}): Promise<
   const nonces = new Set<string>()
   const now = (): Date => new Date(Date.now() + (options.clockSkewMs ?? 0))
   let port = 0
+  const pullPoints = new Map<number, FakePullPoint>()
+  let nextPullPoint = 1
+  // The last event of each topic and source, for SetSynchronizationPoint.
+  const states = new Map<string, FakeEvent>()
+  const timers = new Set<NodeJS.Timeout>()
+  const later = (ms: number, run: () => void): NodeJS.Timeout => {
+    const timer = setTimeout(() => {
+      timers.delete(timer)
+      run()
+    }, ms)
+    timers.add(timer)
+    return timer
+  }
+  const pullPointOf = (path: string | undefined): FakePullPoint | undefined => {
+    for (const [id, point] of pullPoints) {
+      if (point.ends <= now().getTime()) {
+        pullPoints.delete(id)
+      }
+    }
+    return pullPoints.get(Number(/[?&]Idx=(\d+)/.exec(path ?? '')?.[1]))
+  }
+  const deliver = (point: FakePullPoint, event: FakeEvent): void => {
+    point.queue.push({ ...event, time: now() })
+    point.wake?.()
+  }
 
   const wsValid = (xml: string): boolean => {
     const user = element(xml, 'Username')
@@ -211,10 +284,60 @@ export async function startFakeDevice(options: FakeDeviceOptions = {}): Promise<
 
   const host = (requestHost: string | undefined): string => options.reportedHost ?? (requestHost ?? `127.0.0.1:${port}`).replace(/:\d+$/, '')
 
-  const answer = (operation: string, xml: string, requestHost: string | undefined): string | undefined => {
+  const answer = (operation: string, xml: string, requestHost: string | undefined, path?: string): string | undefined => {
     const base = `http://127.0.0.1:${port}`
     const find = (token: string | undefined): FakeProfile | undefined => profiles.find(profile => profile.token === token)
+    const unknownPullPoint = fault('wsrf-rw:ResourceUnknownFault', 'No such subscription')
     switch (operation) {
+      case 'GetServiceCapabilities': {
+        if (!options.events || !/ver10\/events\/wsdl/.test(xml)) {
+          return undefined
+        }
+        const max = options.maxPullPoints === undefined ? '' : ` MaxPullPoints="${options.maxPullPoints}"`
+        return envelope(`<tev:GetServiceCapabilitiesResponse><tev:Capabilities WSSubscriptionPolicySupport="true" WSPullPointSupport="true" WSPausableSubscriptionManagerInterfaceSupport="false" MaxNotificationProducers="0"${max}/></tev:GetServiceCapabilitiesResponse>`)
+      }
+      case 'CreatePullPointSubscription': {
+        if (!options.events) {
+          return undefined
+        }
+        pullPointOf(undefined)
+        if (options.maxPullPoints !== undefined && pullPoints.size >= options.maxPullPoints) {
+          return fault('ter:TooManySubscriptions', 'Too many subscriptions')
+        }
+        const time = now()
+        const id = nextPullPoint++
+        const ends = time.getTime() + (options.grantedLifetimeMs ?? durationMs(element(xml, 'InitialTerminationTime')) ?? 60_000)
+        pullPoints.set(id, { ends, queue: [] })
+        return envelope(`<tev:CreatePullPointSubscriptionResponse><tev:SubscriptionReference><wsa:Address>${base}/onvif/Subscription?Idx=${id}</wsa:Address></tev:SubscriptionReference>`
+          + `<wsnt:CurrentTime>${time.toISOString()}</wsnt:CurrentTime><wsnt:TerminationTime>${new Date(ends).toISOString()}</wsnt:TerminationTime></tev:CreatePullPointSubscriptionResponse>`)
+      }
+      case 'Renew': {
+        const point = pullPointOf(path)
+        if (!point) {
+          return unknownPullPoint
+        }
+        const time = now()
+        point.ends = time.getTime() + (options.grantedLifetimeMs ?? durationMs(element(xml, 'TerminationTime')) ?? 60_000)
+        return envelope(`<wsnt:RenewResponse><wsnt:TerminationTime>${new Date(point.ends).toISOString()}</wsnt:TerminationTime><wsnt:CurrentTime>${time.toISOString()}</wsnt:CurrentTime></wsnt:RenewResponse>`)
+      }
+      case 'Unsubscribe': {
+        const id = Number(/[?&]Idx=(\d+)/.exec(path ?? '')?.[1])
+        if (!pullPointOf(path)) {
+          return unknownPullPoint
+        }
+        pullPoints.delete(id)
+        return envelope('<wsnt:UnsubscribeResponse/>')
+      }
+      case 'SetSynchronizationPoint': {
+        const point = pullPointOf(path)
+        if (!point) {
+          return unknownPullPoint
+        }
+        for (const state of states.values()) {
+          deliver(point, { ...state, operation: 'Initialized' })
+        }
+        return envelope('<tev:SetSynchronizationPointResponse/>')
+      }
       case 'GetSystemDateAndTime': {
         const time = now()
         return envelope(`<tds:GetSystemDateAndTimeResponse><tds:SystemDateAndTime><tt:DateTimeType>NTP</tt:DateTimeType><tt:DaylightSavings>false</tt:DaylightSavings>`
@@ -255,7 +378,7 @@ export async function startFakeDevice(options: FakeDeviceOptions = {}): Promise<
         if (!profile) {
           return fault('ter:InvalidArgVal/ter:NoProfile', 'No such profile')
         }
-        const uri = escapeXml(`rtsp://${host(requestHost)}:554${profile.path}?transportmode=unicast&profile=${profile.token}`)
+        const uri = escapeXml(`rtsp://${host(requestHost)}:${options.rtspPort ?? 554}${profile.path}?transportmode=unicast&profile=${profile.token}`)
         if (/ver20\/media/.test(xml)) {
           return envelope(`<tr2:GetStreamUriResponse><tr2:Uri>${uri}</tr2:Uri></tr2:GetStreamUriResponse>`)
         }
@@ -266,7 +389,7 @@ export async function startFakeDevice(options: FakeDeviceOptions = {}): Promise<
           return fault('ter:ActionNotSupported', 'No snapshot')
         }
         const profile = find(element(xml, 'ProfileToken'))
-        const uri = `http://${host(requestHost)}/onvif/snapshot?channel=${profile?.token ?? ''}`
+        const uri = `http://${host(requestHost)}${options.snapshotPort ? `:${options.snapshotPort}` : ''}/onvif/snapshot?channel=${profile?.token ?? ''}`
         if (/ver20\/media/.test(xml)) {
           return envelope(`<tr2:GetSnapshotUriResponse><tr2:Uri>${escapeXml(uri)}</tr2:Uri></tr2:GetSnapshotUriResponse>`)
         }
@@ -334,7 +457,45 @@ export async function startFakeDevice(options: FakeDeviceOptions = {}): Promise<
           }
         }
       }
-      const body = answer(operation, xml, request.headers.host)
+      if (operation === 'PullMessages') {
+        const point = pullPointOf(request.url)
+        if (!point) {
+          send(400, fault('wsrf-rw:ResourceUnknownFault', 'No such subscription'))
+          return
+        }
+        const limit = Number(element(xml, 'MessageLimit')) || 100
+        let waiting: NodeJS.Timeout | undefined
+        let cut: NodeJS.Timeout | undefined
+        const done = (): void => {
+          clearTimeout(waiting)
+          clearTimeout(cut)
+          timers.delete(waiting!)
+          timers.delete(cut!)
+          point.wake = undefined
+        }
+        const reply = (): void => {
+          done()
+          const time = now()
+          const batch = point.queue.splice(0, limit).map(event => notification(event, event.time)).join('')
+          record.answered = true
+          send(200, envelope(`<tev:PullMessagesResponse><tev:CurrentTime>${time.toISOString()}</tev:CurrentTime><tev:TerminationTime>${new Date(point.ends).toISOString()}</tev:TerminationTime>${batch}</tev:PullMessagesResponse>`))
+        }
+        if (point.queue.length > 0) {
+          reply()
+          return
+        }
+        point.wake = reply
+        waiting = later(durationMs(element(xml, 'Timeout')) ?? 10_000, reply)
+        if (options.cutPullsAfterMs !== undefined) {
+          cut = later(options.cutPullsAfterMs, () => {
+            done()
+            request.socket.destroy()
+          })
+        }
+        response.on('close', done)
+        return
+      }
+      const body = answer(operation, xml, request.headers.host, request.url)
       if (body === undefined) {
         send(400, fault('ter:ActionNotSupported', `${operation} is not supported`))
         return
@@ -343,14 +504,29 @@ export async function startFakeDevice(options: FakeDeviceOptions = {}): Promise<
       send(record.answered ? 200 : 400, body)
     })
   })
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  await new Promise<void>(resolve => server.listen(options.port ?? 0, '127.0.0.1', resolve))
   port = (server.address() as AddressInfo).port
   return {
     address: `http://127.0.0.1:${port}/onvif/device_service`,
     port,
     requests,
     now,
+    emit: (event) => {
+      states.set(`${event.topic} ${JSON.stringify(event.source ?? {})}`, event)
+      pullPointOf(undefined)
+      for (const point of pullPoints.values()) {
+        deliver(point, event)
+      }
+    },
+    pullPoints: () => {
+      pullPointOf(undefined)
+      return pullPoints.size
+    },
+    restart: () => pullPoints.clear(),
     close: () => new Promise<void>((resolve) => {
+      for (const timer of timers) {
+        clearTimeout(timer)
+      }
       server.closeAllConnections()
       server.close(() => resolve())
     }),

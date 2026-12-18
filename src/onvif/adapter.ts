@@ -6,9 +6,12 @@
  * plugin needs and turns some failures into empty answers. No 'event' listener is ever added,
  * as that would start the package's own event subscription.
  */
-import type { OnvifAuth, OnvifClient, OnvifConnection, OnvifDeviceInfo, OnvifProfile, OnvifServices, OnvifStep, OnvifTarget } from './client.js'
+import type { NotificationMessage, PullPointSubscription } from 'onvif'
 
-import { isSenderNotAuthorizedFault, Onvif, OnvifAuthError, OnvifParseError, OnvifResponseError, OnvifSoapFaultError, OnvifTimeoutError, OnvifTransportError } from 'onvif'
+import type { OnvifAuth, OnvifClient, OnvifConnection, OnvifDeviceInfo, OnvifEventCapabilities, OnvifProfile, OnvifServices, OnvifStep, OnvifSubscription, OnvifTarget } from './client.js'
+import type { CameraEventMessage, EventItem } from './match.js'
+
+import { isSenderNotAuthorizedFault, Onvif, OnvifAuthError, OnvifParseError, OnvifResponseError, OnvifSoapFaultError, OnvifTimeoutError, OnvifTransportError, Subscription } from 'onvif'
 
 import { OnvifFailure } from './client.js'
 
@@ -194,6 +197,86 @@ function watchDigest(onvif: Onvif, onDigest: () => void): void {
   })
 }
 
+/** The most an Unsubscribe may take: a camera that is gone must not hold up a stop. */
+const UNSUBSCRIBE_MS = 5000
+
+/** The milliseconds between two of the camera's times, as it gave them; undefined when it gave none. */
+function between(from: unknown, to: unknown): number | undefined {
+  const start = from instanceof Date ? from.getTime() : Date.parse(String(from))
+  const end = to instanceof Date ? to.getTime() : Date.parse(String(to))
+  return Number.isFinite(start) && Number.isFinite(end) ? end - start : undefined
+}
+
+/** The name/value pairs of an event's Source or Data. */
+function items(list: unknown): Array<EventItem> {
+  const simple = (list as Raw | undefined)?.simpleItem
+  return (Array.isArray(simple) ? simple : simple === undefined ? [] : [simple])
+    .map((item: Raw) => ({ name: text(item?.name ?? item?.$?.name ?? item?.$?.Name), value: text(item?.value ?? item?.$?.value ?? item?.$?.Value) }))
+    .filter(item => item.name !== '')
+}
+
+/** An event as the plugin reads it. Times that are not times, as 0000-00-00T…, are left out. */
+function eventMessage(notification: NotificationMessage): CameraEventMessage | undefined {
+  const topic = text((notification.topic as Raw | undefined)?._ ?? notification.topic).trim()
+  if (topic === '') {
+    return undefined
+  }
+  const message = (notification.message as Raw | undefined)?.message as Raw | undefined
+  const time = message?.utcTime instanceof Date && Number.isFinite(message.utcTime.getTime()) && message.utcTime.getUTCFullYear() > 1970 ? message.utcTime.toISOString() : undefined
+  const operation = ['Initialized', 'Changed', 'Deleted'].includes(String(message?.propertyOperation)) ? message!.propertyOperation as CameraEventMessage['operation'] : undefined
+  return { topic, ...(time && { time }), ...(operation && { operation }), source: items(message?.source), data: items(message?.data) }
+}
+
+class AdapterSubscription implements OnvifSubscription {
+  /** The package's pull point object, used only for its single calls: its own loop never starts. */
+  private readonly puller: Subscription
+
+  constructor(
+    private readonly onvif: Onvif,
+    private readonly url: URL,
+    private readonly created: PullPointSubscription,
+    readonly lifetimeMs: number,
+  ) {
+    this.puller = new Subscription(onvif)
+    this.puller.subscription = created
+  }
+
+  async pull(timeoutMs: number, limit: number, signal?: AbortSignal): Promise<Array<CameraEventMessage>> {
+    try {
+      const answer = await this.puller.pullMessages({ timeout: `PT${Math.max(1, Math.round(timeoutMs / 1000))}S`, messageLimit: limit, signal })
+      return answer.notificationMessage.map(eventMessage).filter((message): message is CameraEventMessage => message !== undefined)
+    } catch (error) {
+      throw failure(error, this.url, 'the events')
+    }
+  }
+
+  async renew(lifetimeMs: number): Promise<number> {
+    try {
+      const answer = await this.onvif.events.renew(this.created, lifetimeMs)
+      return between(answer.currentTime, answer.terminationTime) ?? lifetimeMs
+    } catch (error) {
+      throw failure(error, this.url, 'renewing the events')
+    }
+  }
+
+  async synchronize(): Promise<void> {
+    try {
+      await this.puller.setSynchronizationPoint()
+    } catch (error) {
+      throw failure(error, this.url, 'the current states')
+    }
+  }
+
+  async unsubscribe(): Promise<void> {
+    let timer: NodeJS.Timeout | undefined
+    await Promise.race([
+      this.onvif.events.unsubscribe(this.created).catch(() => {}),
+      new Promise<void>(resolve => (timer = setTimeout(resolve, UNSUBSCRIBE_MS))),
+    ])
+    clearTimeout(timer)
+  }
+}
+
 class AdapterConnection implements OnvifConnection {
   constructor(
     private readonly onvif: Onvif,
@@ -241,6 +324,31 @@ class AdapterConnection implements OnvifConnection {
       return [...new Set(topicPaths((await this.onvif.events.getEventProperties()).topicSet))]
     } catch {
       return []
+    }
+  }
+
+  async eventCapabilities(): Promise<OnvifEventCapabilities> {
+    if (!this.session.services.events) {
+      return {}
+    }
+    try {
+      const capabilities = await this.onvif.events.getServiceCapabilities() as Raw
+      const maxPullPoints = numberOf(capabilities?.maxPullPoints ?? capabilities?.$?.maxPullPoints ?? capabilities?.$?.MaxPullPoints)
+      return maxPullPoints === undefined ? {} : { maxPullPoints }
+    } catch {
+      return {}
+    }
+  }
+
+  async subscribe(lifetimeMs: number): Promise<OnvifSubscription> {
+    if (!this.session.services.events) {
+      throw new OnvifFailure('refused', 'The camera has no event service.')
+    }
+    try {
+      const created = await this.onvif.events.createPullPointSubscription({ initialTerminationTime: lifetimeMs })
+      return new AdapterSubscription(this.onvif, this.url, created, between(created.currentTime, created.terminationTime) ?? lifetimeMs)
+    } catch (error) {
+      throw failure(error, this.url, 'an event subscription')
     }
   }
 
