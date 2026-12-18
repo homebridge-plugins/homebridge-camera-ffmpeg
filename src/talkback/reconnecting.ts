@@ -1,4 +1,3 @@
-import type { Buffer } from 'node:buffer'
 /**
  * A sink for cameras whose talk session is a connection of its own, with nothing to say on close:
  * the TP-Link protocols. When the camera drops the connection while the sink is open, it connects
@@ -6,6 +5,7 @@ import type { Buffer } from 'node:buffer'
  * only the newest of it. A refused password stops the retries, since cameras lock an account out
  * after a few refusals.
  */
+import type { Buffer } from 'node:buffer'
 import type { Socket } from 'node:net'
 
 import type { TalkbackCodec, TalkbackOptions, TalkbackSink } from './sink.js'

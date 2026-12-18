@@ -1,4 +1,3 @@
-import type { Buffer } from 'node:buffer'
 /**
  * Talking through an ONVIF camera's speaker over the RTSP audio backchannel (ONVIF Streaming
  * Specification, "Back channel connection"). FFmpeg cannot send the Require header this needs, so
@@ -18,6 +17,7 @@ import type { Buffer } from 'node:buffer'
  * camera sends back (RTCP, answers) is read and dropped. A user name and password come from the
  * options or the address, and never reach a request line, a message or a thrown error.
  */
+import type { Buffer } from 'node:buffer'
 import type { Socket } from 'node:net'
 
 import type { Challenge, Credentials } from '../talkback/digest.js'
