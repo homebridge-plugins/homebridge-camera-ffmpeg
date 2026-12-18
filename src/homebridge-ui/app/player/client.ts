@@ -1,6 +1,6 @@
 /**
  * Plays a preview on a canvas: picks the player, asks the page's server for the stream, hands the
- * pictures to the decoder's Worker, draws what comes back, and tells the server what it has shown.
+ * pictures to the player's backend, draws what comes back, and tells the server what it has shown.
  */
 import type { Signal } from '@preact/signals'
 
@@ -18,8 +18,8 @@ import type {
 } from '../../protocol.js'
 import type { Host } from '../host.js'
 import type { SoundOutputOptions } from './audio.js'
+import type { Backend, Picture } from './backend.js'
 import type { PlayerEntry } from './players.js'
-import type { FromWorker, ToWorker } from './workerProtocol.js'
 
 import { signal } from '@preact/signals'
 
@@ -27,6 +27,7 @@ import { PREVIEW_EVENT, PREVIEW_PATHS } from '../../protocol.js'
 import { SoundOutput } from './audio.js'
 import { joinBase64 } from './h264.js'
 import { usablePlayers } from './players.js'
+import { WorkerBackend } from './workerBackend.js'
 
 export type PreviewPhase = 'idle' | 'loading' | 'connecting' | 'playing' | 'ended' | 'failed'
 
@@ -60,10 +61,6 @@ const SLOW_FOR_MS = 5000
 /** A decoder that has had a keyframe this long and shown nothing cannot play this stream. */
 const SILENT_MS = 5000
 
-function defaultWorker(): Worker {
-  return new Worker(new URL('./decoder.worker.ts', import.meta.url), { type: 'module' })
-}
-
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
     ? bytes.buffer as ArrayBuffer
@@ -89,7 +86,7 @@ export class PreviewPlayer {
   readonly soundError: Signal<string | undefined> = signal(undefined)
   readonly sound: SoundOutput
 
-  private worker?: Worker
+  private backend?: Backend
   private id?: string
   private run = 0
   private request?: PreviewRequest
@@ -138,14 +135,14 @@ export class PreviewPlayer {
       if (run !== this.run) {
         return
       }
-      const worker = this.load(player)
-      const ready = await this.loaded(worker).catch((error: unknown) => {
+      const backend = this.load(player)
+      const ready = await backend.load().catch((error: unknown) => {
         lastError = error instanceof Error ? error.message : String(error)
         return undefined
       })
       if (run !== this.run) {
         // Stopped, or started again, while this player loaded.
-        worker.terminate()
+        backend.close()
         return
       }
       if (!ready) {
@@ -256,43 +253,25 @@ export class PreviewPlayer {
     clearTimeout(this.hiddenTimer)
     this.ackTimer = undefined
     this.id = undefined
-    if (this.worker) {
-      this.post({ t: 'close' })
-      this.worker.terminate()
-      this.worker = undefined
-    }
+    this.backend?.close()
+    this.backend = undefined
   }
 
-  /** Starts a player's Worker. */
-  private load(player: PlayerEntry): Worker {
+  /** Starts a player's backend. */
+  private load(player: PlayerEntry): Backend {
     this.teardown()
-    const worker = (this.options.createWorker ?? defaultWorker)()
-    this.worker = worker
     const scale = Math.min(2, globalThis.devicePixelRatio || 1)
-    this.post({ t: 'init', decoder: player.decoder, width: Math.round(this.canvas.clientWidth * scale) || 800, height: Math.round(this.canvas.clientHeight * scale) || 450 })
-    return worker
-  }
-
-  /** Resolves once the Worker can decode, with the sound it can decode. */
-  private loaded(worker: Worker): Promise<Extract<FromWorker, { t: 'ready' }>> {
-    return new Promise((resolve, reject) => {
-      const loading = (event: MessageEvent<FromWorker>) => {
-        if (event.data.t === 'ready') {
-          worker.removeEventListener('message', loading)
-          worker.addEventListener('message', message => this.fromWorker(message.data))
-          resolve(event.data)
-        } else if (event.data.t === 'failed') {
-          worker.removeEventListener('message', loading)
-          reject(new Error(event.data.message))
-        }
-      }
-      worker.addEventListener('message', loading)
-      worker.addEventListener('error', event => reject(new Error(event.message || 'The decoder could not be loaded.')))
-    })
-  }
-
-  private post(message: ToWorker, transfer: Array<Transferable> = []): void {
-    this.worker?.postMessage(message, transfer)
+    const size = { width: Math.round(this.canvas.clientWidth * scale) || 800, height: Math.round(this.canvas.clientHeight * scale) || 450 }
+    // What a backend says once another has taken its place is not heard.
+    let backend: Backend | undefined
+    const current = (): boolean => backend === this.backend
+    backend = new WorkerBackend(player.decoder, size, {
+      shown: (n, pictureSize, picture) => current() ? this.shown(n, pictureSize, picture) : picture?.close(),
+      audio: (samples, sampleRate) => current() && this.audio(samples, sampleRate),
+      error: (what, message) => current() && this.backendError(what, message),
+    }, this.options.createWorker)
+    this.backend = backend
+    return backend
   }
 
   private end(reason: EndReason): void {
@@ -333,18 +312,14 @@ export class PreviewPlayer {
       case 'sound-format':
         this.soundFormat.value = event.format
         this.soundError.value = undefined
-        this.post({ t: 'sound-format', format: event.format })
+        this.backend?.soundFormat(event.format)
         break
-      case 'sound': {
-        const packets = event.packets.map(([ms, data]): [number, ArrayBuffer] => [ms, toArrayBuffer(joinBase64([data]))])
-        this.post({ t: 'sound', packets }, packets.map(([, data]) => data))
+      case 'sound':
+        this.backend?.sound(event.packets.map(([ms, data]): [number, ArrayBuffer] => [ms, toArrayBuffer(joinBase64([data]))]))
         break
-      }
-      case 'pcm': {
-        const data = toArrayBuffer(joinBase64([event.data]))
-        this.post({ t: 'pcm', data }, [data])
+      case 'pcm':
+        this.backend?.pcm(toArrayBuffer(joinBase64([event.data])))
         break
-      }
       case 'end':
         if (event.reason === 'failed') {
           this.id = undefined
@@ -386,55 +361,49 @@ export class PreviewPlayer {
     const data = toArrayBuffer(joinBase64(pieces))
     this.pending.push([event.n, this.now()])
     this.firstPostedAt ??= this.now()
-    this.post({ t: 'video', n: event.n, key: event.key, data }, [data])
+    this.backend?.video(event.n, event.key, data)
     this.checkBehind()
   }
 
-  private fromWorker(message: FromWorker): void {
-    switch (message.t) {
-      case 'frame':
-        this.draw(message)
-        break
-      case 'audio':
-        try {
-          this.sound.push(message.samples, message.sampleRate)
-        } catch (error) {
-          // A browser that cannot make a buffer at this rate, say: the meter goes on, the sound not.
-          this.soundError.value ??= error instanceof Error ? error.message : String(error)
-        }
-        break
-      case 'error':
-        if (message.what === 'sound') {
-          this.soundError.value = message.message
-        }
-        if (message.what === 'video') {
-          if (this.phase.value === 'connecting') {
-            this.fallThrough(message.message)
-            return
-          }
-          // The decoder starts again at the next keyframe.
-          this.waitForKey = true
-          this.pending = []
-        }
-        break
+  private audio(samples: Float32Array, sampleRate: number): void {
+    try {
+      this.sound.push(samples, sampleRate)
+    } catch (error) {
+      // A browser that cannot make a buffer at this rate, say: the meter goes on, the sound not.
+      this.soundError.value ??= error instanceof Error ? error.message : String(error)
     }
   }
 
-  private draw(frame: Extract<FromWorker, { t: 'frame' }>): void {
-    const context = this.canvas.getContext('2d')
-    if (context) {
-      const { width, height } = this.canvas
-      const scale = Math.min(width / frame.bitmap.width, height / frame.bitmap.height)
-      const w = frame.bitmap.width * scale
-      const h = frame.bitmap.height * scale
-      context.clearRect(0, 0, width, height)
-      context.drawImage(frame.bitmap, (width - w) / 2, (height - h) / 2, w, h)
+  private backendError(what: 'video' | 'sound', message: string): void {
+    if (what === 'sound') {
+      this.soundError.value = message
+      return
     }
-    frame.bitmap.close()
+    if (this.phase.value === 'connecting') {
+      this.fallThrough(message)
+      return
+    }
+    // The decoder starts again at the next keyframe.
+    this.waitForKey = true
+    this.pending = []
+  }
+
+  /** Picture `n` is ready; draws it, unless the backend has shown it itself. */
+  private shown(n: number, size: { width: number, height: number }, picture?: Picture): void {
+    const context = picture && this.canvas.getContext('2d')
+    if (picture && context) {
+      const { width, height } = this.canvas
+      const scale = Math.min(width / picture.width, height / picture.height)
+      const w = picture.width * scale
+      const h = picture.height * scale
+      context.clearRect(0, 0, width, height)
+      context.drawImage(picture.image, (width - w) / 2, (height - h) / 2, w, h)
+    }
+    picture?.close()
     // Pictures can come out of the decoder in another order than they went in.
-    this.lastShown = Math.max(this.lastShown, frame.n)
-    this.pictureSize.value = { width: frame.width, height: frame.height }
-    while (this.pending.length > 0 && this.pending[0]![0] <= frame.n) {
+    this.lastShown = Math.max(this.lastShown, n)
+    this.pictureSize.value = size
+    while (this.pending.length > 0 && this.pending[0]![0] <= n) {
       this.pending.shift()
     }
     const now = this.now()
