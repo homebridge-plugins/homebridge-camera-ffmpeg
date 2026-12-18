@@ -47,7 +47,7 @@ On the **Motion & Doorbell** tab of a linked camera, turn on the **Motion sensor
 
 The plugin then keeps a subscription to the camera's events open, renews it, comes back after a lost connection or a restart of the camera, and closes it when Homebridge stops. Its log says "Listening to the camera's ONVIF events." when it starts.
 
-By default the plugin uses the camera's usual events: for motion, the motion alarm, cell motion detection, motion region detection and motion detector events; for the doorbell, the doorbell press that video doorbells send. To use other events, such as a person detection or a button wired to the camera's input, choose them.
+By default the plugin uses the camera's usual events: for motion, the motion alarm, cell motion detection, motion region detection and motion detector events; for the doorbell, one event, `RuleEngine/MyRuleDetector/Visitor`, which Choose Events shows as Doorbell pressed. A doorbell that sends something else, a person detection, or a button wired to the camera's input needs its event chosen.
 
 #### Choose Events
 
