@@ -16,6 +16,8 @@ There are no breaking changes: the plugin reads the same config, and the setting
 * a camera list that reads the config without connecting to any camera, and says which cameras need attention
 * a preview of what HomeKit gets, or of the camera's own stream, started only with START PREVIEW, with its figures, sound level and FFmpeg's output when it fails
 * the preview plays a camera's H.265 video when it is passed through: with the browser's own decoder where it has one for H.265, otherwise with the decoder in the page, which now decodes H.265 as well as H.264
+* the preview plays in the browser's own video player (Built-in player) once the Homebridge UI lets a page play media from `blob:` (`media-src blob:` in its content policy); the page checks each time it opens, so this needs no new release of the plugin, and until then the preview plays as before
+* the preview's figures say how long a picture takes from its arrival to the screen
 * a Compatibility view for the preview, pictures that Homebridge makes ten times a second with the sound beside them, used only when no decoder loads in the browser or the device is too slow to decode; a notice above the picture says which, and the figures stay those of the real encoder
 * Test Snapshot, with the time it took, the size and how the picture was fetched
 * an editor for each camera in seven tabs: Camera, Video, Sound & Microphone, Motion & Doorbell, Recording, Snapshots and Advanced; each control writes its own keys only, a control at its default writes no key, and a value put back gives the key back as it was loaded
