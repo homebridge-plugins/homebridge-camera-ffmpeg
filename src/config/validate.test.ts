@@ -67,8 +67,25 @@ describe('checkCamera', () => {
     expect(checkCameras([{ name: 'A', videoConfig: source, onvif: 7 }])[0]!.issues.every(issue => !issue.skipsCamera)).toBe(true)
   })
 
+  it('checks how the camera talks back, and never leaves the camera out for it', () => {
+    const source = '-i rtsp://admin:pw@192.0.2.10/live'
+    const returnAudioTarget = '-f rtp rtp://192.0.2.10:5656'
+    expect(codes({ videoConfig: { source, talkback: { type: 'hikvision', channel: 2 } } })).toEqual([])
+    expect(codes({ videoConfig: { source, returnAudioTarget } })).toEqual([])
+    // What the classic form writes into every camera is off, and nothing to warn about.
+    for (const talkback of [{}, { https: false }, false, null, '']) {
+      expect(codes({ videoConfig: { source, talkback } }), JSON.stringify(talkback)).toEqual([])
+      expect(codes({ videoConfig: { source, returnAudioTarget, talkback } }), JSON.stringify(talkback)).toEqual([])
+    }
+    expect(checkCamera({ videoConfig: { source, returnAudioTarget, talkback: { type: 'tplink' } } })).toEqual([{ code: 'talkbackIgnored', skipsCamera: false }])
+    expect(checkCamera({ videoConfig: { source, talkback: { type: 'reolink' } } })).toEqual([{ code: 'talkbackTypeUnknown', skipsCamera: false, detail: 'reolink' }])
+    expect(checkCamera({ videoConfig: { source, talkback: 'hikvision' } })).toEqual([{ code: 'talkbackUnusable', skipsCamera: false, detail: 'not-object' }])
+    expect(checkCamera({ videoConfig: { source: '-f v4l2 -i /dev/video0', talkback: { type: 'tplink' } } })).toEqual([{ code: 'talkbackUnusable', skipsCamera: false, detail: 'no-host' }])
+    expect(checkCamera({ videoConfig: { source: '-i http://192.0.2.10/video', talkback: { type: 'onvif' } } })).toEqual([{ code: 'talkbackUnusable', skipsCamera: false, detail: 'not-rtsp' }])
+  })
+
   it('does not throw on settings of the wrong type', () => {
-    for (const camera of [undefined, null, 'camera', 7, [], { videoConfig: 'x' }, { videoConfig: [] }, { videoConfig: { source: 554 } }, { videoConfig: { source: ['-i'], stillImageSource: 5, acodec: {}, videoFilter: 1 } }, { videoConfig: {}, onvif: { motion: 'x', doorbell: [null] } }, { videoConfig: {}, onvif: { motion: { topics: [null, 5] } } }]) {
+    for (const camera of [undefined, null, 'camera', 7, [], { videoConfig: 'x' }, { videoConfig: [] }, { videoConfig: { source: 554 } }, { videoConfig: { source: ['-i'], stillImageSource: 5, acodec: {}, videoFilter: 1 } }, { videoConfig: {}, onvif: { motion: 'x', doorbell: [null] } }, { videoConfig: {}, onvif: { motion: { topics: [null, 5] } } }, { videoConfig: { talkback: { type: 5, host: [], port: {} } } }, { videoConfig: { source: 5, talkback: { type: 'onvif' } } }]) {
       expect(() => checkCameras([camera])).not.toThrow()
     }
     expect(codes({ videoConfig: { source: 554 } })).toEqual(['sourceMissing'])

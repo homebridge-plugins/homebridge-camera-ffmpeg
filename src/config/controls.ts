@@ -627,7 +627,8 @@ function motionEnd(): Control<MotionEndChoice> {
 /** The keys of a camera the plugin reads, by section, as config.schema.json lists them. */
 const CAMERA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   '': new Set(['name', 'manufacturer', 'model', 'serialNumber', 'firmwareRevision', 'motion', 'doorbell', 'switches', 'motionTimeout', 'motionDoorbell', 'ffmpegMotionDetection', 'ffmpegMotionSensitivity', 'videoConfig', 'mqtt', 'onvif', 'template', 'homekitForm']),
-  'videoConfig': new Set(['source', 'subSource', 'stillImageSource', 'returnAudioTarget', 'maxStreams', 'maxWidth', 'maxHeight', 'maxFPS', 'maxBitrate', 'forceMax', 'vcodec', 'acodec', 'packetSize', 'videoFilter', 'encoderOptions', 'mapvideo', 'mapaudio', 'audio', 'debug', 'debugReturn', 'recording', 'prebuffer']),
+  'videoConfig': new Set(['source', 'subSource', 'stillImageSource', 'returnAudioTarget', 'talkback', 'maxStreams', 'maxWidth', 'maxHeight', 'maxFPS', 'maxBitrate', 'forceMax', 'vcodec', 'acodec', 'packetSize', 'videoFilter', 'encoderOptions', 'mapvideo', 'mapaudio', 'audio', 'debug', 'debugReturn', 'recording', 'prebuffer']),
+  'videoConfig.talkback': new Set(['type', 'host', 'port', 'username', 'password', 'channel', 'https']),
   'mqtt': new Set(Object.values(MQTT_KEYS).flat()),
   'onvif': new Set(['address', 'username', 'password', 'deviceId', 'profile', 'subProfile', 'events', 'motion', 'doorbell']),
   'onvif.motion': new Set(['topics', 'end', 'hold']),

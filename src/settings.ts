@@ -3,6 +3,7 @@ import type { Buffer } from 'node:buffer'
 import type { PlatformAccessory, PlatformIdentifier, PlatformName, SRTPCryptoSuites } from 'homebridge'
 import type { Type } from 'pick-port'
 
+import type { TalkbackSettings } from './config/talkback.js'
 import type { FfmpegRun } from './ffmpegRunner.js'
 import type { OnvifTopicRule } from './onvif/topics.js'
 
@@ -98,12 +99,15 @@ export interface OnvifCameraConfig {
 }
 
 export type { OnvifTopicRule }
+export type { TalkbackSettings }
 
 export interface VideoConfig {
   source?: string
   subSource?: string
   stillImageSource?: string
   returnAudioTarget?: string
+  /** Talking back through a kind of camera the plugin speaks to itself; returnAudioTarget wins over it. */
+  talkback?: TalkbackSettings
   maxStreams?: number
   maxWidth?: number
   maxHeight?: number

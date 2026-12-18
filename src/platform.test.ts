@@ -687,6 +687,24 @@ describe('configuration checks', () => {
     expect(warnings({ name: 'Cam', motion: true, videoConfig: { source: '-i rtsp://camera' }, onvif: { address: 'http://192.168.1.21/onvif/device_service', events: true } })).toEqual([])
   })
 
+  it('says in one line which way of talking back it uses when both are set, and warns about a talkback it cannot use', () => {
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+    const api: any = { on: vi.fn(), hap: { uuid: { generate: (name: string) => name } } }
+    const cameras = [
+      { name: 'Both', videoConfig: { source: '-i rtsp://admin:S3ntinel@192.0.2.10/live', returnAudioTarget: '-f rtp rtp://192.0.2.10:5656', talkback: { type: 'hikvision', password: 'S3ntinel' } } },
+      { name: 'Classic form', videoConfig: { source: '-i rtsp://192.0.2.11/live', returnAudioTarget: '-f rtp rtp://192.0.2.11:5656', talkback: { https: false } } },
+      { name: 'Unknown', videoConfig: { source: '-i rtsp://192.0.2.12/live', talkback: { type: 'reolink' } } },
+      { name: 'No host', videoConfig: { source: '-f v4l2 -i /dev/video0', talkback: { type: 'tplink' } } },
+    ]
+    void new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras } as any, api)
+    expect(log.info.mock.calls.map(([message]) => message)).toEqual(['[Both] Both returnAudioTarget and talkback are set. Talking back uses returnAudioTarget; talkback is ignored.'])
+    expect(log.warn.mock.calls.map(([message]) => message)).toEqual([
+      '[Unknown] talkback.type "reolink" is not one of onvif, tplink, tplink-streamd or hikvision. Talking back is off.',
+      '[No host] talkback has no host to talk to, and the stream address in source names none. Set talkback.host. Talking back is off.',
+    ])
+    expect(JSON.stringify([log.warn.mock.calls, log.error.mock.calls, log.info.mock.calls, log.debug.mock.calls])).not.toContain('S3ntinel')
+  })
+
   it('names a camera that has no name, and keeps it', () => {
     expect(warnings({ videoConfig: { source: '-i rtsp://camera' } })).toEqual(['One of your cameras has no name configured. It is named "Camera 1".'])
   })

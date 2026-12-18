@@ -132,7 +132,10 @@ describe('settings the page does not show', () => {
     const schema = JSON.parse(readFileSync(new URL('../../config.schema.json', import.meta.url), 'utf8'))
     const properties = schema.schema.cameras.items.properties
     const camera = Object.fromEntries(Object.keys(properties).map(key => [key, {}]))
-    camera.videoConfig = Object.fromEntries(Object.keys(properties.videoConfig.properties).map(key => [key, 1]))
+    camera.videoConfig = {
+      ...Object.fromEntries(Object.keys(properties.videoConfig.properties).map(key => [key, 1])),
+      talkback: Object.fromEntries(Object.keys(properties.videoConfig.properties.talkback.properties).map(key => [key, 1])),
+    }
     camera.mqtt = Object.fromEntries(Object.keys(properties.mqtt.properties).map(key => [key, 1]))
     const onvif = properties.onvif.properties
     camera.onvif = {
@@ -143,6 +146,7 @@ describe('settings the page does not show', () => {
     expect(unknownSettings(camera)).toEqual([])
     expect(unknownSettings({ ...camera, unbridge: true }).map(entry => entry.path)).toEqual([['unbridge']])
     expect(unknownSettings({ onvif: { motion: { hold: 1, sensitivity: 2 } } }).map(entry => entry.path)).toEqual([['onvif', 'motion', 'sensitivity']])
+    expect(unknownSettings({ videoConfig: { talkback: { type: 'hikvision', volume: 2 } } }).map(entry => entry.path)).toEqual([['videoConfig', 'talkback', 'volume']])
   })
 })
 
