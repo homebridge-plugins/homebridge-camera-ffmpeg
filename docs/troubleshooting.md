@@ -19,7 +19,7 @@ Since 4.3.0, when a live view fails, the log shows FFmpeg's first error messages
 - `401 Unauthorized`: the user name or password in `source` is wrong. Characters such as `@`, `:` or `#` in the password must be URL-encoded, for example `%40` for `@`.
 - `Connection refused` or `Connection timed out`: wrong address or port, or the camera does not allow that many connections at once.
 - `Unknown encoder 'libfdk_aac'`: the FFmpeg in use has no AAC-ELD encoder. Use the FFmpeg that comes with the plugin, or set `acodec` to `libopus`.
-- `Unknown input format: 'alsa'`: see [audio from a USB microphone](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg#audio-from-a-usb-microphone-or-webcam).
+- `Unknown input format: 'alsa'`: see [audio from a USB microphone]({{ site.baseurl }}/configuration/#audio-from-a-usb-microphone-or-webcam).
 
 To test a source outside Homebridge, run FFmpeg with it, for example `ffmpeg -rtsp_transport tcp -i rtsp://user:password@camera/stream -t 10 -f null -`.
 
