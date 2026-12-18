@@ -78,6 +78,8 @@ const SAME_IN_EVERY_LANGUAGE = new Set([
   'soundTabText.kiloHertz',
   'soundTabText.trackLine',
   'soundTabText.formats.opus',
+  'soundTabText.speakerTypes.tplink',
+  'soundTabText.speakerTypes.hikvision',
   'onvifEventsText.isTrue',
   'onvifEventsText.repeated',
   'onvifEventsText.would.none',

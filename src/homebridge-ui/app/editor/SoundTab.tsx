@@ -8,12 +8,11 @@ import type { Store } from '../store.js'
 
 import { useEffect, useId } from 'preact/hooks'
 
-import { cameraAt, CONTROLS, TALKBACK_TEMPLATES, talkbackOptions, valueIn } from '../../../config/controls.js'
+import { cameraAt, CONTROLS, valueIn } from '../../../config/controls.js'
 import { inputStream, inputStreams, knownEncoders, loadRuntime, reportFor } from '../facts.js'
-import { pendingKey } from '../store.js'
 import { soundTabText as t } from '../strings.js'
-import { Segmented, SettingRow, SwitchRow, TextField } from './rows.js'
-import { ToneTest } from './ToneTest.js'
+import { CameraSpeaker, dropSpeakerFields } from './CameraSpeaker.js'
+import { Segmented, SettingRow, SwitchRow } from './rows.js'
 
 /** A stream's sound as the page says it: `AAC, 16 kHz, mono`. */
 export function describeSound(line: StreamLine): string {
@@ -45,7 +44,6 @@ export function SoundTab({ store, host, index, onTestSound }: {
   const encoders = knownEncoders()
   const mapaudio = CONTROLS['sound.mapaudio'].read(camera)
   const talkback = CONTROLS['sound.talkback'].read(camera)
-  const speaker = CONTROLS['sound.speaker']
 
   let probe: string = t.unknownSound
   if (sound) {
@@ -95,44 +93,12 @@ export function SoundTab({ store, host, index, onTestSound }: {
         checked={talkback}
         onChange={(value) => {
           if (!value) {
-            store.setPending(index, 'sound.speaker', undefined)
+            dropSpeakerFields(store, index)
           }
           edit(CONTROLS['sound.talkback'], value)
         }}
       >
-        <SettingRow label={t.speaker} hint={t.speakerHint} htmlFor={`${id}-speaker`}>
-          <TextField
-            store={store}
-            index={index}
-            field="sound.speaker"
-            label={t.speaker}
-            value={speaker.read(camera)}
-            format={text => text}
-            parse={text => text.trim() === '' ? { problem: t.speakerMissing } : { value: text }}
-            write={text => edit(speaker, text)}
-            options={{ id: `${id}-speaker`, mono: true, multiline: true, disabled: !speaker.usable(camera) }}
-          />
-          <select
-            class="form-select cf-narrow cf-below"
-            aria-label={t.template}
-            value=""
-            onChange={(event) => {
-              const template = TALKBACK_TEMPLATES.find(entry => entry.id === event.currentTarget.value)
-              if (template) {
-                store.setPending(index, 'sound.speaker', undefined)
-                edit(speaker, talkbackOptions(camera, template.options))
-              }
-            }}
-          >
-            <option value="">{t.template}</option>
-            {TALKBACK_TEMPLATES.map(entry => <option key={entry.id} value={entry.id}>{t.templates[entry.id]}</option>)}
-          </select>
-        </SettingRow>
-        <ToneTest
-          host={host}
-          body={{ returnAudioTarget: speaker.read(camera) }}
-          disabled={speaker.read(camera).trim() === '' || store.pending.value.has(pendingKey(index, 'sound.speaker'))}
-        />
+        <CameraSpeaker store={store} host={host} index={index} />
       </SwitchRow>
       <div class="cf-info-line">{t.recordings}</div>
     </div>

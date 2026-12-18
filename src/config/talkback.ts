@@ -264,3 +264,68 @@ export function talkbackRoute(camera: unknown): TalkbackRoute {
   }
   return builtIn(given, settings, type as TalkbackType)
 }
+
+/** Where a target talks, as the settings page says it: host and port, an IPv6 host in brackets. */
+export function targetAddress(target: TalkbackTarget): string {
+  return `${urlHost(target.host)}:${target.port}`
+}
+
+/** The ISAPI address Hikvision takes two-way audio at, with its channel. */
+const ISAPI_AUDIO = /^\/ISAPI\/System\/TwoWayAudio\/channels\/(\d+)\/audioData\b/i
+
+/**
+ * The talkback block for a returnAudioTarget that sends to a camera the plugin can now talk to
+ * itself, as a wrapper script around FFmpeg did: a `multitrans://` or `streamd://` address for
+ * TP-Link, or Hikvision's ISAPI audioData address. It holds only what differs from what the stream
+ * address gives: a host, port, user name or password of its own, and Hikvision's channel and https.
+ */
+export function talkbackFromTarget(camera: unknown): TalkbackSettings | undefined {
+  const given = isObject(camera) ? camera : {}
+  const video = isObject(given.videoConfig) ? given.videoConfig : {}
+  if (typeof video.returnAudioTarget !== 'string') {
+    return undefined
+  }
+  for (const token of splitArgs(video.returnAudioTarget)) {
+    const address = streamAddress(`-i ${token}`)
+    if (!address) {
+      continue
+    }
+    const scheme = address.scheme
+    const channel = /^https?$/.test(scheme) ? ISAPI_AUDIO.exec(address.rest)?.[1] : undefined
+    const type: TalkbackType | undefined = scheme === 'multitrans' ? 'tplink' : scheme === 'streamd' ? 'tplink-streamd' : channel !== undefined ? 'hikvision' : undefined
+    if (type === undefined) {
+      continue
+    }
+    const https = scheme === 'https'
+    const settings: TalkbackSettings = { type }
+    const extra: TalkbackSettings = {}
+    if (type === 'hikvision') {
+      if (Number(channel) !== 1) {
+        extra.channel = Number(channel)
+      }
+      if (https) {
+        extra.https = true
+      }
+    }
+    const resolve = (): TalkbackRoute => talkbackRoute({ ...given, videoConfig: { ...video, returnAudioTarget: undefined, talkback: { ...settings, ...extra } } })
+    let route = resolve()
+    if (route.way !== 'built-in' || route.target.host !== address.host) {
+      settings.host = address.host
+      route = resolve()
+    }
+    const port = address.port ?? defaultPort(type, https)
+    if (route.way === 'built-in' && route.target.port !== port) {
+      settings.port = port
+    }
+    if (route.way === 'built-in' && address.username !== undefined) {
+      if (route.target.username !== address.username) {
+        settings.username = address.username
+      }
+      if (address.password !== undefined && address.password !== '' && route.target.password !== address.password) {
+        settings.password = address.password
+      }
+    }
+    return { ...settings, ...extra }
+  }
+  return undefined
+}

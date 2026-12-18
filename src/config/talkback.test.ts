@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { defaultPort, streamAddress, TALKBACK_TYPES, talkbackRoute } from './talkback.js'
+import { defaultPort, streamAddress, TALKBACK_TYPES, talkbackFromTarget, talkbackRoute, targetAddress } from './talkback.js'
 
 // The settings page runs this module in the browser.
 vi.mock('homebridge', () => {
@@ -158,5 +158,40 @@ describe('the way a camera talks back', () => {
   it('uses each type\'s own port by default', () => {
     expect(TALKBACK_TYPES.map(type => defaultPort(type))).toEqual([554, 554, 8800, 80])
     expect(defaultPort('hikvision', true)).toBe(443)
+  })
+})
+
+describe('a speaker output that a script turned into talking to the camera', () => {
+  const source = '-rtsp_transport tcp -i rtsp://admin:S3cr%40t@192.0.2.10:554/Streaming/Channels/101'
+  const camera = (returnAudioTarget: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({ name: 'Cam', videoConfig: { source, returnAudioTarget }, ...more })
+
+  it('is the type alone when the address and sign-in are the stream address\'s', () => {
+    expect(talkbackFromTarget(camera('-c:a pcm_mulaw -ar 8000 -ac 1 -f mulaw http://admin:S3cr%40t@192.0.2.10/ISAPI/System/TwoWayAudio/channels/1/audioData'))).toEqual({ type: 'hikvision' })
+    expect(talkbackFromTarget(camera('-f alaw multitrans://admin:S3cr%40t@192.0.2.10:554'))).toEqual({ type: 'tplink' })
+    expect(talkbackFromTarget(camera('-f alaw streamd://admin:S3cr%40t@192.0.2.10:8800'))).toEqual({ type: 'tplink-streamd' })
+  })
+
+  it('holds what differs: the host, port, sign-in, channel and https', () => {
+    expect(talkbackFromTarget(camera('-f mulaw https://talker:other-pass@192.0.2.11:8443/ISAPI/System/TwoWayAudio/channels/2/audioData')))
+      .toEqual({ type: 'hikvision', host: '192.0.2.11', port: 8443, username: 'talker', password: 'other-pass', channel: 2, https: true })
+    expect(talkbackFromTarget(camera('-f alaw multitrans://admin:S3cr%40t@192.0.2.10:10554'))).toEqual({ type: 'tplink', port: 10554 })
+    expect(talkbackFromTarget(camera('-f alaw multitrans://admin:another@192.0.2.10'))).toEqual({ type: 'tplink', password: 'another' })
+  })
+
+  it('takes the host from the script when the stream address has none', () => {
+    const found = talkbackFromTarget({ name: 'Cam', videoConfig: { source: '-f v4l2 -i /dev/video0', returnAudioTarget: '-f alaw streamd://admin:pw@192.0.2.12:8800' } })
+    expect(found).toEqual({ type: 'tplink-streamd', host: '192.0.2.12', username: 'admin', password: 'pw' })
+  })
+
+  it('is nothing for other speaker outputs', () => {
+    expect(talkbackFromTarget(camera('-acodec pcm_mulaw -ar 8000 -ac 1 -f rtp rtp://192.0.2.10:5656'))).toBeUndefined()
+    expect(talkbackFromTarget(camera('-f mulaw http://192.0.2.10/cgi-bin/audio/transmit.cgi'))).toBeUndefined()
+    expect(talkbackFromTarget({ name: 'Cam', videoConfig: { source } })).toBeUndefined()
+    expect(talkbackFromTarget('x')).toBeUndefined()
+  })
+
+  it('says where a target talks, an IPv6 host in brackets', () => {
+    const route = talkbackRoute({ name: 'Cam', videoConfig: { source: '-i rtsp://[fd00::5]:8554/live', talkback: { type: 'tplink' } } })
+    expect(route.way === 'built-in' && targetAddress(route.target)).toBe('[fd00::5]:8554')
   })
 })

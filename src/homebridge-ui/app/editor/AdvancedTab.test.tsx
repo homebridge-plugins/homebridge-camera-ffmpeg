@@ -42,6 +42,13 @@ describe('the Advanced tab', () => {
     expect(page.button(streamText.modes.guided)!.className).toContain('disabled')
   })
 
+  it('offers the talk-back log for a camera that talks back through its talkback block', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [{ ...CAMERA, videoConfig: { ...CAMERA.videoConfig, talkback: { type: 'hikvision' } } }] }])
+    await page.open('Front Door')
+    await page.tab('Advanced')
+    expect(page.root.textContent).toContain(t.debugReturn)
+  })
+
   it('lists the settings it does not show, which stay as they are', async () => {
     page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [CAMERA] }])
     await page.open('Front Door')

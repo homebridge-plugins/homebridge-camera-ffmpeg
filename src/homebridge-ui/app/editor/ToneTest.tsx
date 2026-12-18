@@ -22,7 +22,7 @@ export function toneResultText(answer: TestToneAnswer): string {
  * PLAY TEST TONE: a beep through the draft's speaker output, or to the camera's speaker, played by
  * the settings page's server. `body` is what the draft says about talking back.
  */
-export function ToneTest({ host, body, disabled }: { host: Host, body: TestToneBody, disabled: boolean }): JSX.Element {
+export function ToneTest({ host, body, disabled, hint = t.testToneHint }: { host: Host, body: TestToneBody, disabled: boolean, hint?: string }): JSX.Element {
   const [shown, setShown] = useState<Shown>()
   const asked = useRef(0)
   const play = (): void => {
@@ -42,7 +42,7 @@ export function ToneTest({ host, body, disabled }: { host: Host, body: TestToneB
         <button type="button" class="btn btn-control cf-button" disabled={disabled || shown?.state === 'playing'} onClick={play}>
           {t.testTone}
         </button>
-        <span class="cf-row-hint">{t.testToneHint}</span>
+        <span class="cf-row-hint">{hint}</span>
       </div>
       {shown?.state === 'playing' && <div class="cf-test-result cf-muted" role="status">{t.tonePlaying}</div>}
       {shown && shown.state !== 'playing' && (

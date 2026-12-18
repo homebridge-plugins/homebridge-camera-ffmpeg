@@ -50,7 +50,7 @@ export function AdvancedTab({ store, index }: { store: Store, index: number }): 
   return (
     <div class="cf-rows">
       <SwitchRow label={t.debug} hint={t.debugHint} checked={debug.read(camera)} disabled={!debug.usable(camera)} onChange={value => edit(debug, value)} />
-      {(valueIn(camera, ['videoConfig', 'returnAudioTarget']) !== undefined || debugReturn.read(camera)) && (
+      {(CONTROLS['sound.talkback'].read(camera) || debugReturn.read(camera)) && (
         <SwitchRow label={t.debugReturn} checked={debugReturn.read(camera)} disabled={!debugReturn.usable(camera)} onChange={value => edit(debugReturn, value)} />
       )}
       <hr class="cf-divider" />

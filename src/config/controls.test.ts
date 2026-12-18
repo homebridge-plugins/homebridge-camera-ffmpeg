@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { blockOf, CONTROLS, PLUGIN_CONTROLS, unknownSettings } from './controls.js'
+import { blockOf, CONTROLS, PLUGIN_CONTROLS, speakerOf, unknownSettings, useBuiltInTalkback } from './controls.js'
 import { controlCameras as cameras, controlBlocks } from './controls.test.helper.js'
 import { changes } from './diff.js'
 import { cameraList, exportConfig, loadConfig, NEW_BLOCK } from './patch.js'
@@ -185,8 +185,15 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
   { tab: 'Sound', control: 'Test Sound', keys: [], none: 'starts the preview; writes no key' },
   { tab: 'Sound', control: 'Sound format', keys: ['videoConfig.acodec'], by: ['sound.format'] },
   { tab: 'Sound', control: 'Sound track', keys: ['videoConfig.mapaudio'], by: ['sound.mapaudio'] },
-  { tab: 'Sound', control: 'Talk back through the camera\'s speaker', keys: ['videoConfig.returnAudioTarget'], by: ['sound.talkback'] },
+  { tab: 'Sound', control: 'Talk back through the camera\'s speaker', keys: ['videoConfig.returnAudioTarget', 'videoConfig.talkback'], by: ['sound.talkback'] },
+  { tab: 'Sound', control: 'Camera speaker', keys: ['videoConfig.returnAudioTarget', 'videoConfig.talkback'], by: ['sound.speakerType'] },
   { tab: 'Sound', control: 'Speaker output', keys: ['videoConfig.returnAudioTarget'], by: ['sound.speaker'] },
+  { tab: 'Sound', control: 'Speaker host', keys: ['videoConfig.talkback.host'], by: ['sound.speakerHost'] },
+  { tab: 'Sound', control: 'Speaker port', keys: ['videoConfig.talkback.port'], by: ['sound.speakerPort'] },
+  { tab: 'Sound', control: 'Speaker user name', keys: ['videoConfig.talkback.username'], by: ['sound.speakerUsername'] },
+  { tab: 'Sound', control: 'Speaker password', keys: ['videoConfig.talkback.password'], by: ['sound.speakerPassword'] },
+  { tab: 'Sound', control: 'Two-way audio channel', keys: ['videoConfig.talkback.channel'], by: ['sound.speakerChannel'] },
+  { tab: 'Sound', control: 'Over HTTPS', keys: ['videoConfig.talkback.https'], by: ['sound.speakerHttps'] },
   { tab: 'Sound', control: 'Play Test Tone', keys: [], none: 'plays a beep through the draft\'s speaker output; writes no key' },
   { tab: 'Sound', control: 'Sound in recordings', keys: [], none: 'a note; writes no key' },
   { tab: 'Motion & Doorbell', control: 'Motion sensor', keys: ['motion'], by: ['motion.motion'] },
@@ -265,6 +272,45 @@ describe('the control map', () => {
     const left = MAP.filter(row => 'none' in row && row.keys.length > 0).map(row => row.control)
     // Controls with keys that no entry writes yet, each for a later milestone.
     expect(left).toEqual(['HomeKit camera type'])
-    expect(covered).toBe(58)
+    expect(covered).toBe(65)
+  })
+})
+
+describe('talking back', () => {
+  const draftOf = (camera: Record<string, unknown>): ReturnType<typeof loadConfig> => loadConfig([{ platform: 'Camera-ffmpeg', cameras: [camera] }])
+  const videoOf = (draft: ReturnType<typeof loadConfig>): unknown => (cameraList(draft)[0] as { videoConfig?: unknown }).videoConfig
+  const source = '-i rtsp://admin:hunter2@192.0.2.70/live'
+
+  it('turns on the ONVIF way for a camera linked to ONVIF, and FFmpeg output options otherwise', () => {
+    const linked = draftOf({ name: 'A', videoConfig: { source, talkback: { https: false } }, onvif: { address: 'http://192.0.2.70/onvif/device_service' } })
+    expect(CONTROLS['sound.talkback'].read(cameraList(linked)[0]!)).toBe(false)
+    expect(videoOf(CONTROLS['sound.talkback'].write(linked, 0, true))).toEqual({ source, talkback: { type: 'onvif' } })
+    const plain = draftOf({ name: 'A', videoConfig: { source } })
+    expect(videoOf(CONTROLS['sound.talkback'].write(plain, 0, true))).toEqual({ source, returnAudioTarget: '-acodec pcm_mulaw -ar 8000 -ac 1 -f rtp rtp://192.0.2.70:5656' })
+    const both = draftOf({ name: 'A', videoConfig: { source, returnAudioTarget: '-f rtp rtp://192.0.2.70:5656', talkback: { type: 'tplink' } } })
+    expect(videoOf(CONTROLS['sound.talkback'].write(both, 0, false))).toEqual({ source })
+  })
+
+  it('writes one way of talking back: the speaker chosen takes the other away', () => {
+    const both = draftOf({ name: 'A', videoConfig: { source, returnAudioTarget: '-f rtp rtp://192.0.2.70:5656', talkback: { type: 'hikvision', channel: 2 } } })
+    expect(speakerOf(cameraList(both)[0])).toBe('other')
+    // The talkback block's own type keeps its settings.
+    expect(videoOf(CONTROLS['sound.speakerType'].write(both, 0, 'hikvision'))).toEqual({ source, talkback: { type: 'hikvision', channel: 2 } })
+    const tplink = draftOf({ name: 'A', videoConfig: { source, talkback: { type: 'tplink', username: 'talker' } } })
+    expect(videoOf(CONTROLS['sound.speakerType'].write(tplink, 0, 'other'))).toEqual({ source, returnAudioTarget: '-acodec pcm_mulaw -ar 8000 -ac 1 -f rtp rtp://192.0.2.70:5656' })
+  })
+
+  it('keeps the host and sign-in of its own for another type, and drops what means something else to it', () => {
+    const relay = draftOf({ name: 'A', videoConfig: { source, talkback: { type: 'hikvision', host: '192.0.2.71', port: 443, username: 'talker', password: 'talk-pass', channel: 2, https: true } } })
+    expect(videoOf(CONTROLS['sound.speakerType'].write(relay, 0, 'tplink'))).toEqual({ source, talkback: { type: 'tplink', host: '192.0.2.71', username: 'talker', password: 'talk-pass' } })
+    expect(CONTROLS['sound.speakerChannel'].usable(cameraList(CONTROLS['sound.speakerType'].write(relay, 0, 'tplink'))[0]!)).toBe(false)
+    // Taking out the last setting takes out the block.
+    const one = draftOf({ name: 'A', videoConfig: { source, talkback: { type: 'tplink', port: 10554 } } })
+    expect(videoOf(CONTROLS['sound.talkback'].write(CONTROLS['sound.speakerPort'].write(one, 0, undefined), 0, false))).toEqual({ source })
+  })
+
+  it('switches a script\'s speaker output to the built-in way, with only what differs', () => {
+    const script = draftOf({ name: 'A', videoConfig: { source, returnAudioTarget: '-f mulaw http://admin:hunter2@192.0.2.72/ISAPI/System/TwoWayAudio/channels/1/audioData' } })
+    expect(videoOf(useBuiltInTalkback(script, 0, { type: 'hikvision', host: '192.0.2.72' }))).toEqual({ source, talkback: { type: 'hikvision', host: '192.0.2.72' } })
   })
 })
