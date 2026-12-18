@@ -11,8 +11,6 @@ import type { MqttFailureKind, MqttTestAnswer, MqttTestBody } from '../protocol.
 
 import { randomBytes } from 'node:crypto'
 
-import mqtt from 'mqtt'
-
 import { redactCredentials } from '../../logger.js'
 import { mqttConnection, mqttHost } from '../../mqttConnection.js'
 
@@ -77,7 +75,7 @@ function clientId(): string {
   return `camera-ffmpeg-settings-${randomBytes(4).toString('hex')}`
 }
 
-export async function testMqtt(body: unknown, connect: MqttConnect = mqtt.connect, timeoutMs = MQTT_TEST_TIMEOUT_MS): Promise<MqttTestAnswer> {
+export async function testMqtt(body: unknown, connect?: MqttConnect, timeoutMs = MQTT_TEST_TIMEOUT_MS): Promise<MqttTestAnswer> {
   return publishOnce(mqttSettingsOf(body), undefined, connect, timeoutMs)
 }
 
@@ -88,7 +86,7 @@ export async function testMqtt(body: unknown, connect: MqttConnect = mqtt.connec
 export async function publishOnce(
   settings: MqttSettings,
   publish: { topic: string, message: string } | undefined,
-  connect: MqttConnect = mqtt.connect,
+  connect?: MqttConnect,
   timeoutMs = MQTT_TEST_TIMEOUT_MS,
 ): Promise<MqttTestAnswer> {
   if (!settings.mqtt) {
@@ -100,12 +98,14 @@ export async function publishOnce(
     return { ok: false, host, kind: 'no-username' }
   }
   const { url, options } = mqttConnection(settings)
+  // Loaded when a test asks for it, as the plugin does, not each time the settings page opens.
+  const open = connect ?? (await import('mqtt')).default.connect
   return new Promise((resolve) => {
     let done = false
     let timer: ReturnType<typeof setTimeout> | undefined
     let closeTimer: ReturnType<typeof setTimeout> | undefined
     // The library may report a bad option on the next tick: listen before that.
-    const client = connect(url, { ...options, ...ONE_SHOT, connectTimeout: timeoutMs, clientId: clientId() })
+    const client = open(url, { ...options, ...ONE_SHOT, connectTimeout: timeoutMs, clientId: clientId() })
     const finish = (answer: MqttTestAnswer): void => {
       if (done) {
         return
