@@ -469,6 +469,61 @@ describe('matching of MQTT messages', () => {
   })
 })
 
+describe('events from a source such as ONVIF', () => {
+  let platform: FfmpegPlatform
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    motion.updateCharacteristic.mockClear()
+    doorbell.updateCharacteristic.mockClear()
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+    const api: any = {
+      on: vi.fn(),
+      hap: {
+        Service: { MotionSensor, Doorbell, Switch },
+        Characteristic: { MotionDetected: 'MotionDetected', On: 'On', ProgrammableSwitchEvent },
+      },
+    }
+    platform = new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras: [] } as any, api)
+    ;(platform as any).cameraConfigs.set(accessory.UUID, { name: 'Front Door', motion: true, doorbell: true, motionDoorbell: true, motionTimeout: 5 })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function motionStates(): Array<boolean> {
+    return motion.updateCharacteristic.mock.calls.map(call => call[1])
+  }
+
+  it('holds motion past motionTimeout until the source ends it', () => {
+    const events = platform.cameraEvents(accessory as any)
+
+    events.reportMotion(true, { hold: true })
+    vi.advanceTimersByTime(60_000)
+    expect(motionStates()).toEqual([true])
+    events.reportMotion(true, { hold: true })
+    events.reportMotion(false)
+
+    expect(motionStates()).toEqual([true, true, false])
+    // The doorbell on motion rings once for the motion, not for each event.
+    expect(doorbell.updateCharacteristic.mock.calls.filter(call => call[1] === ProgrammableSwitchEvent.SINGLE_PRESS)).toHaveLength(1)
+  })
+
+  it('leaves motion without hold to motionTimeout, as for MQTT and HTTP', () => {
+    platform.cameraEvents(accessory as any).reportMotion(true)
+    vi.advanceTimersByTime(5000)
+
+    expect(motionStates()).toEqual([true, false])
+  })
+
+  it('rings the doorbell', () => {
+    platform.cameraEvents(accessory as any).ringDoorbell()
+
+    expect(doorbell.updateCharacteristic).toHaveBeenCalledWith(ProgrammableSwitchEvent, ProgrammableSwitchEvent.SINGLE_PRESS)
+  })
+})
+
 describe('runtime facts', () => {
   const storage = mkdtempSync(join(tmpdir(), 'camera-ffmpeg-platform-'))
   afterAll(() => rmSync(storage, { recursive: true, force: true }))

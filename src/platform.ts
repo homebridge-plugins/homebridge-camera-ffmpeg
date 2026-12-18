@@ -3,6 +3,7 @@ import type { Buffer } from 'node:buffer'
 import type { API, CharacteristicSetCallback, CharacteristicValue, DynamicPlatformPlugin, Logging, PlatformAccessory, PlatformConfig } from 'homebridge'
 import type { MqttClient } from 'mqtt'
 
+import type { CameraEvents } from './automation/cameraEvents.js'
 import type { CameraIssue, CameraIssueCode } from './config/validate.js'
 import type { AutomationReturn, CameraConfig, FfmpegPlatformConfig, MqttAction } from './settings.js'
 
@@ -137,6 +138,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
   private readonly accessories: Array<PlatformAccessory> = []
   private readonly motionTimers: Map<string, NodeJS.Timeout> = new Map()
   private readonly doorbellTimers: Map<string, NodeJS.Timeout> = new Map()
+  /** The cameras whose motion an event source holds on until it ends it, past motionTimeout. */
+  private readonly heldMotion: Set<string> = new Set()
   private readonly mqttActions: Map<string, {
     messageMap: Map<string, Array<MqttAction>> | undefined
     reMap: Map<RE2JS, Array<MqttAction>> | undefined
@@ -413,7 +416,24 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     }
   }
 
-  private motionHandler(accessory: PlatformAccessory, active = true, minimumTimeout = 0): AutomationReturn {
+  /** The camera's sensors, as an event source such as ONVIF reaches them. */
+  cameraEvents(accessory: PlatformAccessory): CameraEvents {
+    return {
+      name: accessory.displayName,
+      reportMotion: (active, report) => {
+        this.motionHandler(accessory, active, 0, report?.hold === true)
+      },
+      ringDoorbell: () => {
+        this.doorbellHandler(accessory, true)
+      },
+    }
+  }
+
+  /**
+   * Motion on or off. motionTimeout, or `minimumTimeout` when that is longer, turns it off again;
+   * with `hold`, the caller turns it off itself and motionTimeout does not apply.
+   */
+  private motionHandler(accessory: PlatformAccessory, active = true, minimumTimeout = 0, hold = false): AutomationReturn {
     const motionSensor = accessory.getService(this.api.hap.Service.MotionSensor)
     if (motionSensor) {
       this.log.debug(`Switch motion detect ${active ? 'on.' : 'off.'}`, accessory.displayName)
@@ -424,19 +444,25 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       }
       const motionTrigger = accessory.getServiceById(this.api.hap.Service.Switch, 'MotionTrigger')
       const config = this.cameraConfigs.get(accessory.UUID)
+      const held = this.heldMotion.has(accessory.UUID)
       if (active) {
         motionSensor.updateCharacteristic(this.api.hap.Characteristic.MotionDetected, true)
         if (motionTrigger) {
           motionTrigger.updateCharacteristic(this.api.hap.Characteristic.On, true)
         }
-        if (!timeout && config?.motionDoorbell) {
+        if (!timeout && !held && config?.motionDoorbell) {
           this.doorbellHandler(accessory, true)
+        }
+        if (hold) {
+          this.heldMotion.add(accessory.UUID)
+        } else {
+          this.heldMotion.delete(accessory.UUID)
         }
         let timeoutConfig = config?.motionTimeout ?? 1
         if (timeoutConfig < minimumTimeout) {
           timeoutConfig = minimumTimeout
         }
-        if (timeoutConfig > 0) {
+        if (timeoutConfig > 0 && !hold) {
           const timer = setTimeout(() => {
             this.log.debug('Motion handler timeout.', accessory.displayName)
             this.motionTimers.delete(accessory.UUID)
@@ -453,6 +479,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
           cooldownActive: !!timeout,
         }
       } else {
+        this.heldMotion.delete(accessory.UUID)
         motionSensor.updateCharacteristic(this.api.hap.Characteristic.MotionDetected, false)
         if (motionTrigger) {
           motionTrigger.updateCharacteristic(this.api.hap.Characteristic.On, false)
