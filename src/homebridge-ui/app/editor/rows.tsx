@@ -223,7 +223,9 @@ export function Field<T, W = T>({ value, format, parse, write, held, hold, optio
     'placeholder': options.placeholder,
     'disabled': options.disabled,
     'spellcheck': false,
-    'autoComplete': options.autoComplete ?? 'off',
+    // Browsers ignore "off" on a password field and fill in the password they keep for the
+    // Homebridge UI, which the page would then save as a camera's or a broker's.
+    'autoComplete': options.autoComplete ?? (options.secret ? 'new-password' : 'off'),
     'aria-label': options.label,
     'aria-invalid': held ? true : undefined,
     'aria-describedby': [held ? problemId : undefined, options.describedBy].filter(Boolean).join(' ') || undefined,
