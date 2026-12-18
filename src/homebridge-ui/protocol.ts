@@ -294,12 +294,13 @@ export interface OnvifListenBody extends OnvifTargetBody {
   anyway?: boolean
 }
 
-export type OnvifListenAnswer = OnvifAnswer<
-  | { state: 'listening', topics: Array<string>, clockOffsetMs?: number }
-  /** The camera says it allows fewer than two listeners at once, and the plugin is one. */
-  | { state: 'confirm', maxPullPoints: number }
-  | { state: 'no-events' }
->
+export type OnvifListening
+  = | { state: 'listening', topics: Array<string>, clockOffsetMs?: number }
+    /** The camera says it allows fewer than two listeners at once, and the plugin is one. */
+    | { state: 'confirm', maxPullPoints: number }
+    | { state: 'no-events' }
+
+export type OnvifListenAnswer = OnvifAnswer<OnvifListening>
 
 export interface OnvifTicketBody {
   ticket: string

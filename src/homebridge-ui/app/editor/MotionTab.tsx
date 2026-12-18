@@ -1,14 +1,17 @@
 import type { JSX } from 'preact'
 
 import type { Control } from '../../../config/controls.js'
+import type { Host } from '../host.js'
 import type { Store } from '../store.js'
 
 import { useId, useState } from 'preact/hooks'
 
-import { cameraAt, CONTROLS, MQTT_KEYS, valueIn } from '../../../config/controls.js'
+import { cameraAt, CONTROLS, isLinked, MQTT_KEYS, valueIn } from '../../../config/controls.js'
 import { copyText } from '../clipboard.js'
+import { EventsView } from '../events/EventsView.js'
+import { OnvifTrigger } from '../events/OnvifTrigger.js'
 import { Icon } from '../icons.js'
-import { motionTabText as t } from '../strings.js'
+import { onvifEventsText, motionTabText as t } from '../strings.js'
 import { Collapsible, decimal, SettingRow, SwitchRow, TextField, wholeNumber } from './rows.js'
 
 const MASK = '\u2022\u2022\u2022\u2022\u2022\u2022'
@@ -39,8 +42,9 @@ function UrlLine({ url, token, what }: { url: string, token?: string, what: stri
 }
 
 /** The Motion & Doorbell tab: the sensors, what triggers them, and how motion ends. */
-export function MotionTab({ store, index }: { store: Store, index: number }): JSX.Element {
+export function MotionTab({ store, host, index }: { store: Store, host: Host, index: number }): JSX.Element {
   const id = useId()
+  const [choosing, setChoosing] = useState(false)
   const draft = store.draft.value
   const camera = cameraAt(draft, index)
   const block = draft.blocks[0]
@@ -78,6 +82,12 @@ export function MotionTab({ store, index }: { store: Store, index: number }): JS
     )
   }
 
+  if (choosing) {
+    return <EventsView store={store} host={host} index={index} onDone={() => setChoosing(false)} />
+  }
+  const linked = isLinked(camera)
+  const onvifOn = linked && CONTROLS['motion.onvif.events'].read(camera)
+
   return (
     <div class="cf-rows">
       <div class="cf-sensors">
@@ -85,6 +95,9 @@ export function MotionTab({ store, index }: { store: Store, index: number }): JS
         <SwitchRow label={t.doorbell} {...flag('motion.doorbell')} />
       </div>
       <h6 class="cf-group-title">{t.triggers}</h6>
+      <Collapsible title={onvifEventsText.title} open={onvifOn} state={{ on: onvifOn, label: !linked ? onvifEventsText.needsSetup : onvifOn ? t.on : t.off }}>
+        <OnvifTrigger store={store} host={host} index={index} onChoose={() => setChoosing(true)} />
+      </Collapsible>
       <Collapsible title={t.mqtt} state={{ on: mqttOn, label: mqttOn ? t.on : t.off }}>
         {(broker === undefined || broker === '') && <div class="cf-info-line cf-warning-line">{t.noBroker}</div>}
         {(['motion', 'reset', 'doorbell'] as const).map((group) => {
@@ -141,7 +154,7 @@ export function MotionTab({ store, index }: { store: Store, index: number }): JS
         <SwitchRow label={t.switchesSwitch} hint={t.switchesHint} {...flag('motion.switches')} />
       </Collapsible>
       <hr class="cf-divider" />
-      <SettingRow label={t.clearAfter} hint={t.clearAfterHint} htmlFor={`${id}-timeout`}>
+      <SettingRow label={t.clearAfter} hint={onvifOn ? `${t.clearAfterHint} ${onvifEventsText.clearAfterNote}` : t.clearAfterHint} htmlFor={`${id}-timeout`}>
         <div class="cf-inline-fields">
           {!never && (
             <TextField

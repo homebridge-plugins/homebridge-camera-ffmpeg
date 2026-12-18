@@ -11,6 +11,7 @@
  *
  * Runs in the browser and in Node. Keep it free of Node and Homebridge imports.
  */
+import type { OnvifTopicRule } from '../onvif/topics.js'
 import type { ConfigDraft, ConfigPath } from './patch.js'
 import type { SourceFields, UrlSource } from './sourceParser.js'
 
@@ -546,6 +547,67 @@ function onvifText(key: string, sample: string): Control<string> {
   return { ...control, usable: camera => isObject(valueIn(camera, ['onvif'])) && control.usable(camera) }
 }
 
+/** Whether a camera is linked to ONVIF: an onvif block with an address. */
+export function isLinked(camera: unknown): boolean {
+  const address = valueIn(camera, ['onvif', 'address'])
+  return typeof address === 'string' && address.trim() !== ''
+}
+
+/** A setting of the camera's ONVIF events, for a linked camera. */
+function linkedOnly<V>(control: Control<V>): Control<V> {
+  return { ...control, usable: camera => isLinked(camera) && control.usable(camera) }
+}
+
+/** The events that count for motion or the doorbell; undefined for the built-in rules. */
+export type TopicRules = ReadonlyArray<OnvifTopicRule> | undefined
+
+function isRule(value: unknown): boolean {
+  return isObject(value) && typeof value.topic === 'string' && value.topic !== ''
+    && ['item', 'source'].every(key => value[key] === undefined || typeof value[key] === 'string')
+    && (value.match === undefined || value.match === 'exact' || value.match === 'contains')
+}
+
+/** The topics of motion or the doorbell, written whole; none means the built-in rules. */
+function topicRules(kind: 'motion' | 'doorbell'): Control<TopicRules> {
+  const path: ConfigPath = ['onvif', kind, 'topics']
+  return linkedOnly(owned<TopicRules>({
+    paths: [path],
+    read: (camera) => {
+      const value = valueIn(camera, path)
+      return Array.isArray(value) ? value as Array<OnvifTopicRule> : undefined
+    },
+    write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value === undefined || value.length === 0 ? undefined : value),
+    usable: (camera) => {
+      const value = valueIn(camera, path)
+      return value === undefined || (Array.isArray(value) && value.every(isRule))
+    },
+    others: camera => valueIn(camera, path) === undefined
+      ? [[{ topic: kind === 'motion' ? 'VideoSource/MotionAlarm' : 'Device/Trigger/DigitalInput', item: kind === 'motion' ? 'State' : 'LogicalState' }]]
+      : [undefined, [{ topic: 'RuleEngine/MyRuleDetector/PeopleDetect' }]],
+  }))
+}
+
+export const MOTION_ENDS = ['auto', 'camera', 'timer'] as const
+export type MotionEndChoice = typeof MOTION_ENDS[number]
+
+/** What ends motion from the camera's own detection; auto by default. */
+function motionEnd(): Control<MotionEndChoice> {
+  const path: ConfigPath = ['onvif', 'motion', 'end']
+  return linkedOnly(owned<MotionEndChoice>({
+    paths: [path],
+    read: (camera) => {
+      const value = valueIn(camera, path)
+      return MOTION_ENDS.includes(value as MotionEndChoice) ? value as MotionEndChoice : 'auto'
+    },
+    write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value === 'auto' ? undefined : value),
+    usable: camera => valueIn(camera, path) === undefined || MOTION_ENDS.includes(valueIn(camera, path) as MotionEndChoice),
+    others: (camera) => {
+      const value = valueIn(camera, path) ?? 'auto'
+      return MOTION_ENDS.filter(end => end !== value)
+    },
+  }))
+}
+
 // Settings the page does not show.
 
 /** The keys of a camera the plugin reads, by section, as config.schema.json lists them. */
@@ -621,6 +683,11 @@ export const CONTROLS = {
   'motion.switches': flag(['switches']),
   'motion.timeout': number(['motionTimeout'], [0, 30], 1),
   'motion.motionDoorbell': flag(['motionDoorbell']),
+  'motion.onvif.events': linkedOnly(flag(['onvif', 'events'])),
+  'motion.onvif.motionTopics': topicRules('motion'),
+  'motion.onvif.doorbellTopics': topicRules('doorbell'),
+  'motion.onvif.end': motionEnd(),
+  'motion.onvif.hold': linkedOnly(number(['onvif', 'motion', 'hold'], [20, 60], 30)),
   'recording.recording': flag(['videoConfig', 'recording']),
   'recording.prebuffer': flag(['videoConfig', 'prebuffer']),
   'snapshots.still': sourceText('stillImageSource'),
@@ -630,7 +697,7 @@ export const CONTROLS = {
   'advanced.subSource': sourceText('subSource'),
   'advanced.videoFilter': text(['videoConfig', 'videoFilter'], 'hflip'),
   'advanced.vcodec': text(['videoConfig', 'vcodec'], 'libx264'),
-} satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize> | Control<SoundFormat> | Control<OnvifBlock>>
+} satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize> | Control<SoundFormat> | Control<OnvifBlock> | Control<TopicRules> | Control<MotionEndChoice>>
 
 export type ControlId = keyof typeof CONTROLS
 

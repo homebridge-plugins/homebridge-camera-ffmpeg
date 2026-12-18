@@ -122,7 +122,10 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
   { tab: 'Sound', control: 'Sound in recordings', keys: [], none: 'a note; writes no key' },
   { tab: 'Motion & Doorbell', control: 'Motion sensor', keys: ['motion'], by: ['motion.motion'] },
   { tab: 'Motion & Doorbell', control: 'Doorbell', keys: ['doorbell'], by: ['motion.doorbell'] },
-  { tab: 'Motion & Doorbell', control: 'The camera\'s own detection (ONVIF), motion ends, hold, end events', keys: ['onvif.events', 'onvif.motion'], none: 'ONVIF events come with M5' },
+  { tab: 'Motion & Doorbell', control: 'The camera\'s own detection (ONVIF)', keys: ['onvif.events'], by: ['motion.onvif.events'] },
+  { tab: 'Motion & Doorbell', control: 'Choose Events…: Use as Motion trigger, Use as Doorbell trigger, Remove, Use the Usual Events', keys: ['onvif.motion.topics', 'onvif.doorbell.topics'], by: ['motion.onvif.motionTopics', 'motion.onvif.doorbellTopics'] },
+  { tab: 'Motion & Doorbell', control: 'Motion ends, Use the Camera\'s Stop Events, seconds after the last motion event', keys: ['onvif.motion.end', 'onvif.motion.hold'], by: ['motion.onvif.end', 'motion.onvif.hold'] },
+  { tab: 'Motion & Doorbell', control: 'Reset what the plugin found about stop events', keys: [], none: 'writes no key; takes back the running plugin\'s finding in its storage folder' },
   {
     tab: 'Motion & Doorbell',
     control: 'MQTT message',
@@ -175,7 +178,7 @@ describe('the control map', () => {
     const covered = MAP.filter(row => 'by' in row).length
     const left = MAP.filter(row => 'none' in row && row.keys.length > 0).map(row => row.control)
     // Controls with keys that no entry writes yet, each for a later milestone.
-    expect(left).toEqual(['Set up from: <model>', 'The camera\'s own detection (ONVIF), motion ends, hold, end events', 'HomeKit camera type'])
-    expect(covered).toBe(44)
+    expect(left).toEqual(['Set up from: <model>', 'HomeKit camera type'])
+    expect(covered).toBe(47)
   })
 })

@@ -1882,3 +1882,184 @@
   flex-shrink: 0;
   color: var(--cf-bad);
 }
+
+/* The camera's own detection (ONVIF) on the Motion & Doorbell tab. */
+.cf-onvif-triggers {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 8px 0 12px;
+}
+
+.cf-onvif-triggers dt {
+  font-weight: 500;
+}
+
+.cf-onvif-triggers dd {
+  margin: 0;
+  color: var(--cf-muted);
+}
+
+.cf-inline-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 8px 0;
+}
+
+/* The live event view (S18). */
+.cf-events {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cf-events-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.cf-events-title {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.cf-events-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--cf-muted);
+}
+
+.cf-events-state::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cf-muted);
+}
+
+.cf-events-listening::before {
+  background: var(--cf-good);
+}
+
+.cf-events-lost::before,
+.cf-events-connecting::before {
+  background: var(--cf-attention);
+}
+
+.cf-events-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.cf-events-triggers {
+  padding: 12px 16px;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 8px;
+}
+
+.cf-event-trigger {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 4px 12px;
+  padding: 6px 0;
+}
+
+.cf-event-trigger-kind {
+  font-weight: 500;
+}
+
+.cf-event-rules {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cf-event-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 2px 0 2px 8px;
+  border-left: 3px solid transparent;
+}
+
+.cf-event-rule-seen {
+  border-left-color: var(--cf-accent);
+}
+
+.cf-event-rule-seen-at {
+  margin-left: auto;
+}
+
+.cf-short-select {
+  max-width: 340px;
+}
+
+.cf-events-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.cf-events-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.cf-events-table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--cf-muted);
+  border-bottom: 1px solid var(--cf-line);
+  padding: 6px 8px;
+}
+
+.cf-events-table td {
+  vertical-align: top;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--cf-line);
+}
+
+.cf-events-table tr.cf-event-hit td:first-child {
+  box-shadow: inset 3px 0 0 var(--cf-accent);
+}
+
+.cf-event-topic,
+.cf-event-source {
+  font-size: 0.75rem;
+  color: var(--cf-muted);
+  overflow-wrap: anywhere;
+}
+
+.cf-event-details {
+  max-height: 240px;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 8px;
+  font-size: 0.75rem;
+  border: 1px solid var(--cf-line);
+  border-radius: 6px;
+  user-select: text;
+}
+
+.cf-link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  text-decoration: underline dotted;
+  cursor: pointer;
+}
+
+.cf-use-as {
+  min-width: 120px;
+}

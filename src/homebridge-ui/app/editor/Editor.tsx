@@ -139,7 +139,7 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
         {tab === 'recording' && <RecordingTab key={index} store={store} index={index} />}
         {tab === 'advanced' && <AdvancedTab key={index} store={store} index={index} />}
         {tab === 'snapshots' && <SnapshotsTab key={index} store={store} host={host} index={index} />}
-        {tab === 'motion' && <MotionTab key={index} store={store} index={index} />}
+        {tab === 'motion' && <MotionTab key={index} store={store} host={host} index={index} />}
         {tab === 'sound' && <SoundTab key={index} store={store} host={host} index={index} onTestSound={mode => setSoundCheck({ count: (soundCheck?.count ?? 0) + 1, mode })} />}
       </Tabs>
       <ConfigChanges before={originalAt(store.draft.value, ['cameras', index])} camera={camera} />
