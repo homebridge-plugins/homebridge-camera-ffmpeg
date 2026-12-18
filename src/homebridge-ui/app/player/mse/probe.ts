@@ -98,7 +98,7 @@ function feedOnPage(source: MediaSource, done: (passed: boolean) => void): void 
   source.addEventListener('sourceopen', () => {
     const feeder = new SourceFeeder(source, { appended: () => done(true), error: () => done(false) })
     feeder.open(PROBE_TYPE)
-    feeder.append(0, probeInit())
+    feeder.append(0, true, probeInit())
   }, { once: true })
 }
 
@@ -119,7 +119,7 @@ async function tryWorker(env: ProbeEnvironment): Promise<boolean> {
           (video as unknown as { srcObject: MediaSourceHandle }).srcObject = message.handle
         } else if (message.t === 'opened') {
           post({ t: 'source', type: PROBE_TYPE })
-          post({ t: 'append', n: 0, data: probeInit() })
+          post({ t: 'append', n: 0, key: true, data: probeInit() })
         } else {
           done(message.t === 'appended')
         }

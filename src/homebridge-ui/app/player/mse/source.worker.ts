@@ -40,7 +40,7 @@ self.addEventListener('message', (event) => {
       feeder?.open(message.type)
       break
     case 'append':
-      feeder?.append(message.n, message.data)
+      feeder?.append(message.n, message.key, message.data)
       break
     case 'trim':
       feeder?.trim(message.before)

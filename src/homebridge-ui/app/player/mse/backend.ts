@@ -11,14 +11,19 @@ import type { MseRoute } from './probe.js'
 import type { FromSourceWorker, ToSourceWorker } from './protocol.js'
 
 import { decodeS16le } from '../sound.js'
-import { SourceFeeder } from './feeder.js'
+import { BEFORE_KEY_S, SourceFeeder } from './feeder.js'
 import { mp4MimeType } from './mp4.js'
 import { mseRoute, PROBE_MS } from './probe.js'
 
-/** How far behind the newest picture the element may play before it jumps ahead. */
-export const LIVE_LAG_S = 0.6
-/** How much played video to keep, and how often to let go of the rest. */
-const KEEP_S = 4
+/**
+ * How far behind the newest picture the element may play: past the first it plays a little
+ * faster until it is back under the second; past the last, after a stall, it jumps ahead.
+ */
+const CATCH_UP_S = 0.3
+const CAUGHT_UP_S = 0.15
+const CATCH_UP_RATE = 1.1
+export const LIVE_JUMP_S = 1.5
+/** How often to let go of what has been played, up to the keyframe the picture on screen needs. */
 const TRIM_EVERY_S = 4
 /** How often to look for a new picture where the element has no callback for each one. */
 const POLL_MS = 20
@@ -35,7 +40,7 @@ export interface MseOptions {
 interface Feed {
   opened: Promise<void>
   source: (type: string) => void
-  append: (n: number, data: ArrayBuffer) => void
+  append: (n: number, key: boolean, data: ArrayBuffer) => void
   trim: (before: number) => void
   close: () => void
 }
@@ -75,7 +80,7 @@ function workerFeed(video: HTMLVideoElement, events: FeedEvents, createWorker: (
   return {
     opened,
     source: type => post({ t: 'source', type }),
-    append: (n, data) => post({ t: 'append', n, data }, [data]),
+    append: (n, key, data) => post({ t: 'append', n, key, data }, [data]),
     trim: before => post({ t: 'trim', before }),
     close: () => {
       post({ t: 'close' })
@@ -102,7 +107,7 @@ function pageFeed(video: HTMLVideoElement, route: 'src-object' | 'blob-url', eve
   return {
     opened,
     source: type => feeder.open(type),
-    append: (n, data) => feeder.append(n, data),
+    append: (n, key, data) => feeder.append(n, key, data),
     trim: before => feeder.trim(before),
     close: () => {
       if (url) {
@@ -115,8 +120,9 @@ function pageFeed(video: HTMLVideoElement, route: 'src-object' | 'blob-url', eve
 export class MseBackend implements Backend {
   private feed?: Feed
   private type?: string
-  /** The fragments in the buffer: their number and where they start and end, in seconds. */
-  private fragments: Array<{ n: number, start: number, end: number }> = []
+  /** The fragments in the buffer: their number, where they start and end in seconds, and keyframes. */
+  private fragments: Array<{ n: number, start: number, end: number, key: boolean }> = []
+  private keys = new Set<number>()
   private lastShown = 0
   private trimmedTo = 0
   private sampleRate?: number
@@ -161,7 +167,7 @@ export class MseBackend implements Backend {
     return { sound: [] }
   }
 
-  video(n: number, _key: boolean, data: ArrayBuffer): void {
+  video(n: number, key: boolean, data: ArrayBuffer): void {
     if (!this.feed || this.closed) {
       return
     }
@@ -179,7 +185,10 @@ export class MseBackend implements Backend {
       this.type = type
       this.feed.source(type)
     }
-    this.feed.append(n, data)
+    if (key) {
+      this.keys.add(n)
+    }
+    this.feed.append(n, key, data)
   }
 
   soundFormat(format: PreviewSoundFormat): void {
@@ -220,19 +229,29 @@ export class MseBackend implements Backend {
       return
     }
     const start = this.fragments.at(-1)?.end ?? 0
-    this.fragments.push({ n, start, end })
+    const key = this.keys.delete(n)
+    this.fragments.push({ n, start, end, key })
     if (video.paused) {
       void video.play().catch(() => {})
     }
-    if (end - video.currentTime > LIVE_LAG_S) {
-      // Fallen behind, while loading or after a stall: go to the newest picture.
+    // The camera's clock and this one's never quite agree, so the element drifts from the newest
+    // picture: it catches up a little faster, and jumps only after a stall.
+    const lag = end - video.currentTime
+    if (lag > LIVE_JUMP_S) {
       video.currentTime = start
+      video.playbackRate = 1
+    } else if (lag > CATCH_UP_S) {
+      video.playbackRate = CATCH_UP_RATE
+    } else if (lag < CAUGHT_UP_S) {
+      video.playbackRate = 1
     }
-    const played = video.currentTime
-    if (played - KEEP_S > this.trimmedTo + TRIM_EVERY_S) {
-      this.trimmedTo = played - KEEP_S
-      this.feed?.trim(this.trimmedTo)
-      this.fragments = this.fragments.filter(fragment => fragment.end > this.trimmedTo)
+    // A source buffer removes up to the next keyframe at or after the time given, or to its end
+    // if none has come yet: only the keyframe the picture on screen needs is a safe place to stop.
+    const needed = this.fragments.filter(fragment => fragment.key && fragment.start <= video.currentTime).at(-1)
+    if (needed && needed.start > this.trimmedTo + TRIM_EVERY_S) {
+      this.trimmedTo = needed.start
+      this.feed?.trim(needed.start - BEFORE_KEY_S)
+      this.fragments = this.fragments.filter(fragment => fragment.end > needed.start)
     }
   }
 

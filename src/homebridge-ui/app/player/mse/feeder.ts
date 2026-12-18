@@ -10,15 +10,20 @@ export interface FeederEvents {
   error: (message: string) => void
 }
 
-/** What is kept behind the time asked for when the buffer is full. */
-const KEEP_WHEN_FULL_S = 2
+/**
+ * A source buffer removes up to the next keyframe at or after the time it is given, or to its
+ * end when none has come yet: a removal stops this much short of a keyframe's time to end there.
+ */
+export const BEFORE_KEY_S = 0.01
 
-type Operation = { t: 'append', n: number, data: ArrayBuffer } | { t: 'remove', before: number }
+type Operation = { t: 'append', n: number, key: boolean, data: ArrayBuffer } | { t: 'remove', before: number }
 
 export class SourceFeeder {
   private buffer?: SourceBuffer
   private queue: Array<Operation> = []
   private current?: Operation
+  /** Where the newest keyframe starts, in seconds. */
+  private lastKey?: number
 
   constructor(private readonly source: MediaSource, private readonly events: FeederEvents) {}
 
@@ -45,12 +50,15 @@ export class SourceFeeder {
     this.next()
   }
 
-  append(n: number, data: ArrayBuffer): void {
-    this.queue.push({ t: 'append', n, data })
+  append(n: number, key: boolean, data: ArrayBuffer): void {
+    this.queue.push({ t: 'append', n, key, data })
     this.next()
   }
 
-  /** Removes what is buffered before `before` seconds, once the appends before it are in. */
+  /**
+   * Removes what is buffered before `before` seconds, once the appends before it are in. Give the
+   * start of a keyframe the element still needs, less `BEFORE_KEY_S`.
+   */
   trim(before: number): void {
     if (before > 0) {
       this.queue.push({ t: 'remove', before })
@@ -68,17 +76,23 @@ export class SourceFeeder {
       return
     }
     this.current = operation
+    const end = buffer.buffered.length > 0 ? buffer.buffered.end(buffer.buffered.length - 1) : 0
     try {
       if (operation.t === 'append') {
+        if (operation.key) {
+          this.lastKey = end
+        }
         buffer.appendBuffer(operation.data)
       } else {
         buffer.remove(0, operation.before)
       }
     } catch (error) {
       this.current = undefined
-      if (operation.t === 'append' && error instanceof DOMException && error.name === 'QuotaExceededError' && buffer.buffered.length > 0) {
-        // Full: let go of all but the last seconds, then try this fragment again.
-        this.queue.unshift({ t: 'remove', before: buffer.buffered.end(buffer.buffered.length - 1) - KEEP_WHEN_FULL_S }, operation)
+      const from = buffer.buffered.length > 0 ? buffer.buffered.start(0) : 0
+      if (operation.t === 'append' && error instanceof DOMException && error.name === 'QuotaExceededError' && this.lastKey !== undefined && this.lastKey > from) {
+        // Full: let go of everything before the newest keyframe, then try this fragment again.
+        this.queue.unshift({ t: 'remove', before: Math.max(this.lastKey - BEFORE_KEY_S, 0) }, operation)
+        this.lastKey = undefined
         this.next()
         return
       }

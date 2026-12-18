@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 
 import { Mp4FragmentSplitter } from '../../../server/bitstream.js'
-import { LIVE_LAG_S, MseBackend } from './backend.js'
+import { LIVE_JUMP_S, MseBackend } from './backend.js'
 
 const fixture = (name: string) => readFileSync(new URL(`../../../server/fixtures/${name}`, import.meta.url))
 
@@ -74,6 +74,7 @@ class FakeVideo extends EventTarget {
   disableRemotePlayback = false
   paused = true
   currentTime = 0
+  playbackRate = 1
   videoWidth = 160
   videoHeight = 120
   error = null
@@ -209,19 +210,43 @@ describe('the Built-in player', () => {
     expect(backend.dropped()).toBe(3)
   })
 
-  it('jumps to the newest picture once it is behind, and lets go of what it has played', async () => {
+  it('plays a little faster when behind the newest picture, and jumps to it after a stall', async () => {
+    const { video, backend } = setUp('blob-url')
+    await backend.load()
+    const all = fragments()
+    // Four pictures of a tenth of a second while the element stood at 0.
+    for (const fragment of all.slice(0, 4)) {
+      backend.video(fragment.n, fragment.key, fragment.data)
+      await settle()
+    }
+    expect(video.playbackRate).toBe(1.1)
+    expect(video.currentTime).toBe(0)
+    video.currentTime = 0.4
+    backend.video(5, false, all[4].data)
+    await settle()
+    expect(video.playbackRate).toBe(1)
+    video.currentTime = 0
+    for (const fragment of all.slice(5, 16)) {
+      backend.video(fragment.n, fragment.key, fragment.data)
+      await settle()
+    }
+    // 1.6 s behind: on to the newest picture, at 1.5 s.
+    expect(LIVE_JUMP_S).toBeLessThan(1.6)
+    expect(video.currentTime).toBe(1.5)
+  })
+
+  it('lets go of what it has played up to the keyframe the picture on screen needs, never past it', async () => {
     const { video, backend, source } = setUp('blob-url')
     await backend.load()
     const all = fragments()
-    all.slice(0, 8).forEach(fragment => backend.video(fragment.n, fragment.key, fragment.data))
-    await settle()
-    // Eight pictures of a tenth of a second while the element stood at 0.
-    expect(LIVE_LAG_S).toBeLessThan(0.8)
-    expect(video.currentTime).toBeGreaterThan(0.1)
-    video.currentTime = 9.5
-    all.slice(8, 9).forEach(fragment => backend.video(fragment.n, fragment.key, fragment.data))
-    await settle()
-    expect(source().buffer!.log.filter(entry => entry.startsWith('remove'))).toEqual(['remove 5.5'])
+    for (let n = 1; n <= 60; n++) {
+      // A keyframe every tenth picture, as in the fixture.
+      backend.video(n, all[(n - 1) % 20].key, all[(n - 1) % 20].data)
+      await settle()
+      video.currentTime = n / 10 - 0.05
+    }
+    // The keyframes start at 0, 1, 2 … s; the first that is more than 4 s on is at 5 s.
+    expect(source().buffer!.log.filter(entry => entry.startsWith('remove'))).toEqual(['remove 4.99'])
   })
 
   it('says when the browser cannot play the stream\'s codec', async () => {

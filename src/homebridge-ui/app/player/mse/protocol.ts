@@ -9,8 +9,8 @@ export type ToSourceWorker
   = | { t: 'open' }
   /** Add the source buffer for this MIME type, with its codec. */
     | { t: 'source', type: string }
-  /** Append fragment `n`, after those before it. */
-    | { t: 'append', n: number, data: ArrayBuffer }
+  /** Append fragment `n`, after those before it; `key` when it starts with a keyframe. */
+    | { t: 'append', n: number, key: boolean, data: ArrayBuffer }
   /** Remove what is buffered before this time, in seconds. */
     | { t: 'trim', before: number }
     | { t: 'close' }

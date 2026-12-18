@@ -60,9 +60,9 @@ describe('the source feeder', () => {
     const { buffer, feeder, appended } = setUp()
     feeder.open('video/mp4; codecs="avc1.42C00A"')
     expect(buffer.mode).toBe('sequence')
-    feeder.append(1, new ArrayBuffer(10))
-    feeder.append(2, new ArrayBuffer(20))
-    feeder.append(3, new ArrayBuffer(10))
+    feeder.append(1, true, new ArrayBuffer(10))
+    feeder.append(2, false, new ArrayBuffer(20))
+    feeder.append(3, false, new ArrayBuffer(10))
     await settle()
     expect(buffer.log).toEqual(['append 10', 'append 20', 'append 10'])
     expect(appended).toEqual([[1, 1], [2, 3], [3, 4]])
@@ -71,25 +71,40 @@ describe('the source feeder', () => {
   it('removes what was played once the appends before it are in', async () => {
     const { buffer, feeder } = setUp()
     feeder.open('video/mp4')
-    feeder.append(1, new ArrayBuffer(50))
+    feeder.append(1, true, new ArrayBuffer(50))
     feeder.trim(2)
     feeder.trim(0)
-    feeder.append(2, new ArrayBuffer(10))
+    feeder.append(2, false, new ArrayBuffer(10))
     await settle()
     expect(buffer.log).toEqual(['append 50', 'remove 0-2', 'append 10'])
   })
 
-  it('lets go of all but the last two seconds when the buffer is full, then appends again', async () => {
+  it('lets go of everything before the newest keyframe when the buffer is full, then appends again', async () => {
     const { buffer, feeder, appended, errors } = setUp()
     feeder.open('video/mp4')
-    feeder.append(1, new ArrayBuffer(100))
+    feeder.append(1, true, new ArrayBuffer(50))
+    feeder.append(2, false, new ArrayBuffer(50))
+    feeder.append(3, true, new ArrayBuffer(10))
     await settle()
     buffer.full = true
-    feeder.append(2, new ArrayBuffer(10))
+    feeder.append(4, false, new ArrayBuffer(10))
     await settle()
-    expect(buffer.log).toEqual(['append 100', 'remove 0-8', 'append 10'])
-    expect(appended.map(([n]) => n)).toEqual([1, 2])
+    // Short of the keyframe at 10 s, as a source buffer removes on to the next keyframe.
+    expect(buffer.log).toEqual(['append 50', 'append 50', 'append 10', 'remove 0-9.99', 'append 10'])
+    expect(appended.map(([n]) => n)).toEqual([1, 2, 3, 4])
     expect(errors).toEqual([])
+  })
+
+  it('says the buffer is full when there is no keyframe to let go up to', async () => {
+    const { buffer, feeder, errors } = setUp()
+    feeder.open('video/mp4')
+    feeder.append(1, true, new ArrayBuffer(50))
+    await settle()
+    buffer.full = true
+    feeder.append(2, false, new ArrayBuffer(10))
+    await settle()
+    expect(buffer.log).toEqual(['append 50'])
+    expect(errors).toEqual(['Full'])
   })
 
   it('says when the browser cannot take the type', () => {

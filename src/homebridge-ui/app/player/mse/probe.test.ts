@@ -107,7 +107,7 @@ class FakeWorker extends EventTarget {
     } else if (message.t === 'source') {
       this.feeder.open(message.type)
     } else if (message.t === 'append') {
-      this.feeder.append(message.n, message.data)
+      this.feeder.append(message.n, message.key, message.data)
     }
   }
 
