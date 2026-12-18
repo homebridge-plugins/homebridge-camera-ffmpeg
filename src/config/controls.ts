@@ -552,6 +552,7 @@ export const CONTROLS = {
   'motion.motionDoorbell': flag(['motionDoorbell']),
   'recording.recording': flag(['videoConfig', 'recording']),
   'recording.prebuffer': flag(['videoConfig', 'prebuffer']),
+  'snapshots.still': sourceText('stillImageSource'),
   'advanced.source': sourceText('source'),
   'advanced.subSource': sourceText('subSource'),
 } satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize> | Control<SoundFormat>>

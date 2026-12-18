@@ -249,6 +249,24 @@ export const recordingTabText = {
   afterSaving: 'After saving, turn recording on for this camera in the Home app.',
 } as const
 
+/** The Snapshots tab. */
+export const snapshotsTabText = {
+  where: 'Where still pictures come from',
+  frame: 'A frame from the video stream',
+  frameHint: 'Works with any camera. Takes a moment, as FFmpeg has to open the stream.',
+  address: 'A picture address on the camera (fastest)',
+  addressHint: 'Many cameras give a JPEG at an address of their own.',
+  addressLabel: 'Picture address',
+  addressPlaceholder: 'http://192.168.1.20/snapshot.jpg',
+  addressMissing: 'Enter the picture\'s address, such as http://192.168.1.20/snapshot.jpg.',
+  addressWrong: 'Enter an address that starts with http:// or https://, without spaces.',
+  custom: 'Custom FFmpeg input',
+  customHint: 'FFmpeg options that open the picture, such as -i rtsp://\u2026',
+  customLabel: 'FFmpeg input for still pictures',
+  customMissing: 'Enter FFmpeg input options, such as -i http://192.168.1.20/snapshot.cgi.',
+  posted: 'Events sent over HTTP can carry their own picture, which is shown for 30 seconds.',
+} as const
+
 /** A stream address, given as fields, as a URL or as FFmpeg options. */
 export const streamText = {
   modeLabel: 'How the address is given',
