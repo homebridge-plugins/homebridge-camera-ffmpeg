@@ -3,7 +3,8 @@ import antfu from '@antfu/eslint-config'
 export default antfu(
   {
     // The settings page's tsconfig files: the rules below are not all written for JSON.
-    ignores: ['api-docs', 'dist', 'docs', 'src/**/tsconfig*.json'],
+    // The decoder's files are built elsewhere and kept as they came (scripts/build-libav.sh).
+    ignores: ['api-docs', 'dist', 'docs', 'src/**/tsconfig*.json', 'src/homebridge-ui/public/vendor'],
     jsx: false,
     typescript: true,
     formatters: {

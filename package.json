@@ -60,6 +60,7 @@
     "CHANGELOG.md",
     "LICENSE",
     "README.md",
+    "THIRD-PARTY.md",
     "config.schema.json",
     "dist/**/*",
     "!dist/**/*.test.*",
