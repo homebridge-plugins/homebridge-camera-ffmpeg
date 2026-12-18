@@ -4,6 +4,7 @@ import type { PlatformAccessory, PlatformIdentifier, PlatformName, SRTPCryptoSui
 import type { Type } from 'pick-port'
 
 import type { FfmpegRun } from './ffmpegRunner.js'
+import type { OnvifTopicRule } from './onvif/topics.js'
 
 import { readFileSync } from 'node:fs'
 
@@ -96,17 +97,7 @@ export interface OnvifCameraConfig {
   }
 }
 
-/** One event that counts: a topic, as a path without namespace prefixes. */
-export interface OnvifTopicRule {
-  /** Such as RuleEngine/CellMotionDetector/Motion. */
-  topic: string
-  /** The data item that says on or off, such as IsMotion. */
-  item?: string
-  /** The video source token, for a recorder with several cameras. */
-  source?: string
-  /** The whole topic (the default), or any topic that contains it. */
-  match?: 'exact' | 'contains'
-}
+export type { OnvifTopicRule }
 
 export interface VideoConfig {
   source?: string
