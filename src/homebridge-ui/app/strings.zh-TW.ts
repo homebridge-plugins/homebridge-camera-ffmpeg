@@ -243,7 +243,7 @@ export const zhTW: Translation = {
     mqttHint: '設定比對樣式時，會以它取代訊息。兩者都未設定時，訊息就是攝影機的名稱。',
     mqttLabel: (group, field) => `${group}：${field}`,
     streamTopic: '串流時通知 MQTT',
-    streamTopicHint: 'HomeKit 觀看攝影機時，外掛程式會送出 true 到這個主題，結束後送出 false。',
+    streamTopicHint: 'HomeKit 觀看或錄影時，外掛程式會送出 ON 到這個主題，結束後送出 OFF。',
     http: 'HTTP 要求',
     httpOff: '外掛程式的 HTTP 伺服器沒有開啟。請在外掛程式設定中設定連接埠，即可用網址觸發動作。',
     httpHint: '呼叫這些網址即可觸發動作或按下門鈴。',

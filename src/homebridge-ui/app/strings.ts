@@ -276,7 +276,7 @@ export const motionTabText = {
   mqttHint: 'A pattern, when set, is used instead of the message. With neither, the message is the camera\'s name.',
   mqttLabel: (group: string, field: string) => `${group}: ${field}`,
   streamTopic: 'Tell MQTT while the camera is streaming',
-  streamTopicHint: 'The plugin sends true to this topic while HomeKit watches the camera, and false after.',
+  streamTopicHint: 'The plugin sends ON to this topic while HomeKit watches or records the camera, and OFF after.',
   http: 'HTTP request',
   httpOff: 'The plugin\'s HTTP server is off. Set its port in the plugin\'s settings to trigger motion with a URL.',
   httpHint: 'Calling these URLs triggers motion and rings the doorbell.',
