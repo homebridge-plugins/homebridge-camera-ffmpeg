@@ -319,6 +319,21 @@ export function testTone(videoConfig: VideoConfig): Array<string> {
   ]
 }
 
+/** Play Test Tone through a camera the plugin talks to itself: the beep, made at 8 kHz, in its G.711. */
+export function testToneG711(codec: G711): Array<string> {
+  return [
+    '-hide_banner',
+    '-re',
+    '-f',
+    'lavfi',
+    '-i',
+    `sine=frequency=${TEST_TONE_HZ}:sample_rate=8000:duration=${TEST_TONE_SECONDS}`,
+    ...g711Output(codec),
+    '-loglevel',
+    'level+warning',
+  ]
+}
+
 /** The talk-back stream's description, for {@link returnAudio}. */
 export interface ReturnAudioSession {
   opus: boolean

@@ -1,10 +1,11 @@
+import type { CameraAddress, CameraRow } from '../../config/summary.js'
 /**
  * Every text the settings page shows, in one place, so the wording can be read as a whole. These
  * are the English texts; `strings.zh-TW.ts` has the same in Traditional Chinese, and
  * `setLanguage()` puts a language's texts in place before the page is drawn. The Homebridge UI
  * shows button labels in capitals.
  */
-import type { CameraAddress, CameraRow } from '../../config/summary.js'
+import type { TalkbackType } from '../../config/talkback.js'
 import type { FailureKind, MqttFailureKind, PreviewMode, SnapshotFetchedBy, TestToneFailureKind, TriggerFailureKind } from '../protocol.js'
 import type { PlayerName } from './player/players.js'
 
@@ -254,8 +255,21 @@ export const soundTabText = {
     'busy': () => 'A tone is still playing. Try again in a moment.',
     'no-ffmpeg': (message?: string) => `FFmpeg could not be started${message ? ` (${message})` : ''}. Check the FFmpeg in Plugin Settings.`,
     'failed': (message?: string) => message ? `FFmpeg could not send the tone: ${message}` : 'FFmpeg could not send the tone.',
-    'timeout': () => 'FFmpeg did not finish sending the tone. Check the address and port in the speaker output.',
-  } satisfies Record<TestToneFailureKind, (message?: string) => string>,
+    'timeout': (message?: string, speaker?: TalkbackType) => speaker
+      ? `The camera at ${message} did not answer in time. Check its address, and that it is on.`
+      : 'FFmpeg did not finish sending the tone. Check the address and port in the speaker output.',
+    'unreachable': (message?: string) => `Nothing answered at ${message}. Check the camera's address, and that it is on.`,
+    'auth': () => 'The camera refused the user name or password. Set the speaker\'s sign-in under "Use another address or sign-in".',
+    'unsupported': (_message?: string, speaker?: TalkbackType) => ({
+      'onvif': 'The camera has no ONVIF audio backchannel, or none in G.711. Choose another camera speaker, or Other.',
+      'tplink': 'The camera did not take talking back this way. Older TP-Link firmware takes "TP-Link, older firmware (port 8800)".',
+      'tplink-streamd': 'The camera did not take talking back on port 8800. Newer TP-Link firmware takes "TP-Link".',
+      'hikvision': 'The camera refused two-way audio on this channel, or does not use G.711. Check the channel, and that two-way audio is on in the camera\'s own settings.',
+    })[speaker ?? 'onvif'],
+    'no-speaker': (message?: string) => message === 'not-rtsp'
+      ? 'ONVIF talking back goes over the stream address, which must start with rtsp://.'
+      : 'The stream address names no camera to talk to. Enter the speaker\'s host under "Use another address or sign-in".',
+  } satisfies Record<TestToneFailureKind, (message?: string, speaker?: TalkbackType) => string>,
   template: 'Start from a template',
   templates: { rtpMulaw: 'RTP, G.711 \u00B5-law', rtpAlaw: 'RTP, G.711 A-law', mobotix: 'Mobotix RTP pager' } as Record<string, string>,
   recordings: 'HomeKit Secure Video clips include sound when the switch above is on and "Record Audio" is on for this camera in the Home app.',

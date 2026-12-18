@@ -831,6 +831,53 @@ exports[`play test tone > through the speaker output of two-way audio 1`] = `
 ]
 `;
 
+exports[`play test tone > to the speaker of a camera the plugin talks to itself, in A-law and in µ-law 1`] = `
+[
+  [
+    "-hide_banner",
+    "-re",
+    "-f",
+    "lavfi",
+    "-i",
+    "sine=frequency=880:sample_rate=8000:duration=2",
+    "-c:a",
+    "pcm_alaw",
+    "-ar",
+    "8000",
+    "-ac",
+    "1",
+    "-f",
+    "alaw",
+    "-flush_packets",
+    "1",
+    "pipe:1",
+    "-loglevel",
+    "level+warning",
+  ],
+  [
+    "-hide_banner",
+    "-re",
+    "-f",
+    "lavfi",
+    "-i",
+    "sine=frequency=880:sample_rate=8000:duration=2",
+    "-c:a",
+    "pcm_mulaw",
+    "-ar",
+    "8000",
+    "-ac",
+    "1",
+    "-f",
+    "mulaw",
+    "-flush_packets",
+    "1",
+    "pipe:1",
+    "-loglevel",
+    "level+warning",
+  ],
+]
+`;
+
 exports[`preview > camera stream only 1`] = `
 {
   "args": [

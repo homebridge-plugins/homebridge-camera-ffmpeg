@@ -130,7 +130,7 @@ export function SoundTab({ store, host, index, onTestSound }: {
         </SettingRow>
         <ToneTest
           host={host}
-          target={speaker.read(camera)}
+          body={{ returnAudioTarget: speaker.read(camera) }}
           disabled={speaker.read(camera).trim() === '' || store.pending.value.has(pendingKey(index, 'sound.speaker'))}
         />
       </SwitchRow>

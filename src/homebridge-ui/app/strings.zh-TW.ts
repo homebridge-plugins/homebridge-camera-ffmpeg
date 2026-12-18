@@ -222,7 +222,20 @@ export const zhTW: Translation = {
       'busy': () => '測試音仍在播放，請稍後再試。',
       'no-ffmpeg': message => `無法啟動 FFmpeg${message ? `（${message}）` : ''}。請在「外掛程式設定」中檢查 FFmpeg。`,
       'failed': message => message ? `FFmpeg 無法送出測試音：${message}` : 'FFmpeg 無法送出測試音。',
-      'timeout': () => 'FFmpeg 未能送完測試音。請檢查揚聲器輸出中的位址與連接埠。',
+      'timeout': (message, speaker) => speaker
+        ? `${message} 的攝影機沒有及時回應。請檢查攝影機的位址，並確認攝影機已開機。`
+        : 'FFmpeg 未能送完測試音。請檢查揚聲器輸出中的位址與連接埠。',
+      'unreachable': message => `${message} 沒有回應。請檢查攝影機的位址，並確認攝影機已開機。`,
+      'auth': () => '攝影機拒絕了使用者名稱或密碼。請在「使用其他位址或登入資訊」中設定揚聲器的登入資訊。',
+      'unsupported': (_message, speaker) => ({
+        'onvif': '這台攝影機沒有 ONVIF 音訊回傳通道，或回傳通道不支援 G.711。請改選其他攝影機揚聲器，或選「其他」。',
+        'tplink': '攝影機不接受以這種方式對講。較舊韌體的 TP-Link 請選「TP-Link，較舊韌體（連接埠 8800）」。',
+        'tplink-streamd': '攝影機不接受透過連接埠 8800 對講。較新韌體的 TP-Link 請選「TP-Link」。',
+        'hikvision': '攝影機拒絕在這個頻道上雙向語音，或使用的不是 G.711。請檢查頻道，並確認攝影機本身的設定已開啟雙向語音。',
+      })[speaker ?? 'onvif'],
+      'no-speaker': message => message === 'not-rtsp'
+        ? 'ONVIF 對講透過串流位址進行，串流位址必須以 rtsp:// 開頭。'
+        : '串流位址中沒有可以對講的攝影機。請在「使用其他位址或登入資訊」中輸入揚聲器主機。',
     },
     template: '從範本開始',
     templates: { rtpMulaw: 'RTP，G.711 \u00B5-law', rtpAlaw: 'RTP，G.711 A-law', mobotix: 'Mobotix RTP 呼叫器' },

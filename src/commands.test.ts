@@ -5,7 +5,7 @@ import { PassThrough } from 'node:stream'
 import { AudioRecordingCodecType, AudioStreamingCodecType, H264Level, H264Profile } from 'homebridge'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { testTone } from './ffmpeg/args.js'
+import { testTone, testToneG711 } from './ffmpeg/args.js'
 import { previewCommand, previewVideoOutput } from './ffmpeg/preview.js'
 import { FfmpegPlatform } from './platform.js'
 import { PreBuffer } from './prebuffer.js'
@@ -328,6 +328,10 @@ describe('background processes', () => {
 describe('play test tone', () => {
   it('through the speaker output of two-way audio', () => {
     expect(testTone({ source: '-i rtsp://camera/stream', returnAudioTarget: '-codec:a pcm_mulaw -ar 8000 -ac 1 -f rtp rtp://192.168.1.21:5656' })).toMatchSnapshot()
+  })
+
+  it('to the speaker of a camera the plugin talks to itself, in A-law and in \u00B5-law', () => {
+    expect([testToneG711('PCMA'), testToneG711('PCMU')]).toMatchSnapshot()
   })
 })
 
