@@ -11,6 +11,7 @@ import { FfmpegPlatform } from './platform.js'
 import { PreBuffer } from './prebuffer.js'
 import { RecordingDelegate } from './recordingDelegate.js'
 import { StreamingDelegate } from './streamingDelegate.js'
+import { openTalkback } from './talkback/open.js'
 
 // The FFmpeg command lines of every place that starts FFmpeg, recorded as snapshots. A change to
 // a command shows up as a snapshot difference, so a refactor can prove it changed none.
@@ -56,6 +57,8 @@ vi.mock('node:child_process', () => ({
 }))
 vi.mock('pick-port', () => ({ pickPort: vi.fn(async () => 40000) }))
 vi.mock('ffmpeg-for-homebridge', () => ({ default: '/usr/bin/ffmpeg' }))
+// The camera's speaker, for talking back without FFmpeg output options: no test here talks to a camera.
+vi.mock('./talkback/open.js', () => ({ openTalkback: vi.fn(async () => ({ codec: 'PCMA', sampleRate: 8000, write: () => {}, close: async () => {} })) }))
 
 const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), success: vi.fn() } as any
 const api = { on: vi.fn() } as any
@@ -86,7 +89,7 @@ afterEach(() => {
 })
 
 describe('live view', () => {
-  async function stream(videoConfig: Record<string, unknown>, audioCodec = AudioStreamingCodecType.AAC_ELD): Promise<Array<Spawned>> {
+  async function stream(videoConfig: Record<string, unknown>, audioCodec = AudioStreamingCodecType.AAC_ELD, processes = 1): Promise<Array<Spawned>> {
     const delegate = new StreamingDelegate(log, { name: 'Cam', videoConfig: { source: '-rtsp_transport tcp -i rtsp://user:pass@camera/stream', ...videoConfig } }, api, hap, {} as any, '/usr/bin/ffmpeg')
     await delegate.prepareStream({
       sessionID: 'session',
@@ -101,6 +104,8 @@ describe('live view', () => {
       video: { codec: 0, profile: 2, level: 2, packetizationMode: 0, width: 1280, height: 720, fps: 30, pt: 99, ssrc: 1, max_bit_rate: 299, rtcp_interval: 0.5, mtu: 1378 },
       audio: { codec: audioCodec, channel: 1, bit_rate: 0, sample_rate: audioCodec === AudioStreamingCodecType.OPUS ? 24 : 16, packet_time: 30, pt: 110, ssrc: 2, max_bit_rate: 24, rtcp_interval: 5, comfort_pt: 13, comfortNoiseEnabled: false },
     } as any, vi.fn())
+    // Talking back through a camera the plugin talks to itself starts its FFmpeg once the speaker is open.
+    await vi.waitFor(() => expect(spawned.length).toBeGreaterThanOrEqual(processes))
     delegate.handleStreamRequest({ type: 'stop', sessionID: 'session' } as any, vi.fn())
     return spawned.map(process => ({ ...process, args: stable(process.args) }))
   }
@@ -156,6 +161,19 @@ describe('live view', () => {
 
   it('two-way audio', async () => {
     expect(await stream({ audio: true, returnAudioTarget: '-f alsa default', debugReturn: true })).toMatchSnapshot()
+  })
+
+  it('two-way audio through a camera the plugin talks to itself', async () => {
+    const processes = await stream({ audio: true, talkback: { type: 'tplink' }, debugReturn: true }, AudioStreamingCodecType.AAC_ELD, 2)
+    expect(vi.mocked(openTalkback).mock.calls.at(-1)![0]).toMatchObject({ type: 'tplink', host: 'camera', port: 554, username: 'user', password: 'pass' })
+    expect(processes).toMatchSnapshot()
+  })
+
+  it('two-way audio with Opus through a camera the plugin talks to itself, in µ-law', async () => {
+    vi.mocked(openTalkback).mockResolvedValueOnce({ codec: 'PCMU', sampleRate: 8000, write: () => {}, close: async () => {} })
+    const processes = await stream({ audio: true, acodec: 'libopus', talkback: { type: 'hikvision' } }, AudioStreamingCodecType.OPUS, 2)
+    expect(processes[1]!.args.join(' ')).toBe('-hide_banner -nostats -loglevel level -protocol_whitelist pipe,udp,rtp,file,crypto -f sdp -c:a libopus -i pipe: -c:a pcm_mulaw -ar 8000 -ac 1 -f mulaw -flush_packets 1 pipe:1')
+    expect(processes[1]!.stdin).toContain('a=rtpmap:110 opus/24000/1')
   })
 
   // The preview of What HomeKit gets is this command with pipes in place of the SRTP outputs.

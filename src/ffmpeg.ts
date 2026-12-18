@@ -1,3 +1,4 @@
+import type { Buffer } from 'node:buffer'
 import type { Writable } from 'node:stream'
 
 import type { StreamRequestCallback } from 'homebridge'
@@ -179,6 +180,8 @@ export interface ReturnAudioOptions {
   log: Logger
   /** Every line FFmpeg writes goes to the log: `debugReturn`. */
   debug?: boolean
+  /** Takes what FFmpeg writes on stdout, for an output of `pipe:1`; without it, stdout is not read. */
+  onStdout?: (chunk: Buffer) => void
   /** Hears once when FFmpeg ends without stop(): it failed, or could not start. */
   onExit?: () => void
 }
@@ -197,11 +200,14 @@ export class ReturnAudioProcess {
     this.run = new FfmpegRun({
       path: options.videoProcessor,
       args: options.args,
-      stdout: false,
+      stdout: options.onStdout !== undefined,
       // stdin carries the SDP: stop() ends FFmpeg with SIGTERM.
       quitOnStdin: false,
       onStderrLine: line => stderr.line(line),
     })
+    if (options.onStdout) {
+      this.run.process.stdout!.on('data', options.onStdout)
+    }
     this.run.process.stdin!.end(options.sdp)
     void this.run.exited.then(({ code, signal, error }) => {
       if (error) {

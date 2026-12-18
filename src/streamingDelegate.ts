@@ -2,6 +2,7 @@ import type { Socket } from 'node:dgram'
 
 import type { API, AudioRecordingCodec, CameraController, CameraControllerOptions, CameraStreamingDelegate, HAP, PlatformAccessory, PrepareStreamCallback, PrepareStreamRequest, PrepareStreamResponse, SnapshotRequest, SnapshotRequestCallback, StartStreamRequest, StreamingRequest, StreamRequestCallback, VideoInfo } from 'homebridge'
 
+import type { TalkbackRoute } from './config/talkback.js'
 import type { HardwareFrames } from './ffmpeg/args.js'
 import type { Logger } from './logger.js'
 import type { CameraConfig, PickPortOptions, ResolutionInfo, SessionInfo, VideoConfig } from './settings.js'
@@ -13,12 +14,14 @@ import { isIP } from 'node:net'
 import { APIEvent, AudioRecordingCodecType, AudioRecordingSamplerate, AudioStreamingCodecType, AudioStreamingSamplerate, StreamRequestTypes } from 'homebridge'
 import { pickPort } from 'pick-port'
 
+import { talkbackRoute } from './config/talkback.js'
 import { FfmpegProcess, ReturnAudioProcess } from './ffmpeg.js'
 import * as args from './ffmpeg/args.js'
 import { FfmpegRun } from './ffmpegRunner.js'
 import { RecordingDelegate } from './recordingDelegate.js'
 import { ffmpegPathString, FRAGMENTS_LENGTH, PREBUFFER_LENGTH } from './settings.js'
 import { fetchFfmpegSnapshot, fetchHttpSnapshot } from './snapshotFetch.js'
+import { LiveTalkback } from './talkback/live.js'
 
 export type { HardwareFrames } from './ffmpeg/args.js'
 
@@ -45,6 +48,8 @@ export function isControllerAddress(address: unknown): address is string {
 export interface ActiveSession {
   mainProcess?: FfmpegProcess
   returnProcess?: ReturnAudioProcess
+  /** Talking back through a camera the plugin talks to itself. */
+  talkback?: LiveTalkback
   timeout?: NodeJS.Timeout
   socket?: Socket
 }
@@ -70,6 +75,12 @@ export class StreamingDelegate implements CameraStreamingDelegate {
   /** Called when the camera starts or stops sending video to HomeKit, for live view or a recording. */
   onStreamingChange?: (streaming: boolean) => void
   private streaming = false
+  /** How the camera talks back, if it does: see talkbackRoute(). */
+  private readonly talkbackRoute: TalkbackRoute
+  /** The stream whose viewer has the camera's speaker: one at a time, so none takes another's. */
+  private speakerSession?: string
+  /** The last talk-back, until it has let the speaker go. */
+  private lastTalkback: Promise<void> = Promise.resolve()
 
   constructor(log: Logger, cameraConfig: CameraConfig, api: API, hap: HAP, accessory: PlatformAccessory, videoProcessor?: string) {
     this.log = log
@@ -80,6 +91,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
     this.videoConfig = cameraConfig.videoConfig ?? {}
     this.videoProcessor = videoProcessor || ffmpegPathString
     this.recording = cameraConfig.videoConfig?.recording ?? false
+    this.talkbackRoute = talkbackRoute(cameraConfig)
     this.prebuffer = this.recording && (cameraConfig.videoConfig?.prebuffer ?? false)
 
     this.log.debug(this.recording ? 'Recording on' : 'recording off')
@@ -138,7 +150,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
           },
         },
         audio: {
-          twoWayAudio: !!this.videoConfig.returnAudioTarget,
+          twoWayAudio: this.talkbackRoute.way === 'ffmpeg' || this.talkbackRoute.way === 'built-in',
           // HomeKit takes AAC-ELD or Opus. Only one is offered, so that it uses the encoder the user chose.
           codecs: [
             args.useOpus(this.videoConfig.acodec)
@@ -487,9 +499,8 @@ export class StreamingDelegate implements CameraStreamingDelegate {
 
       activeSession.mainProcess = new FfmpegProcess(this.cameraName, request.sessionID, this.videoProcessor, ffmpegArgs, this.log, this.videoConfig.debug, this, callback)
 
-      if (this.videoConfig.returnAudioTarget) {
+      if (this.talkbackRoute.way === 'ffmpeg' || this.talkbackRoute.way === 'built-in') {
         const opus = request.audio.codec === AudioStreamingCodecType.OPUS
-        const ffmpegReturnArgs = args.returnAudio(this.videoConfig, opus)
         const sdpReturnAudio = args.returnAudioSdp({
           opus,
           ipv6: sessionInfo.ipv6,
@@ -499,14 +510,31 @@ export class StreamingDelegate implements CameraStreamingDelegate {
           sampleRate: request.audio.sample_rate,
           channels: request.audio.channel,
         })
-        activeSession.returnProcess = new ReturnAudioProcess({
-          label: `${this.cameraName}] [Two-way`,
-          videoProcessor: this.videoProcessor,
-          args: ffmpegReturnArgs,
-          sdp: sdpReturnAudio,
-          log: this.log,
-          debug: this.videoConfig.debugReturn,
-        })
+        if (this.talkbackRoute.way === 'ffmpeg') {
+          activeSession.returnProcess = new ReturnAudioProcess({
+            label: `${this.cameraName}] [Two-way`,
+            videoProcessor: this.videoProcessor,
+            args: args.returnAudio(this.videoConfig, opus),
+            sdp: sdpReturnAudio,
+            log: this.log,
+            debug: this.videoConfig.debugReturn,
+          })
+        } else if (this.speakerSession === undefined) {
+          // Opened in the background: the video does not wait for the camera's speaker.
+          this.speakerSession = request.sessionID
+          activeSession.talkback = new LiveTalkback({
+            cameraName: this.cameraName,
+            log: this.log,
+            videoProcessor: this.videoProcessor,
+            target: this.talkbackRoute.target,
+            opus,
+            sdp: sdpReturnAudio,
+            debug: this.videoConfig.debugReturn,
+            after: this.lastTalkback,
+          })
+        } else {
+          this.log.debug('Another viewer has the camera\'s speaker, so this one cannot talk back.', this.cameraName, this.videoConfig.debugReturn)
+        }
       }
 
       this.ongoingSessions.set(request.sessionID, activeSession)
@@ -555,6 +583,13 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       } catch (err) {
         this.log.error(`Error occurred terminating two-way FFmpeg process: ${err}`, this.cameraName)
       }
+      if (session.talkback) {
+        session.talkback.stop()
+        this.lastTalkback = session.talkback.closed
+      }
+    }
+    if (this.speakerSession === sessionId) {
+      this.speakerSession = undefined
     }
     this.ongoingSessions.delete(sessionId)
     this.pendingSessions.delete(sessionId)
