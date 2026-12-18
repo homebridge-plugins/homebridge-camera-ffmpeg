@@ -2,8 +2,9 @@ import type { ComponentChildren, JSX } from 'preact'
 
 import type { TabId } from '../strings.js'
 
-import { useRef } from 'preact/hooks'
+import { useEffect, useRef } from 'preact/hooks'
 
+import { keepInView } from '../inView.js'
 import { editorText } from '../strings.js'
 
 export const TABS: ReadonlyArray<TabId> = ['camera', 'video', 'sound', 'motion', 'recording', 'snapshots', 'advanced']
@@ -19,6 +20,8 @@ export function Tabs({ selected, onSelect, withErrors, children }: {
   children: ComponentChildren
 }): JSX.Element {
   const list = useRef<HTMLDivElement>(null)
+  // On a phone the tabs scroll; the open one stays in sight, as when a problem opens it.
+  useEffect(() => keepInView(list.current, list.current?.querySelector(`#cf-tab-${selected}`)), [selected])
   const go = (tab: TabId): void => {
     onSelect(tab)
     list.current?.querySelector<HTMLElement>(`#cf-tab-${tab}`)?.focus()

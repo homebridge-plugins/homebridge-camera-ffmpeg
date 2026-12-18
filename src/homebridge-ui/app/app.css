@@ -1188,10 +1188,6 @@
   .cf-fields > .cf-field.cf-span-1-phone {
     grid-column: span 1;
   }
-
-  .cf-titlebar-actions > .btn {
-    flex: 1 1 40%;
-  }
 }
 
 /* A stream address. */
@@ -2209,4 +2205,109 @@
 
 .cf-test-failed {
   color: var(--cf-bad);
+}
+
+/*
+ * Phones (S25). Every control is at least 44 px tall, and an icon button as wide, so a thumb finds
+ * it; a link inside a list or a sentence keeps the size of its text. The chips and the tabs
+ * scroll sideways, faded at the end to show there is more; the name and the buttons beside it
+ * take a line each.
+ */
+@media (max-width: 575.98px) {
+  .cf-app .btn,
+  .cf-app .form-control,
+  .cf-app .form-select,
+  .cf-nav-chip,
+  .cf-tab,
+  .cf-collapse-toggle {
+    min-height: 44px;
+  }
+
+  .cf-app .btn:not(.cf-button) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .cf-app .btn.cf-small-button {
+    padding: 2px 12px;
+  }
+
+  .cf-app button.cf-link:not(li *, p *),
+  .cf-app .btn-link:not(li *, p *) {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* A switch or check box is toggled by its label too, which reaches 10 px above and below. */
+  .cf-switch {
+    display: flex;
+    padding-left: 0;
+  }
+
+  .cf-switch > .form-check-input {
+    width: 52px;
+    height: 32px;
+    margin: 0;
+  }
+
+  .cf-row-switch .cf-row-label > label,
+  .cf-app .form-check-label {
+    display: inline-block;
+    padding-block: 10px;
+    margin-block: -10px;
+  }
+
+  .cf-row-switch .cf-row-label > label {
+    display: block;
+  }
+
+  .cf-preview-options {
+    flex-flow: row wrap;
+    column-gap: 16px;
+  }
+
+  .cf-radio {
+    min-height: 44px;
+  }
+
+  .cf-nav-chip {
+    height: 44px;
+    border-radius: 22px;
+  }
+
+  .cf-nav-chip-icon {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
+
+  .cf-chipbar-cameras {
+    padding-right: 24px;
+    mask-image: linear-gradient(to right, #000000 calc(100% - 24px), transparent);
+  }
+
+  .cf-titlebar-actions {
+    display: flex;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .cf-titlebar-actions > .btn:first-child {
+    margin-left: 0;
+  }
+
+  .cf-titlebar-actions > .btn {
+    flex: 1 1 0;
+  }
+
+  .cf-select {
+    flex-direction: column;
+    flex-basis: 100%;
+    align-items: stretch;
+    gap: 4px;
+  }
 }

@@ -2,7 +2,10 @@ import type { JSX } from 'preact'
 
 import type { Store } from '../store.js'
 
+import { useEffect, useRef } from 'preact/hooks'
+
 import { Icon } from '../icons.js'
+import { keepInView } from '../inView.js'
 import { PLUGIN_SETTINGS } from '../store.js'
 import { editorText, text } from '../strings.js'
 
@@ -19,9 +22,12 @@ export function ChipBar({ store, selected, onList, onOpen, onAdd }: {
   onOpen: (index: number) => void
   onAdd: () => void
 }): JSX.Element {
+  // On a phone the chips scroll; the open camera's stays in sight.
+  const cameras = useRef<HTMLDivElement>(null)
+  useEffect(() => keepInView(cameras.current, cameras.current?.querySelector('[aria-current="page"]')), [selected])
   return (
     <nav class="cf-chipbar" aria-label={editorText.cameras}>
-      <div class="cf-chipbar-cameras">
+      <div class="cf-chipbar-cameras" ref={cameras}>
         <button type="button" class="cf-nav-chip" onClick={onList}>
           <Icon name="grid" size={14} />
           {editorText.allCameras}
