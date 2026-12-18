@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://www.w3.org/2003/05/soap-envelope" xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery" xmlns:dn="http://www.onvif.org/ver10/network/wsdl">
+  <SOAP-ENV:Header>
+    <wsa:MessageID>uuid:a1b2c3d4-0000-4000-8000-000000000001</wsa:MessageID>
+    <wsa:RelatesTo>uuid:0a6dc791-2be6-4991-9af1-454778a1917a</wsa:RelatesTo>
+    <wsa:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/ProbeMatches</wsa:Action>
+  </SOAP-ENV:Header>
+  <SOAP-ENV:Body>
+    <d:ProbeMatches>
+      <d:ProbeMatch>
+        <wsa:EndpointReference>
+          <wsa:Address>uuid:2419d68a-2dd2-21b2-a205-ec71dbabcdef</wsa:Address>
+        </wsa:EndpointReference>
+        <d:Types>dn:NetworkVideoTransmitter</d:Types>
+        <d:Scopes>
+          onvif://www.onvif.org/type/video_encoder
+          onvif://www.onvif.org/type/ptz
+          onvif://www.onvif.org/name/Reolink
+          onvif://www.onvif.org/hardware/RLC-410W
+          onvif://www.onvif.org/Profile/Streaming
+        </d:Scopes>
+        <d:XAddrs>http://192.168.1.24:8000/onvif/device_service</d:XAddrs>
+        <d:MetadataVersion>1</d:MetadataVersion>
+      </d:ProbeMatch>
+    </d:ProbeMatches>
+  </SOAP-ENV:Body>
+</SOAP-ENV:Envelope>
