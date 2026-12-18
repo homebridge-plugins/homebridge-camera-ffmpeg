@@ -18,7 +18,7 @@ import type { AddressPattern, Catalog, Kind, Template } from './types.js'
 import { parseSource, parseStillImageSource, serializeSource } from '../../../config/sourceParser.js'
 import { splitArgs } from '../../../ffmpeg/splitArgs.js'
 import { expand, isPattern } from './expand.js'
-import { EMAIL, IPV4, isGeneric, MAC, PASSWORD_KEYS, PLAIN_DEVICE, PLAIN_VALUE, SECRET_KEYS, SHARE_WORDS, TOKEN_PART, USER_KEYS, UUID } from './rules.js'
+import { EMAIL, IPV4, isGeneric, isStreamId, MAC, PARAMETER, PASSWORD_KEYS, PLAIN_DEVICE, PLAIN_VALUE, SECRET_KEYS, USER_KEYS } from './rules.js'
 
 export interface Page {
   /** The file name, such as Reolink-RLC-410W.md. */
@@ -94,7 +94,7 @@ class Skip extends Error {}
 
 /** Each `key=value` of an address's path and query, rewritten, or the reason it cannot be. */
 function rewriteParameters(rest: string): string {
-  return rest.replace(/([a-z][\w-]*)=([^&;?#/]*)/gi, (whole, key: string, value: string) => {
+  return rest.replace(PARAMETER, (whole, key: string, value: string) => {
     const name = key.toLowerCase()
     if (USER_KEYS.has(name)) {
       return `${key}={username}`
@@ -191,7 +191,7 @@ function normalizeUrl(fields: UrlSource): { fields: UrlSource, ports: Record<str
   }
   rest = rewriteParameters(rest)
   const found = channelOf(rest)
-  next.rest = found.rest.replace(/^[^?#]*/, path => path.split('/').map(part => TOKEN_PART.test(part) || UUID.test(part) || part === SHARE_WORDS.stream ? '{stream}' : part).join('/'))
+  next.rest = found.rest.replace(/^[^?#]*/, path => path.split('/').map(part => isStreamId(part) ? '{stream}' : part).join('/'))
   return { fields: next, ports, channel: found.channel }
 }
 
@@ -359,7 +359,7 @@ export function privateLiterals(pages: ReadonlyArray<Page>): Set<string> {
       if (inCode.has(url) || at >= 0) {
         add(authority.slice(at + 1).replace(/:[^:\]]*$/, ''))
       }
-      for (const [, key, value] of url.matchAll(/([a-z][\w-]*)=([^&;?#/]*)/gi)) {
+      for (const [, key, value] of url.matchAll(PARAMETER)) {
         const name = key.toLowerCase()
         // The cache-buster's own word, which the catalogue writes for every rs value, names no one.
         if (USER_KEYS.has(name) || PASSWORD_KEYS.has(name) || SECRET_KEYS.has(name) || (name === 'rs' && value !== 'snapshot')) {

@@ -63,7 +63,8 @@ describe('the camera catalogue', () => {
         for (const [, userInfo] of pattern.matchAll(/:\/\/([^/@\s]*)@/g)) {
           expect(userInfo, where).toMatch(/^\{username\}(?::\{password\})?$/)
         }
-        for (const [, key, value] of pattern.matchAll(/[?&/]([a-z][\w-]*)=([^&?#/\s]*)/gi)) {
+        // Split as finely as can be, at _ too, as in /user=x_password=y_channel=1.
+        for (const [, key, value] of pattern.matchAll(/[?&/_]([a-z][\w-]*)=([^&?#/\s_]*)/gi)) {
           if (/^(?:user|username|usr|u|loginuse|http-user)$/i.test(key)) {
             expect(value, where).toBe('{username}')
           }
@@ -182,8 +183,19 @@ describe('the build', () => {
     })
   })
 
+  it('reads keys joined by _ in a path, and keeps the rest of the address', () => {
+    const { catalog } = build(page('-i rtsp://10.1.2.3/user=alice_password=s3cret_channel=1_stream=0.sdp?real_stream'))
+    expect(catalog.templates[0].source).toBe('-i rtsp://{host}/user={username}_password={password}_channel=1_stream=0.sdp?real_stream')
+  })
+
+  it('puts a placeholder in place of a stream id in the path', () => {
+    const { catalog } = build(page('-i rtsps://10.1.2.3:7441/5a1b2c3d4e5f6a7b8c9d0e1f_0?enableSrtp'))
+    expect(catalog.templates[0].source).toBe('-i rtsps://{host}:{port}/{stream}?enableSrtp')
+  })
+
   it('skips an address that carries a token, and one with a user name where the host should be', () => {
     expect(build(page('-i http://cam.example/video.cgi?authbasic=YWxpY2U6czNjcmV0')).report.skipped[0].reason).toMatch(/authbasic/)
+    expect(build(page('-i http://cam.example/video.cgi?authbasic=YWxpY2U6czNjcmV0MQ==&x=1')).report.skipped[0].reason).toMatch(/authbasic/)
     expect(build(page('-i rtsp://alice:s3cret/live')).report.skipped[0].reason).toMatch(/port that is not a number/)
   })
 
