@@ -1,5 +1,8 @@
 import antfu from '@antfu/eslint-config'
 
+// The rule for one block replaces the rule for another, so each block that restricts imports lists this.
+const ONVIF_LIBRARY = { name: 'onvif', message: 'Only src/onvif/adapter.ts imports the ONVIF library; use src/onvif/client.ts.' }
+
 export default antfu(
   {
     // The settings page's tsconfig files: the rules below are not all written for JSON.
@@ -50,12 +53,21 @@ export default antfu(
     },
   },
   {
+    // The ONVIF library is behind src/onvif/client.ts, so that it can be swapped in one file.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/onvif/adapter.ts'],
+    rules: {
+      'ts/no-restricted-imports': ['error', { paths: [ONVIF_LIBRARY] }],
+    },
+  },
+  {
     // The settings page runs these in the browser: no Node, no Homebridge, and none of the
     // plugin's modules that load either. Types are fine, TypeScript removes them.
-    files: ['src/config/**/*.ts', 'src/homebridge-ui/app/**/*.{ts,tsx}'],
+    files: ['src/config/**/*.ts', 'src/homebridge-ui/app/**/*.{ts,tsx}', 'src/onvif/client.ts'],
     ignores: ['**/*.test.*'],
     rules: {
       'ts/no-restricted-imports': ['error', {
+        paths: [ONVIF_LIBRARY],
         patterns: [{
           group: ['node:*', 'homebridge', 'ffmpeg-for-homebridge', '**/settings.js', '**/platform.js', '**/logger.js', '**/runtimeFacts.js'],
           allowTypeImports: true,

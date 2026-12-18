@@ -1,0 +1,194 @@
+import type { AddressInfo } from 'node:net'
+
+import type { OnvifConnection, OnvifStep } from './client.js'
+import type { FakeDevice, FakeDeviceOptions } from './fakeDevice.test.helper.js'
+
+import { createServer } from 'node:http'
+
+import { afterEach, describe, expect, it } from 'vitest'
+
+import { onvifClient } from './adapter.js'
+import { deviceServiceAddress, OnvifFailure } from './client.js'
+import { MAIN_H264, MAIN_H265, startFakeDevice, SUB_H264, SUB_H265 } from './fakeDevice.test.helper.js'
+
+// A password no message, answer or error may ever show.
+const PASSWORD = 'S3ntinel-pw'
+
+const started: Array<{ close: () => Promise<void> }> = []
+const open: Array<OnvifConnection> = []
+
+afterEach(async () => {
+  await Promise.all(open.splice(0).map(connection => connection.close()))
+  await Promise.all(started.splice(0).map(device => device.close()))
+})
+
+async function device(options: FakeDeviceOptions = {}): Promise<FakeDevice> {
+  const fake = await startFakeDevice({ password: PASSWORD, ...options })
+  started.push(fake)
+  return fake
+}
+
+async function signIn(fake: FakeDevice, password = PASSWORD, steps?: Array<OnvifStep>): Promise<OnvifConnection> {
+  const connection = await onvifClient.connect({ address: fake.address, username: 'admin', password, timeout: 3000 }, step => steps?.push(step))
+  open.push(connection)
+  return connection
+}
+
+async function refusal(promise: Promise<unknown>): Promise<OnvifFailure> {
+  const error = await promise.then(() => undefined, (caught: unknown) => caught)
+  expect(error).toBeInstanceOf(OnvifFailure)
+  expect(JSON.stringify({ message: (error as Error).message, ...(error as object) })).not.toContain(PASSWORD)
+  return error as OnvifFailure
+}
+
+describe('signing in', () => {
+  it('signs in with a WS-UsernameToken, step by step, and reads the device and its streams', async () => {
+    const fake = await device({ auth: 'ws', events: ['RuleEngine/CellMotionDetector/Motion'] })
+    const steps: Array<OnvifStep> = []
+    const connection = await signIn(fake, PASSWORD, steps)
+    expect(steps).toEqual(['reached', 'signed-in', 'details', 'streams'])
+    const { session } = connection
+    expect(session.auth).toBe('ws-security')
+    expect(session.device).toEqual({ manufacturer: 'Acme', model: 'Cam 1000', firmwareVersion: 'V5.7.3 build 230512', serialNumber: 'ACME0001', hardwareId: '88' })
+    expect(session.services).toEqual({ media: true, media2: false, events: true })
+    expect(session.profiles).toEqual([
+      { token: 'Profile_1', name: 'mainStream', video: { codec: 'H264', width: 1920, height: 1080, fps: 25, kbps: 4096 }, audio: { codec: 'AAC', sampleRate: 16000 } },
+      { token: 'Profile_2', name: 'subStream', video: { codec: 'H264', width: 640, height: 360, fps: 15, kbps: 512 }, audio: { codec: 'AAC', sampleRate: 16000 } },
+    ])
+    expect(Math.abs(session.clockOffsetMs)).toBeLessThan(2000)
+    expect(fake.requests.some(request => request.digest)).toBe(false)
+    expect(JSON.stringify(session)).not.toContain(PASSWORD)
+  })
+
+  it('reads the time with a password when the camera will not tell it without one', async () => {
+    const fake = await device({ auth: 'ws', dateTimeNeedsAuth: true })
+    const connection = await signIn(fake)
+    expect(connection.session.device.model).toBe('Cam 1000')
+  })
+
+  it('signs in to a camera that asks for no password', async () => {
+    const fake = await device({ auth: 'none' })
+    const connection = await onvifClient.connect({ address: fake.address })
+    open.push(connection)
+    expect(connection.session.auth).toBe('none')
+    expect(fake.requests.some(request => request.wsSecurity || request.digest)).toBe(false)
+  })
+
+  it('falls back to GetCapabilities on a camera without GetServices', async () => {
+    const fake = await device({ noGetServices: true, events: ['VideoSource/MotionAlarm'] })
+    const connection = await signIn(fake)
+    expect(connection.session.services).toEqual({ media: true, media2: false, events: true })
+    expect(fake.requests.map(request => request.operation)).toContain('GetCapabilities')
+  })
+})
+
+describe('streams', () => {
+  it('asks Media2 for the codec, so that an H.265 stream shows as one', async () => {
+    const fake = await device({ media2: true, profiles: [MAIN_H264, SUB_H264, MAIN_H265] })
+    const connection = await signIn(fake)
+    expect(connection.session.services.media2).toBe(true)
+    expect(connection.session.profiles.map(profile => `${profile.token} ${profile.video?.codec}`)).toEqual(['Profile_1 H264', 'Profile_2 H264', 'Profile_3 H265'])
+    // Media1 does not know the H.265 profile, so its address comes from Media2.
+    expect(await connection.streamUri('Profile_3')).toMatch(/^rtsp:\/\/127\.0\.0\.1:554\/Streaming\/Channels\/301/)
+    expect(fake.requests.at(-1)?.path).toBe('/onvif/Media2')
+    expect(await connection.streamUri('Profile_1')).toMatch(/\/Streaming\/Channels\/101/)
+    expect(fake.requests.at(-1)?.path).toBe('/onvif/Media')
+  })
+
+  it('reads a camera that offers H.265 only', async () => {
+    const fake = await device({ media2: true, media1: false, profiles: [MAIN_H265, SUB_H265] })
+    const connection = await signIn(fake)
+    expect(connection.session.profiles.map(profile => profile.video?.codec)).toEqual(['H265', 'H265'])
+    expect(connection.session.profiles[1]!.audio).toBeUndefined()
+    expect(await connection.streamUri('Profile_4')).toMatch(/\/Streaming\/Channels\/302/)
+  })
+
+  it('gives the stream address as the camera does, with no user name or password', async () => {
+    const fake = await device({ snapshot: true })
+    const connection = await signIn(fake)
+    const uri = await connection.streamUri('Profile_1')
+    expect(uri).toBe('rtsp://127.0.0.1:554/Streaming/Channels/101?transportmode=unicast&profile=Profile_1')
+    expect(await connection.snapshotUri('Profile_1')).toBe('http://127.0.0.1/onvif/snapshot?channel=Profile_1')
+  })
+
+  it('has no picture address for a camera without one', async () => {
+    const connection = await signIn(await device({ snapshot: false }))
+    expect(await connection.snapshotUri('Profile_1')).toBeUndefined()
+  })
+
+  it('lists the event topics without their namespace prefixes', async () => {
+    const connection = await signIn(await device({ events: ['RuleEngine/CellMotionDetector/Motion', 'RuleEngine/MyRuleDetector/Visitor', 'VideoSource/MotionAlarm'] }))
+    expect((await connection.eventTopics()).sort()).toEqual(['RuleEngine/CellMotionDetector/Motion', 'RuleEngine/MyRuleDetector/Visitor', 'VideoSource/MotionAlarm'])
+    const quiet = await signIn(await device())
+    expect(await quiet.eventTopics()).toEqual([])
+  })
+
+  it('refuses a profile the camera does not have', async () => {
+    const connection = await signIn(await device())
+    expect((await refusal(connection.streamUri('Nope'))).kind).toBe('refused')
+  })
+})
+
+describe('what goes wrong', () => {
+  it('says when something answered, but not as an ONVIF device', async () => {
+    const failure = await refusal(signIn(await device({ notOnvif: true })))
+    expect(failure.kind).toBe('not-onvif')
+    expect(failure.message).toMatch(/^127\.0\.0\.1:\d+ answered, but not as an ONVIF device\.$/)
+  })
+
+  it('says when nothing answers', async () => {
+    const fake = await device()
+    await fake.close()
+    started.pop()
+    const failure = await refusal(signIn(fake))
+    expect(failure.kind).toBe('unreachable')
+    expect(failure.message).toMatch(/^Nothing answered at 127\.0\.0\.1:\d+ \(ECONNREFUSED\)\.$/)
+  })
+
+  it('says when the camera takes too long', async () => {
+    const server = createServer(() => {})
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    started.push({ close: () => new Promise<void>((resolve) => {
+      server.closeAllConnections()
+      server.close(() => resolve())
+    }) })
+    const port = (server.address() as AddressInfo).port
+    const failure = await refusal(onvifClient.connect({ address: `http://127.0.0.1:${port}/onvif/device_service`, username: 'admin', password: PASSWORD, timeout: 300 }))
+    expect(failure.kind).toBe('timeout')
+  })
+
+  it('says a device with no video service has none', async () => {
+    expect((await refusal(signIn(await device({ media1: false, media2: false })))).kind).toBe('no-video')
+    expect((await refusal(signIn(await device({ noVideo: true })))).kind).toBe('no-video')
+  })
+
+  it('refuses an address that is not a web address', async () => {
+    expect((await refusal(onvifClient.connect({ address: 'rtsp://192.0.2.1/' }))).kind).toBe('unreachable')
+  })
+})
+
+describe('checking an address', () => {
+  it('finds an ONVIF device and its clock without signing in', async () => {
+    const fake = await device({ clockSkewMs: -600_000 })
+    const { clockOffsetMs } = await onvifClient.check(fake.address)
+    expect(Math.abs(clockOffsetMs! + 600_000)).toBeLessThan(2000)
+    expect(fake.requests.every(request => !request.wsSecurity && !request.digest)).toBe(true)
+  })
+
+  it('counts a camera that wants a password even for its time', async () => {
+    expect(await onvifClient.check((await device({ dateTimeNeedsAuth: true })).address)).toEqual({})
+    expect(await onvifClient.check((await device({ auth: 'digest', dateTimeNeedsAuth: true })).address)).toEqual({})
+  })
+
+  it('does not count a web page', async () => {
+    expect((await refusal(onvifClient.check((await device({ notOnvif: true })).address))).kind).toBe('not-onvif')
+  })
+})
+
+describe('the device service address', () => {
+  it('is at /onvif/device_service, with the port when it is not 80', () => {
+    expect(deviceServiceAddress('192.168.1.21')).toBe('http://192.168.1.21/onvif/device_service')
+    expect(deviceServiceAddress('192.168.1.21', 8000)).toBe('http://192.168.1.21:8000/onvif/device_service')
+    expect(deviceServiceAddress('fe80::1', '80')).toBe('http://[fe80::1]/onvif/device_service')
+  })
+})
