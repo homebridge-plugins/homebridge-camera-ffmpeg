@@ -2063,3 +2063,49 @@
 .cf-use-as {
   min-width: 120px;
 }
+
+/* Plugin Settings (S23). */
+
+.cf-nav-chip-icon {
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+}
+
+.cf-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 8px;
+}
+
+.cf-settings-section > .cf-group-title {
+  margin: 0;
+}
+
+.cf-token {
+  flex-wrap: nowrap;
+}
+
+.cf-token > .cf-secret {
+  flex: 1;
+  min-width: 0;
+}
+
+.cf-token .form-control {
+  width: 100%;
+}
+
+.cf-help-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+
+.cf-help-links > .cf-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

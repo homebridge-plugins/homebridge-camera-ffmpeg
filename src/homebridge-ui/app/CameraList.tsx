@@ -9,6 +9,7 @@ import { useState } from 'preact/hooks'
 
 import { DeletedLines } from './deletion.js'
 import { Icon } from './icons.js'
+import { PLUGIN_SETTINGS } from './store.js'
 import { addressText, blockedText, text } from './strings.js'
 import { UnsavedBanner } from './UnsavedBanner.js'
 
@@ -103,6 +104,15 @@ function AddButton({ onAdd, primary = false }: { onAdd: () => void, primary?: bo
   )
 }
 
+function SettingsButton({ onOpen }: { onOpen: (index: number) => void }): JSX.Element {
+  return (
+    <button type="button" class="btn btn-control cf-button" onClick={() => onOpen(PLUGIN_SETTINGS)}>
+      <Icon name="gear" />
+      {text.pluginSettings}
+    </button>
+  )
+}
+
 function ClassicFormButton({ store, primary = false }: { store: Store, primary?: boolean }): JSX.Element {
   const open = store.classicFormOpen.value
   return (
@@ -147,7 +157,10 @@ export function CameraList({ store, onOpen, onAdd, lastDelete }: {
   if (cameras.length === 0) {
     return (
       <div class="cf-page">
-        <div class="cf-head"><h5 class="cf-title">{text.cameras}</h5></div>
+        <div class="cf-head">
+          <h5 class="cf-title">{text.cameras}</h5>
+          {onOpen && <div class="cf-actions">{<SettingsButton onOpen={onOpen} />}</div>}
+        </div>
         <DeletedLines store={store} last={lastDelete} />
         <div class="cf-empty">
           <div class="cf-muted"><Icon name="camera" size={72} strokeWidth={1.2} /></div>
@@ -171,6 +184,7 @@ export function CameraList({ store, onOpen, onAdd, lastDelete }: {
         <div class="cf-actions">
           <ClassicFormButton store={store} />
           {onAdd && <AddButton onAdd={onAdd} />}
+          {onOpen && <SettingsButton onOpen={onOpen} />}
         </div>
       </div>
       <ListInfo />

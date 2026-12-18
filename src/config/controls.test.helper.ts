@@ -1,8 +1,9 @@
 // The cameras the control tests run over: every camera shared in docs/_configs, a few the docs
-// miss, and one added on this visit.
+// miss, and one added on this visit; and the platform blocks the Plugin Settings controls run over.
 import type { ConfigDraft } from './patch.js'
 
 import { docConfigs } from './docSamples.test.helper.js'
+import { oddConfigs } from './oddConfigs.test.helper.js'
 import { addCamera, cameraList, loadConfig } from './patch.js'
 
 /** Cameras the page sees often and the shared ones miss, each in a block of its own. */
@@ -47,5 +48,29 @@ export function controlCameras(): Array<{ label: string, draft: ConfigDraft, ind
   // A camera added on this visit has nothing to go back to but itself.
   const added = addCamera(loadConfig([]), { name: 'New', videoConfig: { source: '-rtsp_transport tcp -i rtsp://192.168.1.30/live' } })
   found.push({ label: 'new camera', draft: added, index: 0 })
+  return found
+}
+
+/** Plugin settings the page sees often and the shared configs miss, each in a block of its own. */
+const HAND_MADE_BLOCKS: Array<Record<string, unknown>> = [
+  // The classic form writes every switch, also the ones that are off.
+  { name: 'Camera FFmpeg', porthttp: 8080, localhttp: false, mqtt: '192.168.1.5', tlsmqtt: false, cameras: [{ name: 'A', videoConfig: { source: '-i x' }, onvif: { events: false } }], platform: 'Camera-ffmpeg' },
+  { platform: 'Camera-ffmpeg', porthttp: '18947', localhttp: true, tokenhttp: 'secret-token', mqtt: '127.0.0.1', portmqtt: 18883, usermqtt: 'hb', passmqtt: 'mqtt-pass', videoProcessor: '/usr/local/bin/ffmpeg', cameras: [] },
+  { cameras: [{ name: 'A', videoConfig: { source: '-i x' } }], porthttp: 0, mqtt: '', name: '' },
+]
+
+/** The platform blocks of every shared config, the odd ones the page can edit, and a fresh install. */
+export function controlBlocks(): Array<{ label: string, draft: ConfigDraft }> {
+  const found: Array<{ label: string, draft: ConfigDraft }> = []
+  for (const { file, block } of docConfigs().blocks) {
+    found.push({ label: file, draft: loadConfig([block]) })
+  }
+  for (const [label, config] of Object.entries(oddConfigs())) {
+    const draft = loadConfig(config)
+    if (draft.shape !== 'unreadable') {
+      found.push({ label, draft })
+    }
+  }
+  HAND_MADE_BLOCKS.forEach((block, index) => found.push({ label: `hand-made block ${index + 1}`, draft: loadConfig([block]) }))
   return found
 }

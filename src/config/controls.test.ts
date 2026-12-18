@@ -4,10 +4,10 @@ import { readFileSync } from 'node:fs'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { CONTROLS, unknownSettings } from './controls.js'
-import { controlCameras as cameras } from './controls.test.helper.js'
+import { blockOf, CONTROLS, PLUGIN_CONTROLS, unknownSettings } from './controls.js'
+import { controlCameras as cameras, controlBlocks } from './controls.test.helper.js'
 import { changes } from './diff.js'
-import { cameraList, exportConfig } from './patch.js'
+import { cameraList, exportConfig, loadConfig, NEW_BLOCK } from './patch.js'
 
 // The settings page runs this module in the browser.
 vi.mock('homebridge', () => {
@@ -61,6 +61,72 @@ describe('every control, over every camera shared in docs/_configs and a few mor
   }
 })
 
+/** RT-3 and RT-4 for one of the plugin's own settings over every block; returns how many changes were tried. */
+function checkBlock(id: string, control: Control<unknown>): number {
+  let tried = 0
+  for (const { label, draft } of controlBlocks()) {
+    const block = blockOf(draft)
+    if (!control.usable(block)) {
+      continue
+    }
+    const before = text(exportConfig(draft))
+    const own = control.read(block)
+    for (const value of control.others(block)) {
+      tried++
+      const changed = control.write(draft, 0, value)
+      const where = `${id} ${label} → ${text(value)}`
+      // RT-4: the change is the control's own keys of the block, and only them. A fresh install
+      // gets the new block with its first change.
+      const base = draft.shape === 'empty' ? NEW_BLOCK : block
+      const paths = changes(base, blockOf(changed)).map(change => change.path)
+      expect(paths.length, where).toBeGreaterThan(0)
+      expect(paths.filter(path => !control.paths.some(own => text(path.slice(0, own.length)) === text(own))).map(path => text(path)), where).toEqual([])
+      expect(text(changed.blocks.slice(1)), where).toBe(text(draft.blocks.slice(1)))
+      expect(control.read(blockOf(changed)), where).toEqual(value)
+      // A key the block did not have goes last.
+      const added = paths.filter(path => !Object.hasOwn(base, path[0] as string))
+      for (const path of added) {
+        expect(Object.keys(blockOf(changed)).at(-1), where).toBe(path[0])
+      }
+      // RT-3: putting the value back gives the config back as it was loaded, key for key.
+      expect(text(exportConfig(control.write(changed, 0, own))), where).toBe(before)
+    }
+  }
+  return tried
+}
+
+describe('the plugin\'s own settings, over the block of every shared config and a few more', () => {
+  for (const [id, control] of Object.entries(PLUGIN_CONTROLS)) {
+    it(`${id}: changes only its own keys, and gives them back as loaded (RT-3, RT-4)`, () => {
+      expect(checkBlock(id, control as Control<unknown>)).toBeGreaterThan(0)
+    })
+  }
+
+  it('hands a cleared setting to the Homebridge UI as undefined, so that its key goes', () => {
+    const draft = loadConfig([{ platform: 'Camera-ffmpeg', mqtt: '192.168.1.5', portmqtt: 1884, cameras: [] }])
+    const cleared = PLUGIN_CONTROLS['settings.broker'].write(draft, 0, '')
+    const [block] = exportConfig(cleared) as Array<Record<string, unknown>>
+    expect(Object.keys(block!)).toEqual(['platform', 'portmqtt', 'cameras', 'mqtt'])
+    expect(block!.mqtt).toBeUndefined()
+    expect(JSON.stringify(block)).toBe('{"platform":"Camera-ffmpeg","portmqtt":1884,"cameras":[]}')
+  })
+
+  it('writes no key at the default, and 8080 when HTTP is turned on', () => {
+    const draft = loadConfig([{ platform: 'Camera-ffmpeg', cameras: [] }])
+    expect(PLUGIN_CONTROLS['settings.mqttPort'].write(draft, 0, 1883)).toBe(draft)
+    expect(PLUGIN_CONTROLS['settings.localhttp'].write(draft, 0, false)).toBe(draft)
+    expect(PLUGIN_CONTROLS['settings.name'].write(draft, 0, 'Camera FFmpeg')).toBe(draft)
+    expect(blockOf(PLUGIN_CONTROLS['settings.http'].write(draft, 0, true))).toEqual({ platform: 'Camera-ffmpeg', cameras: [], porthttp: 8080 })
+  })
+
+  it('leaves the block of a fresh install unwritten when the change is undone', () => {
+    const fresh = loadConfig([])
+    const named = PLUGIN_CONTROLS['settings.name'].write(fresh, 0, 'Cameras')
+    expect(exportConfig(named)).toEqual([{ name: 'Cameras', cameras: [] }])
+    expect(exportConfig(PLUGIN_CONTROLS['settings.name'].write(named, 0, ''))).toEqual([])
+  })
+})
+
 describe('settings the page does not show', () => {
   it('are the ones config.schema.json does not list', () => {
     const schema = JSON.parse(readFileSync(new URL('../../config.schema.json', import.meta.url), 'utf8'))
@@ -81,9 +147,8 @@ describe('settings the page does not show', () => {
 })
 
 /**
- * Every control of the editor's tabs in the control map (控制項對照), with the registry entries
- * that write its keys, or why none does. Plugin Settings and the preview panel are not camera
- * controls and come in their own milestones.
+ * Every control of the editor's tabs and of Plugin Settings in the control map (控制項對照), with
+ * the registry entries that write its keys, or why none does. The preview panel writes no key.
  */
 const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<string> } | { tab: string, control: string, keys: Array<string>, none: string }> = [
   { tab: 'Camera', control: 'Name', keys: ['name'], by: ['camera.name'] },
@@ -154,24 +219,39 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
     by: ['advanced.source', 'advanced.subSource', 'snapshots.still', 'advanced.videoFilter', 'video.encoderOptions', 'advanced.vcodec', 'video.mapvideo', 'sound.mapaudio', 'sound.speaker'],
   },
   { tab: 'Advanced', control: 'Other settings kept as they are', keys: [], none: 'a list; writes no key' },
+  { tab: 'Plugin Settings', control: 'Let other devices trigger motion and the doorbell over HTTP', keys: ['porthttp'], by: ['settings.http'] },
+  { tab: 'Plugin Settings', control: 'Port (HTTP)', keys: ['porthttp'], by: ['settings.httpPort'] },
+  { tab: 'Plugin Settings', control: 'Only from this computer', keys: ['localhttp'], by: ['settings.localhttp'] },
+  { tab: 'Plugin Settings', control: 'Token, Generate', keys: ['tokenhttp'], by: ['settings.token'] },
+  { tab: 'Plugin Settings', control: 'Broker address', keys: ['mqtt'], by: ['settings.broker'] },
+  { tab: 'Plugin Settings', control: 'Port (MQTT)', keys: ['portmqtt'], by: ['settings.mqttPort'] },
+  { tab: 'Plugin Settings', control: 'Use TLS', keys: ['tlsmqtt'], by: ['settings.mqttTls'] },
+  { tab: 'Plugin Settings', control: 'Username, Password', keys: ['usermqtt', 'passmqtt'], by: ['settings.mqttUser', 'settings.mqttPassword'] },
+  { tab: 'Plugin Settings', control: 'Use a different FFmpeg, its path', keys: ['videoProcessor'], by: ['settings.videoProcessor'] },
+  { tab: 'Plugin Settings', control: 'Name', keys: ['name'], by: ['settings.name'] },
+  { tab: 'Plugin Settings', control: 'Runs on its own child bridge, Runs on the main bridge', keys: [], none: 'read-only: `_bridge` belongs to the Homebridge UI; writes no key' },
+  { tab: 'Plugin Settings', control: 'Open the Classic Form', keys: [], none: 'shows the schema form; writes no key' },
+  { tab: 'Plugin Settings', control: 'Share a Working Configuration', keys: [], none: 'comes with M10; writes no key' },
 ]
+
+const REGISTRY: Record<string, Control<unknown>> = { ...CONTROLS, ...PLUGIN_CONTROLS } as Record<string, Control<unknown>>
 
 describe('the control map', () => {
   it('has a registry entry, or the reason for none, for every control, and the entries write its keys', () => {
-    const ids = Object.keys(CONTROLS)
+    const ids = Object.keys(REGISTRY)
     for (const row of MAP) {
       if ('none' in row) {
         continue
       }
       expect(row.by.filter(id => !ids.includes(id)), row.control).toEqual([])
-      const written = new Set(row.by.flatMap(id => (CONTROLS[id as keyof typeof CONTROLS] as Control<unknown>).paths.map(path => path.join('.'))))
+      const written = new Set(row.by.flatMap(id => REGISTRY[id]!.paths.map(path => path.join('.'))))
       expect(row.keys.filter(key => !written.has(key)), row.control).toEqual([])
     }
   })
 
   it('lists every registry entry under a control', () => {
     const listed = new Set(MAP.flatMap(row => 'by' in row ? row.by : []))
-    expect(Object.keys(CONTROLS).filter(id => !listed.has(id))).toEqual([])
+    expect(Object.keys(REGISTRY).filter(id => !listed.has(id))).toEqual([])
   })
 
   it('covers each tab', () => {
@@ -179,6 +259,6 @@ describe('the control map', () => {
     const left = MAP.filter(row => 'none' in row && row.keys.length > 0).map(row => row.control)
     // Controls with keys that no entry writes yet, each for a later milestone.
     expect(left).toEqual(['Set up from: <model>', 'HomeKit camera type'])
-    expect(covered).toBe(47)
+    expect(covered).toBe(57)
   })
 })

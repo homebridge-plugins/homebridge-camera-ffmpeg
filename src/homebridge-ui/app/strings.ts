@@ -26,6 +26,7 @@ export const text = {
   notInHomeKit: 'This camera is left out of HomeKit until that is put right.',
   needsAttention: 'Needs attention',
   needsAttentionHint: 'Put this right before saving.',
+  pluginSettings: 'Plugin Settings',
 } as const
 
 const plural = (count: number, one: string, more: string): string => `${count} ${count === 1 ? one : more}`
@@ -44,6 +45,8 @@ export const unsavedText = {
   added: (name: string) => `${name}: new camera`,
   deleted: (name: string) => `${name}: will be deleted`,
   plugin: (settings: number) => `Plugin settings: ${plural(settings, 'setting', 'settings')} changed`,
+  pluginSettings: 'Plugin settings',
+  settingsProblem: (label: string, problem: string) => `Plugin settings, ${label}: ${problem}`,
   fix: (problems: number) => `Fix ${plural(problems, 'problem', 'problems')} before saving:`,
   problems: {
     sourceMissing: (name: string) => `${name} has no stream address.`,
@@ -671,6 +674,57 @@ export const editorText = {
   copied: 'Copied.',
   copyFailed: 'The browser did not let the page copy it.',
   changeMarks: { added: 'added', removed: 'removed', changed: 'changed' },
+} as const
+
+/** Plugin Settings (S23): the settings of the plugin as a whole. */
+export const settingsText = {
+  title: 'Plugin Settings',
+  http: 'Events over HTTP',
+  httpSwitch: 'Let other devices trigger motion and the doorbell over HTTP',
+  httpHint: 'Each camera\'s URLs are on its Motion & Doorbell tab.',
+  port: 'Port',
+  portProblem: 'Enter a port from 1 to 65535.',
+  localOnly: 'Only from this computer',
+  localOnlyHint: 'For other plugins and scripts on this computer.',
+  token: 'Token',
+  tokenHint: 'Requests must carry it. Leave it empty to accept them without one.',
+  generate: 'Generate',
+  open: 'Anyone on your network can trigger motion and the doorbell. Set a token or allow only this computer.',
+  mqtt: 'MQTT',
+  broker: 'Broker address',
+  brokerHint: 'Leave it empty to turn MQTT off. Each camera\'s topics are on its Motion & Doorbell tab.',
+  mqttPort: 'Port',
+  tls: 'Use TLS',
+  username: 'Username',
+  password: 'Password',
+  /** The fields' names where their section does not show, as in the list of problems. */
+  labels: {
+    httpPort: 'HTTP port',
+    token: 'HTTP token',
+    broker: 'MQTT broker address',
+    mqttPort: 'MQTT port',
+    username: 'MQTT username',
+    password: 'MQTT password',
+    ffmpegPath: 'FFmpeg path',
+    name: 'Plugin name',
+  },
+  ffmpeg: 'FFmpeg',
+  otherFfmpeg: 'Use a different FFmpeg',
+  otherFfmpegHint: 'The plugin comes with its own FFmpeg. Turn this on to use another one, such as a build with your graphics chip\'s encoder.',
+  ffmpegPath: 'Path',
+  ffmpegPathHint: 'Such as /usr/local/bin/ffmpeg. Homebridge must be able to run it.',
+  ffmpegPathProblem: 'Enter the path to FFmpeg, or turn this off.',
+  bridge: 'Bridge',
+  childBridge: 'Runs on its own child bridge',
+  mainBridge: 'Runs on the main bridge',
+  bridgeHint: 'Change this under Bridge Settings in Homebridge UI.',
+  more: 'More',
+  name: 'Name',
+  nameHint: 'The plugin\'s name in the Homebridge log.',
+  help: 'Help',
+  openClassicForm: 'Open the Classic Form',
+  closeClassicForm: 'Close the Classic Form',
+  classicFormOpen: 'The classic form is open below. This page follows what you change there.',
 } as const
 
 /** The preview panel's words. */

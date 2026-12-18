@@ -63,7 +63,7 @@ describe('a camera opened from the list', () => {
     expect(root.querySelector('.cf-cameras')).toBeNull()
     expect(request).not.toHaveBeenCalled()
     // The other cameras are a chip away; All Cameras goes back to the list.
-    expect([...root.querySelectorAll('.cf-chipbar button')].map(chip => chip.textContent)).toEqual([editorText.allCameras, 'Front Door', 'Garage', editorText.add])
+    expect([...root.querySelectorAll('.cf-chipbar button')].map(chip => chip.textContent || chip.getAttribute('aria-label'))).toEqual([editorText.allCameras, 'Front Door', 'Garage', editorText.add, text.pluginSettings])
     await act(async () => button('Front Door')!.click())
     expect(root.querySelector('h5')?.textContent).toBe('Front Door')
     await act(async () => button(editorText.allCameras)!.click())

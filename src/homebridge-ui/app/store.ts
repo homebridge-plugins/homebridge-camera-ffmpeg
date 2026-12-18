@@ -77,6 +77,9 @@ export interface Store {
   stop: () => void
 }
 
+/** The place text held back in a field of Plugin Settings is kept under, as if it were a camera's. */
+export const PLUGIN_SETTINGS = -1
+
 export function pendingKey(index: number, field: string): string {
   return `${index}/${field}`
 }

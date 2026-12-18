@@ -16,11 +16,15 @@ import type { ConfigDraft, ConfigPath } from './patch.js'
 import type { SourceFields, UrlSource } from './sourceParser.js'
 
 import { splitArgs } from '../ffmpeg/splitArgs.js'
-import { cameraList, originalAt, removeValue, setValue, valueAt } from './patch.js'
+import { cameraList, NEW_BLOCK, originalAt, platformBlock, removeValue, setValue, valueAt } from './patch.js'
 import { parseSource, serializeSource, transportOf, withTransport } from './sourceParser.js'
 
 export type Camera = Readonly<Record<string, unknown>>
 
+/**
+ * A control of a camera, or of the plugin's own settings: those take the platform block for the
+ * camera and do not use the place in the list.
+ */
 export interface Control<V> {
   /** The keys the control may write, from the camera down. */
   paths: ReadonlyArray<ConfigPath>
@@ -66,6 +70,7 @@ function hasIn(camera: unknown, path: ConfigPath): boolean {
 type Scope = (index: number) => ConfigPath
 
 const inCamera: Scope = index => ['cameras', index]
+const inBlock: Scope = () => []
 
 /**
  * Puts a key of a camera back the way it was loaded: there or not, with its type and place. A
@@ -709,6 +714,62 @@ export const CONTROLS = {
 } satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize> | Control<SoundFormat> | Control<OnvifBlock> | Control<TopicRules> | Control<MotionEndChoice>>
 
 export type ControlId = keyof typeof CONTROLS
+
+// The plugin's own settings.
+
+/** The port Events over HTTP gets when it is turned on. */
+export const HTTP_PORT = 8080
+
+/** The MQTT broker's port unless the settings say otherwise, as the plugin connects. */
+export const MQTT_PORT = 1883
+
+/** Events over HTTP: on while the block has a port, as the plugin reads it. Turning it on sets 8080. */
+function eventsOverHttp(): Control<boolean> {
+  const path: ConfigPath = ['porthttp']
+  const on = (block: unknown): boolean => Boolean(valueIn(block, path))
+  return owned({
+    paths: [path],
+    read: on,
+    write: (draft, _index, value) => setValue(draft, path, value ? HTTP_PORT : undefined),
+    usable: () => true,
+    others: block => [!on(block)],
+  }, inBlock)
+}
+
+/** The plugin's name in the Homebridge log; empty text, or the default, writes no key. */
+function platformName(): Control<string> {
+  const path: ConfigPath = ['name']
+  const control = text(path, 'Cameras', inBlock)
+  return owned({
+    ...control,
+    write: (draft, _index, value) => setValue(draft, path, value === '' ? undefined : value, { defaultValue: NEW_BLOCK.name }),
+  }, inBlock)
+}
+
+/**
+ * The settings of the platform block on Plugin Settings, by `settings.<name>`. They take the block
+ * for the camera, and any place in the list: `PLUGIN_CONTROLS[id].write(draft, 0, value)`.
+ */
+export const PLUGIN_CONTROLS = {
+  'settings.http': eventsOverHttp(),
+  'settings.httpPort': number(['porthttp'], [8080, 18080], undefined, inBlock),
+  'settings.localhttp': flag(['localhttp'], false, inBlock),
+  'settings.token': text(['tokenhttp'], 'n3w-t0ken', inBlock),
+  'settings.broker': text(['mqtt'], '192.0.2.5', inBlock),
+  'settings.mqttPort': number(['portmqtt'], [1884, 8883], MQTT_PORT, inBlock),
+  'settings.mqttTls': flag(['tlsmqtt'], false, inBlock),
+  'settings.mqttUser': text(['usermqtt'], 'homebridge', inBlock),
+  'settings.mqttPassword': text(['passmqtt'], 'n3w-pass', inBlock),
+  'settings.videoProcessor': text(['videoProcessor'], '/usr/local/bin/ffmpeg', inBlock),
+  'settings.name': platformName(),
+} satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined>>
+
+export type PluginControlId = keyof typeof PLUGIN_CONTROLS
+
+/** The platform block, for the plugin's own settings; empty on an installation that has none yet. */
+export function blockOf(draft: ConfigDraft): Camera {
+  return platformBlock(draft) ?? {}
+}
 
 /** The camera at a place of the draft's list. */
 export function cameraAt(draft: ConfigDraft, index: number): Camera {

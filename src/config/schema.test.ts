@@ -6,8 +6,8 @@ import { readFileSync } from 'node:fs'
 import Ajv from 'ajv'
 import { describe, expect, it } from 'vitest'
 
-import { CONTROLS } from './controls.js'
-import { controlCameras } from './controls.test.helper.js'
+import { blockOf, CONTROLS, PLUGIN_CONTROLS } from './controls.js'
+import { controlBlocks, controlCameras } from './controls.test.helper.js'
 import { addCamera, cameraList, exportConfig, loadConfig, removeCamera } from './patch.js'
 import { saveProblems } from './saveCheck.js'
 
@@ -127,4 +127,27 @@ describe('every control, over every camera shared in docs/_configs and a few mor
     const sample = loadConfig([{ platform: file.pluginAlias, cameras: [{ name: 'Front Door', videoConfig: { source: '-i x' } }] }])
     expect(errors((exportConfig(removeCamera(addCamera(sample, camera), 0)) as Array<unknown>)[0])).toEqual([])
   })
+})
+
+describe('the plugin\'s own settings, over the block of every shared config and a few more (RT-6)', () => {
+  for (const [id, control] of Object.entries(PLUGIN_CONTROLS) as Array<[string, Control<unknown>]>) {
+    it(`${id}: a valid block stays valid, and nothing new is wrong with any other`, () => {
+      let tried = 0
+      for (const { label, draft } of controlBlocks()) {
+        const block = blockOf(draft)
+        if (!control.usable(block)) {
+          continue
+        }
+        // The Homebridge UI adds the platform name to the block it is handed.
+        const first = (blocks: unknown): unknown => ({ platform: file.pluginAlias, ...(blocks as Array<Record<string, unknown>>)[0] })
+        const before = new Set(draft.shape === 'empty' ? [] : errors(first(exportConfig(draft))))
+        for (const value of control.others(block)) {
+          tried++
+          const after = errors(first(exportConfig(control.write(draft, 0, value))))
+          expect(after.filter(error => !before.has(error)), `${id} ${label} → ${JSON.stringify(value)}`).toEqual([])
+        }
+      }
+      expect(tried).toBeGreaterThan(0)
+    })
+  }
 })

@@ -12,9 +12,15 @@ import { AddCamera } from './add/AddCamera.js'
 import { CameraList } from './CameraList.js'
 import { DraftOffer } from './DraftOffer.js'
 import { Editor } from './editor/Editor.js'
+import { PluginSettings } from './settings/PluginSettings.js'
+import { PLUGIN_SETTINGS } from './store.js'
 
-/** The list of cameras, one camera, or adding one; first, changes kept from an earlier visit, if any. */
+/**
+ * The list of cameras, one camera, adding one, or Plugin Settings; first, changes kept from an
+ * earlier visit, if any.
+ */
 export function App({ store, host }: { store: Store, host: Host }): JSX.Element {
+  /** The open camera's place, or PLUGIN_SETTINGS. */
   const [open, setOpenCamera] = useState<number>()
   // The tab stays as it is from one camera to the next.
   const [tab, setTab] = useState<TabId>('camera')
@@ -23,7 +29,7 @@ export function App({ store, host }: { store: Store, host: Host }): JSX.Element 
   const setOpen = (index: number | undefined, tab?: TabId): void => {
     setAdding(undefined)
     setOpenCamera(index)
-    if (tab) {
+    if (tab && index !== PLUGIN_SETTINGS) {
       setTab(tab)
     }
   }
@@ -34,6 +40,9 @@ export function App({ store, host }: { store: Store, host: Host }): JSX.Element 
   const offered = store.offer.value
   if (offered !== undefined) {
     return <DraftOffer store={store} savedAt={offered} />
+  }
+  if (open === PLUGIN_SETTINGS) {
+    return <PluginSettings store={store} host={host} onList={() => setOpen(undefined)} onOpen={setOpen} onAdd={add} />
   }
   if (open !== undefined) {
     return (

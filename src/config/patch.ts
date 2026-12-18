@@ -261,10 +261,15 @@ export function originalAt(draft: ConfigDraft, path: ConfigPath): unknown {
   return lookupOriginal(draft, path).value
 }
 
+// A block with nothing in it but what a new block has: no cameras, and its name or none.
+function isBare(block: unknown): boolean {
+  return isObject(block) && Object.entries(block).every(([key, value]) => key === 'cameras' ? same(value, []) : key === 'name' && value === NEW_BLOCK.name)
+}
+
 // An installation without a block gets one with its first change, and loses it again when the
 // change is undone.
 function settle(draft: ConfigDraft, blocks: Array<unknown>, cameraOrigins: ReadonlyArray<number | undefined>): ConfigDraft {
-  if (same(draft.original, []) && blocks.length === 1 && same(blocks[0], NEW_BLOCK)) {
+  if (same(draft.original, []) && blocks.length === 1 && isBare(blocks[0])) {
     return { ...draft, shape: 'empty', blocks: [], cameraOrigins: [] }
   }
   return { ...draft, shape: 'ready', blocks, cameraOrigins }

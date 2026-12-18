@@ -8,10 +8,14 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { unsavedChanges } from '../../config/summary.js'
 import { tabOf } from './editor/Tabs.js'
 import { Icon } from './icons.js'
+import { PLUGIN_SETTINGS } from './store.js'
 import { unsavedText } from './strings.js'
 
 /** A problem that keeps SAVE off, as one sentence. */
 export function problemText(problem: Problem): string {
+  if (problem.index === PLUGIN_SETTINGS && problem.code === 'field') {
+    return unsavedText.settingsProblem(problem.label, problem.problem)
+  }
   const name = problem.name.trim() || unsavedText.unnamed
   return problem.code === 'field' ? unsavedText.fieldProblem(name, problem.problem) : unsavedText.problems[problem.code](name)
 }
@@ -87,7 +91,13 @@ export function UnsavedBanner({ store, onOpen }: { store: Store, onOpen?: (index
                 : line(camera)}
             </li>
           ))}
-          {plugin > 0 && <li>{unsavedText.plugin(plugin)}</li>}
+          {plugin > 0 && (
+            <li>
+              {onOpen
+                ? <button type="button" class="btn btn-link cf-link" onClick={() => onOpen(PLUGIN_SETTINGS)}>{unsavedText.plugin(plugin)}</button>
+                : unsavedText.plugin(plugin)}
+            </li>
+          )}
         </ul>
       )}
       {confirming && (
