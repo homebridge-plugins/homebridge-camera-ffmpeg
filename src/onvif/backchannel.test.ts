@@ -350,6 +350,20 @@ describe('keepalive', () => {
 })
 
 describe('closing', () => {
+  it('takes a late answer to a keepalive for nothing else', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+    const server = await camera({ lateGetParameter: true })
+    const sink = await open(server)
+    await vi.advanceTimersByTimeAsync(30_000)
+    await server.request('GET_PARAMETER')
+    await vi.advanceTimersByTimeAsync(5000)
+    await until(() => output.some(line => line.startsWith('RTSP keepalive:')))
+    await sink.close()
+    // The camera sent GET_PARAMETER's 501 just before TEARDOWN's 200.
+    expect((await server.request('TEARDOWN')).status).toBe(200)
+    expect(output.filter(line => line.startsWith('RTSP TEARDOWN to'))).toEqual([`RTSP TEARDOWN to 127.0.0.1:${server.port}: 200`])
+  })
+
   it('sends TEARDOWN with the session and the tag, once however often it is called', async () => {
     const server = await camera()
     const sink = await open(server)

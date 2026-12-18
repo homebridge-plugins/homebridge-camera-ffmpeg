@@ -165,9 +165,10 @@ class RtspConnection {
       this.socket.write(`RTSP/1.0 501 Not Implemented\r\n${cseq === undefined ? '' : `CSeq: ${cseq.replace(/\D/g, '')}\r\n`}\r\n`)
       return
     }
-    const cseq = Number(headerOf(message, 'CSeq'))
-    // An answer without a CSeq is taken for the oldest request.
-    const key = this.pending.has(cseq) ? cseq : this.pending.keys().next().value
+    // An answer without a CSeq is taken for the oldest request; one with a CSeq that waits for
+    // nothing any more (a late answer to a keepalive that timed out) is dropped.
+    const header = headerOf(message, 'CSeq')
+    const key = header === undefined ? this.pending.keys().next().value : Number(header)
     const pending = key === undefined ? undefined : this.pending.get(key)
     if (key === undefined || !pending) {
       return

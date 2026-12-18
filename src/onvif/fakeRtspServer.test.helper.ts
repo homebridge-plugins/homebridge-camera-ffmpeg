@@ -40,6 +40,8 @@ export interface FakeRtspOptions {
   sessionTimeout?: number | null
   /** How it answers GET_PARAMETER; 'silent' never answers. 200 by default. */
   getParameter?: 200 | 405 | 501 | 'silent'
+  /** Answers GET_PARAMETER with 501 only when the next request comes, just before that one's answer. */
+  lateGetParameter?: boolean
   /** Reads TEARDOWN but never answers it. */
   silentTeardown?: boolean
   /** Holds back PLAY's answer until releasePlay(). */
@@ -213,7 +215,10 @@ export async function startFakeRtspServer(options: FakeRtspOptions = {}): Promis
       notify()
     }
 
+    let late: (() => void) | undefined
     const handle = (method: string, url: string, headers: Record<string, string>): void => {
+      late?.()
+      late = undefined
       const record: FakeRtspRequest = { method, url, headers: { ...headers } }
       if (record.headers.authorization) {
         record.headers.authorization = `${record.headers.authorization.split(' ')[0]} (redacted)`
@@ -270,6 +275,10 @@ export async function startFakeRtspServer(options: FakeRtspOptions = {}): Promis
           return
         }
         case 'GET_PARAMETER':
+          if (options.lateGetParameter) {
+            late = () => answer(record, cseq, 501)
+            return
+          }
           if (options.getParameter === 'silent') {
             return
           }
