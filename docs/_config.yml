@@ -8,6 +8,14 @@ github_username:  homebridge-plugins
 markdown: CommonMarkGhPages
 theme: minima
 
+header_pages:
+  - settings.md
+  - onvif.md
+  - automation.md
+  - configuration.md
+  - configs.md
+  - troubleshooting.md
+
 collections:
   configs:
     output: true

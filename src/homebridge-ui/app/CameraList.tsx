@@ -34,7 +34,7 @@ function dismissInfo(): void {
 /**
  * The one thing about a camera that most needs saying: that a change to it has to be put right
  * before saving, that the plugin cannot use it, that it has unsaved changes, and last that an
- * older version left it on the bridge.
+ * older version left it on the bridge. That last one is no fault, so it reads as a plain fact.
  */
 export function CameraState({ camera }: { camera: CameraRow }): JSX.Element | null {
   if (camera.attention) {
@@ -62,17 +62,13 @@ export function CameraState({ camera }: { camera: CameraRow }): JSX.Element | nu
     )
   }
   if (camera.bridged) {
-    return (
-      <span class="cf-state cf-state-attention" title={text.bridgedHint}>
-        <Icon name="warning" size={13} />
-        {text.bridged}
-      </span>
-    )
+    return <span class="cf-state cf-state-quiet" title={text.bridgedHint}>{text.bridged}</span>
   }
   return null
 }
 
-function ListInfo(): JSX.Element | null {
+// With a camera on the bridge in the list, the line says why that one is not an accessory of its own.
+function ListInfo({ bridged }: { bridged: boolean }): JSX.Element | null {
   const [dismissed, setDismissed] = useState(infoDismissed)
   if (dismissed) {
     return null
@@ -80,7 +76,7 @@ function ListInfo(): JSX.Element | null {
   return (
     <div class="cf-info">
       <Icon name="info" />
-      <div class="cf-info-text">{text.listInfo}</div>
+      <div class="cf-info-text">{bridged ? text.listInfoBridged : text.listInfo}</div>
       <button
         type="button"
         class="cf-icon-button"
@@ -188,7 +184,7 @@ export function CameraList({ store, onOpen, onAdd, lastDelete }: {
           {onOpen && <SettingsButton onOpen={onOpen} />}
         </div>
       </div>
-      <ListInfo />
+      <ListInfo bridged={cameras.some(camera => camera.bridged)} />
       <DeletedLines store={store} last={lastDelete} />
       <ul class="list-group cf-cameras" aria-label={text.cameras}>
         {cameras.map((camera) => {
