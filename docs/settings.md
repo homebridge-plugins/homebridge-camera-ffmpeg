@@ -110,20 +110,18 @@ Where still pictures come from: **A frame from the video stream**, **A picture a
 
 ### Test Actions
 
-| Button | Where | What it does |
-|---|---|---|
-| TEST SNAPSHOT | Beside the preview, and on Snapshots | Takes a snapshot with the settings on the page, saved or not. |
-| TEST SOUND | Sound | Starts the preview and shows the sound level. |
-| PLAY TEST TONE | Sound | Plays a 2-second beep through the speaker output, saved or not. |
-| SEND TEST MOTION, RING TEST DOORBELL | Motion & Doorbell | Sends the event to the running plugin, through its HTTP server on this computer or its MQTT broker. |
-| SEND TO HOMEKIT | Choose Events… | Sends the chosen trigger's event to the running plugin, as above. |
-| TEST CONNECTION | Plugin Settings, MQTT | Connects to the broker once with the settings on the page, saved or not. |
+- **TEST SNAPSHOT**, beside the preview and on the Snapshots tab: takes a snapshot with the settings on the page, saved or not.
+- **TEST SOUND**, on the Sound tab: starts the preview and shows the sound level.
+- **PLAY TEST TONE**, on the Sound tab: plays a 2-second beep through the speaker output, saved or not.
+- **SEND TEST MOTION** and **RING TEST DOORBELL**, on the Motion & Doorbell tab: send the event to the running plugin, through its HTTP server on this computer or its MQTT broker.
+- **SEND TO HOMEKIT**, in Choose Events…: sends the chosen trigger's event to the running plugin in the same way.
+- **TEST CONNECTION**, under MQTT in Plugin Settings: connects to the broker once with the settings on the page, saved or not.
 
 SEND TEST MOTION, RING TEST DOORBELL and SEND TO HOMEKIT test the running plugin, so they use the saved config: turn on **Events over HTTP** or set an MQTT broker in Plugin Settings, save, and restart Homebridge first. A camera added since Homebridge started needs the same.
 
 ### Plugin Settings
 
-The gear in the row of chips, or **PLUGIN SETTINGS** under the list, opens the settings of the plugin as a whole. A setting that is cleared leaves the config.
+The gear in the row of chips, or **PLUGIN SETTINGS** beside ADD CAMERA above the list, opens the settings of the plugin as a whole. A setting that is cleared leaves the config.
 
 - **Events over HTTP**: lets other devices trigger motion and the doorbell over HTTP, on the **Port** you set. **Only from this computer** accepts requests from this computer only. A **Token**, made with **GENERATE**, has to come with every request. Without either, the page warns that anyone on your network can trigger motion and the doorbell.
 - **MQTT**: the **Broker address**, **Port**, **Use TLS**, **Username** and **Password**, with **TEST CONNECTION**. Each camera's topics are on its Motion & Doorbell tab.
