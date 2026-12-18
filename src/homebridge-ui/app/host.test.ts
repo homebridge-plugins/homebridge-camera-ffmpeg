@@ -17,6 +17,22 @@ describe('the Homebridge UI', () => {
     expect(await connectHost(homebridge).loadConfig()).toEqual([{ platform: 'Camera-ffmpeg', cameras: [] }])
   })
 
+  it('takes a config back, and turns its SAVE button on and off', async () => {
+    const homebridge = new MockHomebridgePluginUi()
+    const enable = vi.spyOn(homebridge, 'enableSaveButton')
+    const disable = vi.spyOn(homebridge, 'disableSaveButton')
+    const host = connectHost(homebridge)
+    await host.pushConfig([{ cameras: [{ name: 'A' }] }])
+    expect(homebridge.mockPluginConfig).toEqual([{ cameras: [{ name: 'A' }] }])
+    host.enableSave(false)
+    host.enableSave(true)
+    expect(disable.mock.invocationCallOrder[0]).toBeLessThan(enable.mock.invocationCallOrder[0])
+
+    const old = connectHost(oldHomebridgeUi())
+    await expect(old.pushConfig([])).rejects.toThrow()
+    expect(() => old.enableSave(false)).not.toThrow()
+  })
+
   it('names the accessories cached for this plugin', async () => {
     const homebridge = new MockHomebridgePluginUi()
     homebridge.plugin = { ...homebridge.plugin, name: '@homebridge-plugins/homebridge-camera-ffmpeg' }

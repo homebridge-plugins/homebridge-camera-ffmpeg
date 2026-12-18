@@ -163,19 +163,50 @@ export function loadConfig(blocks: unknown): ConfigDraft {
 }
 
 /**
+ * Takes blocks someone else changed, such as the Homebridge UI's own form, as the draft, still
+ * measured against the config as loaded. A camera keeps its place in the loaded list while the
+ * number of cameras stays the same; after one is added or removed, cameras are matched by name.
+ */
+export function adoptBlocks(draft: ConfigDraft, blocks: unknown): ConfigDraft {
+  const { value: adopted, copied } = copy(blocks)
+  const { shape, cameras } = copied ? describe(adopted) : { shape: 'unreadable' as const, cameras: 0 }
+  if (draft.shape === 'unreadable' || shape === 'unreadable') {
+    return loadConfig(blocks)
+  }
+  const before = lookup(originalBlock(draft), ['cameras']).value
+  const loaded = Array.isArray(before) ? before : []
+  let cameraOrigins: Array<number | undefined>
+  if (cameras === draft.cameraOrigins.length) {
+    cameraOrigins = [...draft.cameraOrigins]
+  } else {
+    const taken = new Set<number>()
+    cameraOrigins = (lookup((adopted as Array<unknown>)[0], ['cameras']).value as Array<JsonObject> | undefined ?? []).map((camera) => {
+      const origin = loaded.findIndex((candidate, index) => !taken.has(index) && isObject(candidate) && candidate.name === camera.name)
+      if (origin < 0) {
+        return undefined
+      }
+      taken.add(origin)
+      return origin
+    })
+  }
+  return { ...draft, shape, blocks: adopted as Array<unknown>, cameraOrigins }
+}
+
+/**
  * The blocks for `homebridge.updatePluginConfig()`. A top-level key that was removed is sent as
  * undefined: the Homebridge UI merges the block into the one it holds, so a key that is only left
- * out would stay.
+ * out would stay. `heldKeys` are top-level keys the Homebridge UI may hold from an earlier update,
+ * such as one the draft added and then took away again.
  */
-export function exportConfig(draft: ConfigDraft): unknown {
+export function exportConfig(draft: ConfigDraft, heldKeys: Iterable<string> = []): unknown {
   if (draft.shape === 'unreadable') {
     return copy(draft.original).value
   }
   const blocks = structuredClone(draft.blocks) as Array<unknown>
   const block = blocks[0]
   const before = originalBlock(draft)
-  if (isObject(block) && isObject(before)) {
-    for (const key of Object.keys(before)) {
+  if (isObject(block)) {
+    for (const key of [...(isObject(before) ? Object.keys(before) : []), ...heldKeys]) {
       if (!has(block, key)) {
         put(block, key, undefined)
       }

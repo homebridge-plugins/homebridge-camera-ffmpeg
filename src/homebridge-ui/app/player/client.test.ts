@@ -87,6 +87,8 @@ describe('the preview player', () => {
     host = {
       loadConfig: async () => [],
       cachedAccessoryNames: async () => [],
+      pushConfig: async () => {},
+      enableSave: () => {},
       showClassicForm: () => {},
       onConfigChanged: () => () => {},
       onReady: () => () => {},

@@ -102,18 +102,16 @@ describe('the camera list', () => {
   })
 
   it('marks a camera that has unsaved changes, and one that is new', async () => {
-    // Nothing on the page edits yet, so the draft is made here.
+    // The draft is made here, so that nothing goes to the Homebridge UI.
     let draft = loadConfig(MOCK_UP)
     draft = setValue(draft, ['cameras', 0, 'videoConfig', 'maxWidth'], 1280)
     draft = addCamera(draft, { name: 'Shed', videoConfig: { source: '-i rtsp://192.168.1.25/a' } })
     const edited = signal(draft)
     store = {
+      ...createStore(connectHost(homebridge)),
       loadState: signal('ready'),
       draft: edited,
       cameras: computed(() => listCameras(edited.value, ['Front Door', 'Garage'])),
-      classicFormOpen: signal(false),
-      showClassicForm: () => {},
-      stop: () => {},
     }
     await act(() => render(<CameraList store={store} />, root))
     expect(rows().map(row => row[2])).toEqual([text.edited, '', text.bridged, '', text.added])
@@ -141,7 +139,8 @@ describe('the camera list', () => {
         data: [{ platform: 'Camera-ffmpeg', cameras: [{ name: 'Shed', videoConfig: { source: '-i rtsps://shed.local:322/a' } }] }],
       }))
     })
-    expect(rows()).toEqual([['Shed', 'shed.local · RTSPS', '']])
+    // It is a change to the config as loaded, still to be saved.
+    expect(rows()).toEqual([['Shed', 'shed.local · RTSPS', text.added]])
     expect(root.querySelector('.cf-count')?.textContent).toBe('1')
   })
 

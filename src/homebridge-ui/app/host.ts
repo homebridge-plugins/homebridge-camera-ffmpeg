@@ -12,6 +12,13 @@ export interface Host {
   loadConfig: () => Promise<unknown>
   /** The names of the accessories Homebridge has cached for this plugin. */
   cachedAccessoryNames: () => Promise<Array<string>>
+  /**
+   * Hands the Homebridge UI the plugin's config blocks. It keeps them for its SAVE button; nothing
+   * is written to `config.json` before the user selects SAVE.
+   */
+  pushConfig: (blocks: unknown) => Promise<void>
+  /** Lets the user select the Homebridge UI's SAVE button, or not. */
+  enableSave: (enabled: boolean) => void
   /** Shows or hides the form the Homebridge UI makes from the schema, under the page. */
   showClassicForm: (show: boolean) => void
   /** Calls back with the config when the user changes it in that form. */
@@ -53,6 +60,19 @@ export function connectHost(homebridge: HomebridgeUi): Host {
           .map(accessory => accessory.displayName as string)
       } catch {
         return []
+      }
+    },
+    pushConfig: async (blocks) => {
+      if (!homebridge.updatePluginConfig) {
+        throw new Error('This Homebridge UI cannot take a config from the page.')
+      }
+      await homebridge.updatePluginConfig(blocks as Parameters<IHomebridgePluginUi['updatePluginConfig']>[0])
+    },
+    enableSave: (enabled) => {
+      if (enabled) {
+        homebridge.enableSaveButton?.()
+      } else {
+        homebridge.disableSaveButton?.()
       }
     },
     showClassicForm: (show) => {

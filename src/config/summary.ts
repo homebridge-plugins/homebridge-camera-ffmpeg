@@ -32,6 +32,8 @@ export interface CameraRow {
   blockedBy?: CameraIssue['code']
   /** An older version of the plugin left an accessory for this camera on the bridge. */
   bridged: boolean
+  /** The camera has something to put right before the user can save. */
+  attention?: boolean
   issues: Array<CameraIssue>
 }
 

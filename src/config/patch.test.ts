@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { docConfigs } from './docSamples.test.helper.js'
 import { cyclicConfig, oddConfigs } from './oddConfigs.test.helper.js'
-import { addCamera, cameraList, cameraState, exportConfig, isChanged, loadConfig, originalAt, platformBlock, removeCamera, removedCameras, removeValue, restoreCamera, revertCamera, setValue, valueAt } from './patch.js'
+import { addCamera, adoptBlocks, cameraList, cameraState, exportConfig, isChanged, loadConfig, originalAt, platformBlock, removeCamera, removedCameras, removeValue, restoreCamera, revertCamera, setValue, valueAt } from './patch.js'
 
 // The settings page runs this module in the browser.
 vi.mock('homebridge', () => {
@@ -255,6 +255,43 @@ describe('cameras', () => {
     draft = removeCamera(draft, 0)
     expect(exportConfig(draft)).toEqual([])
     expect(isChanged(draft)).toBe(false)
+  })
+})
+
+describe('blocks changed elsewhere', () => {
+  it('become the draft, measured against the config as loaded', () => {
+    const changed = sample() as Array<Record<string, Array<Record<string, unknown>>>>
+    changed[0].cameras[1].name = 'Drive'
+    const draft = adoptBlocks(loadConfig(sample()), changed)
+    expect(text(draft.original)).toBe(text(sample()))
+    expect([0, 1, 2].map(index => cameraState(draft, index))).toEqual([undefined, 'edited', undefined])
+    expect(text(exportConfig(revertCamera(draft, 1)))).toBe(text(sample()))
+  })
+
+  it('match cameras by name once one is added or removed', () => {
+    const changed = sample() as Array<Record<string, Array<Record<string, unknown>>>>
+    changed[0].cameras.splice(0, 1)
+    let draft = adoptBlocks(loadConfig(sample()), changed)
+    expect(draft.cameraOrigins).toEqual([1, 2])
+    expect(removedCameras(draft)).toEqual([0])
+    changed[0].cameras.push({ name: 'Porch' }, { name: 'Shed' })
+    draft = adoptBlocks(draft, changed)
+    expect(draft.cameraOrigins).toEqual([1, 2, undefined, undefined])
+  })
+
+  it('start over when either side cannot be read', () => {
+    expect(adoptBlocks(loadConfig('text'), sample()).shape).toBe('ready')
+    expect(adoptBlocks(loadConfig(sample()), 'text').shape).toBe('unreadable')
+  })
+})
+
+describe('an update for the Homebridge UI', () => {
+  it('takes off a top-level key it may still hold from an earlier update', () => {
+    const draft = loadConfig(sample())
+    const [block] = exportConfig(draft, ['tokenhttp', 'mqtt']) as Array<Record<string, unknown>>
+    expect(Object.keys(block)).toEqual(['name', 'porthttp', 'mqtt', 'cameras', 'platform', 'tokenhttp'])
+    expect(block.tokenhttp).toBeUndefined()
+    expect(block.mqtt).toBe('broker.local')
   })
 })
 
