@@ -1907,10 +1907,8 @@ video.cf-preview-canvas {
 }
 
 .cf-share-text {
-  max-height: 360px;
   margin: 0;
   padding: 12px;
-  overflow: auto;
   border: 1px solid var(--cf-card-line);
   border-radius: 6px;
   background: var(--cf-panel);

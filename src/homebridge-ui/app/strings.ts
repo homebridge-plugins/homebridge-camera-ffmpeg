@@ -1101,7 +1101,7 @@ export const triggerText = {
 /** Share a Working Configuration, in Plugin Settings: a camera's settings as a page for docs/_configs. */
 export const shareText = {
   open: 'Share a Working Configuration',
-  intro: 'Share a camera that works, so others with the same model set theirs up quicker. The page writes its settings with USERNAME, PASSWORD and CAMERA-IP in place of yours. Read the text, copy it and post it yourself, such as as a new page in docs/_configs on GitHub: the plugin sends nothing.',
+  intro: 'Share a camera that works, so others with the same model set theirs up quicker. The page writes its settings with USERNAME, PASSWORD and CAMERA-IP in place of yours. Read the text, then copy it and post it yourself, for example as a new page in docs/_configs on GitHub. The plugin sends nothing.',
   camera: 'Camera',
   unnamed: '(no name)',
   title: 'Brand and model',
