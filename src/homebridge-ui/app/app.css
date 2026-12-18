@@ -1164,3 +1164,53 @@
     flex: 1;
   }
 }
+
+/* A stream address. */
+.cf-address {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cf-result {
+  overflow-wrap: anywhere;
+  color: inherit;
+}
+
+.cf-info-line > span:first-child {
+  flex-shrink: 0;
+}
+
+.cf-extra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cf-extra > .cf-tag {
+  margin-left: 0;
+}
+
+.cf-secret {
+  position: relative;
+}
+
+.cf-secret > .form-control {
+  padding-right: 40px;
+}
+
+.cf-secret-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  color: var(--cf-muted);
+}
+
+.cf-small-alert {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 12.6px;
+  line-height: 20px;
+}

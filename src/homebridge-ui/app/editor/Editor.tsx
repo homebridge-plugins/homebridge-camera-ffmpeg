@@ -13,6 +13,7 @@ import { Icon } from '../icons.js'
 import { PreviewPanel } from '../PreviewPanel.js'
 import { editorText } from '../strings.js'
 import { UnsavedBanner } from '../UnsavedBanner.js'
+import { CameraTab } from './CameraTab.js'
 import { ChipBar } from './ChipBar.js'
 import { ConfigChanges } from './ConfigChanges.js'
 import { Tabs } from './Tabs.js'
@@ -112,7 +113,7 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
         playerOptions={playerOptions}
       />
       <Tabs selected={tab} onSelect={onTab} withErrors={withErrors}>
-        <div class="cf-rows" />
+        {tab === 'camera' && <CameraTab key={index} store={store} index={index} />}
       </Tabs>
       <ConfigChanges before={originalAt(store.draft.value, ['cameras', index])} camera={camera} />
     </div>

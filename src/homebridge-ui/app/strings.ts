@@ -81,6 +81,63 @@ export const offerText = {
   discard: 'Discard',
 } as const
 
+/** The Camera tab. */
+export const cameraTabText = {
+  name: 'Name',
+  nameMissing: 'Enter a name. The Home app shows it.',
+  nameDuplicate: 'Another camera has this name. HomeKit tells cameras apart by their names.',
+  renamed: 'Renaming gives the camera a new identity in HomeKit. It will appear as a new accessory and has to be added to the Home app again.',
+  streamAddress: 'Stream address',
+  streamAddressHint: 'Where the camera\'s video comes from.',
+  sourceMissing: 'Enter the camera\'s stream address.',
+  smallStream: 'This camera also has a smaller stream',
+  smallStreamHint: 'Used for video motion analysis. It needs far less CPU than the main stream.',
+  smallStreamAddress: 'Small stream address',
+  homeApp: 'Shown in the Home app',
+  homeAppHint: 'Empty fields show what the plugin shows by default.',
+  extraOptions: 'Extra input options',
+  extraOptionsHint: 'Change them on the Advanced tab.',
+  manufacturer: 'Manufacturer',
+  model: 'Model',
+  serialNumber: 'Serial number',
+  firmwareRevision: 'Firmware version',
+} as const
+
+/** A stream address, given as fields, as a URL or as FFmpeg options. */
+export const streamText = {
+  modeLabel: 'How the address is given',
+  modes: { guided: 'Guided', paste: 'Paste a URL', raw: 'FFmpeg options' },
+  protocol: 'Protocol',
+  host: 'Host',
+  port: 'Port',
+  path: 'Path',
+  username: 'Username',
+  password: 'Password',
+  connectOver: 'Connect over',
+  transports: { tcp: 'TCP (recommended)', udp: 'UDP', http: 'HTTP tunnel', auto: 'Let FFmpeg choose' } as Record<string, string>,
+  otherTransport: (value: string) => `${value} (as written)`,
+  hostMissing: 'Enter the camera\'s address, such as 192.168.1.20.',
+  noSpaces: (what: string) => `${what} cannot have spaces.`,
+  portRange: 'Enter a port from 1 to 65535, or leave it empty.',
+  notHeld: 'An address cannot hold this as it is. Write / ? # and spaces as %2F %3F %23 %20.',
+  passwordWarning: 'This password has characters that may need encoding in a stream address. Check it with the preview.',
+  rawPlaceholder: '-rtsp_transport tcp -i rtsp://\u2026',
+  pastePlaceholder: 'rtsp://user:password@192.168.1.22:554/stream1',
+  pasteLabel: 'Stream URL',
+  pasteNotRead: 'This is not an address the page can show as fields. Use FFmpeg options for it.',
+  guidedUnavailable: 'These FFmpeg options cannot be shown as fields.',
+  rawLabel: 'FFmpeg options',
+  noInput: 'FFmpeg options name the input after -i, such as -i rtsp://192.168.1.20/stream.',
+  result: 'FFmpeg reads',
+  partLabel: (address: string, part: string) => `${address}: ${part}`,
+} as const
+
+/** Words the editor's fields share. */
+export const fieldText = {
+  show: 'Show',
+  hide: 'Hide',
+} as const
+
 export type TabId = 'camera' | 'video' | 'sound' | 'motion' | 'recording' | 'snapshots' | 'advanced'
 
 export const editorText = {

@@ -1,0 +1,131 @@
+// @vitest-environment happy-dom
+import type { Store } from '../store.js'
+
+import { MockHomebridgePluginUi } from '@homebridge/plugin-ui-utils/ui.mock'
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { cameraList } from '../../../config/patch.js'
+import { App } from '../App.js'
+import { connectHost } from '../host.js'
+import { createStore, PUSH_DELAY_MS } from '../store.js'
+import { cameraTabText, streamText } from '../strings.js'
+
+const CONFIG = [{
+  platform: 'Camera-ffmpeg',
+  cameras: [
+    { name: 'Front Door', videoConfig: { source: '-rtsp_transport tcp -i rtsp://admin:hunter2@192.168.1.21:554/stream1' } },
+    { name: 'Webcam', videoConfig: { source: '-f v4l2 -i /dev/video0', subSource: '-i x -i y' } },
+  ],
+}]
+
+describe('the Camera tab', () => {
+  let homebridge: MockHomebridgePluginUi
+  let root: HTMLElement
+  let store: Store
+  let disable: ReturnType<typeof vi.spyOn>
+
+  const button = (label: string): HTMLElement | undefined =>
+    [...root.querySelectorAll<HTMLElement>('button, label.btn')].find(candidate => candidate.textContent?.trim() === label)
+  const field = (label: string): HTMLInputElement =>
+    root.querySelector<HTMLInputElement>(`[aria-label="${label}"]`) ?? root.querySelector<HTMLInputElement>(`#${[...root.querySelectorAll('label')].find(item => item.textContent === label)!.htmlFor}`)!
+  const type = async (input: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> => act(() => {
+    input.dispatchEvent(new FocusEvent('focus'))
+    input.value = value
+    input.dispatchEvent(new InputEvent('input', { bubbles: true }))
+    input.dispatchEvent(new FocusEvent('blur'))
+  })
+  const choose = async (select: HTMLSelectElement, value: string): Promise<void> => act(() => {
+    select.value = value
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  const camera = (index = 0): Record<string, unknown> => cameraList(store.draft.value)[index] as Record<string, unknown>
+  const source = (index = 0, key = 'source'): unknown => (camera(index).videoConfig as Record<string, unknown>)[key]
+
+  async function open(name: string): Promise<void> {
+    await act(async () => button(name)!.click())
+  }
+
+  beforeEach(async () => {
+    vi.useFakeTimers()
+    sessionStorage.clear()
+    homebridge = new MockHomebridgePluginUi()
+    homebridge.mockPluginConfig = structuredClone(CONFIG) as never
+    disable = vi.spyOn(homebridge, 'disableSaveButton')
+    document.body.innerHTML = '<div id="root"></div>'
+    root = document.getElementById('root')!
+    await act(async () => {
+      const host = connectHost(homebridge)
+      store = createStore(host)
+      render(<App store={store} host={host} />, root)
+      await vi.advanceTimersByTimeAsync(0)
+    })
+  })
+
+  afterEach(async () => {
+    await act(async () => render(null, root))
+    store.stop()
+    vi.useRealTimers()
+  })
+
+  it('renames the camera, and says what that does in HomeKit', async () => {
+    await open('Front Door')
+    expect(root.textContent).not.toContain(cameraTabText.renamed)
+    await type(field(cameraTabText.name), 'Porch')
+    expect(camera().name).toBe('Porch')
+    expect(root.textContent).toContain(cameraTabText.renamed)
+    await type(field(cameraTabText.name), '')
+    expect(camera().name).toBeUndefined()
+    expect(root.textContent).toContain(cameraTabText.nameMissing)
+    await type(field(cameraTabText.name), 'Front Door')
+    expect(JSON.stringify(store.draft.value.blocks)).toBe(JSON.stringify(CONFIG))
+  })
+
+  it('edits the address field by field, and holds back what an address cannot take', async () => {
+    await open('Front Door')
+    await type(field(`${cameraTabText.streamAddress}: ${streamText.host}`), '192.168.1.31')
+    expect(source()).toBe('-rtsp_transport tcp -i rtsp://admin:hunter2@192.168.1.31:554/stream1')
+    await type(field(`${cameraTabText.streamAddress}: ${streamText.path}`), 'live/main')
+    expect(source()).toBe('-rtsp_transport tcp -i rtsp://admin:hunter2@192.168.1.31:554/live/main')
+    await choose(root.querySelector<HTMLSelectElement>('select[id$="-transport"]')!, 'auto')
+    expect(source()).toBe('-i rtsp://admin:hunter2@192.168.1.31:554/live/main')
+    expect(root.textContent).toContain(`${streamText.result}-i rtsp://admin:\u2022\u2022\u2022\u2022\u2022\u2022@`)
+
+    disable.mockClear()
+    await type(field(`${cameraTabText.streamAddress}: ${streamText.port}`), '99999')
+    expect(root.textContent).toContain(streamText.portRange)
+    expect(source()).toBe('-i rtsp://admin:hunter2@192.168.1.31:554/live/main')
+    expect(disable).toHaveBeenCalled()
+    expect(store.problems.value.map(problem => problem.code)).toEqual(['field'])
+    await type(field(`${cameraTabText.streamAddress}: ${streamText.password}`), 'a/b')
+    expect(root.textContent).toContain(streamText.notHeld)
+    await type(field(`${cameraTabText.streamAddress}: ${streamText.port}`), '8554')
+    await type(field(`${cameraTabText.streamAddress}: ${streamText.password}`), 'a@b')
+    expect(store.problems.value).toEqual([])
+    expect(root.textContent).toContain(streamText.passwordWarning)
+    await vi.advanceTimersByTimeAsync(PUSH_DELAY_MS)
+    expect(homebridge.mockPluginConfig[0].cameras[0].videoConfig.source).toBe('-i rtsp://admin:a@b@192.168.1.31:8554/live/main')
+  })
+
+  it('takes FFmpeg options as text, and shows a device as them', async () => {
+    await open('Webcam')
+    expect(button(streamText.modes.raw)!.className).toContain('btn-primary')
+    expect(button(streamText.modes.guided)!.className).toContain('disabled')
+    await type(root.querySelector('textarea')!, '-f v4l2 -i /dev/video1')
+    expect(source(1)).toBe('-f v4l2 -i /dev/video1')
+  })
+
+  it('adds a smaller stream at the main stream\'s address, and takes it away again', async () => {
+    await open('Front Door')
+    const smallSwitch = (): HTMLInputElement => root.querySelector<HTMLInputElement>('input[role="switch"]')!
+    expect(smallSwitch().checked).toBe(false)
+    await act(() => smallSwitch().click())
+    expect(source(0, 'subSource')).toBeUndefined()
+    expect(field(`${cameraTabText.smallStreamAddress}: ${streamText.host}`).value).toBe('192.168.1.21')
+    await type(field(`${cameraTabText.smallStreamAddress}: ${streamText.path}`), '/stream2')
+    expect(source(0, 'subSource')).toBe('-rtsp_transport tcp -i rtsp://admin:hunter2@192.168.1.21:554/stream2')
+    await act(() => smallSwitch().click())
+    expect(JSON.stringify(store.draft.value.blocks)).toBe(JSON.stringify(CONFIG))
+  })
+})

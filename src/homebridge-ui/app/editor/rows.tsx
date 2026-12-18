@@ -11,6 +11,7 @@ import { useEffect, useId, useState } from 'preact/hooks'
 
 import { Icon } from '../icons.js'
 import { pendingKey } from '../store.js'
+import { fieldText } from '../strings.js'
 
 export function SettingRow({ label, hint, htmlFor, children, wide = false }: {
   label: ComponentChildren
@@ -147,24 +148,15 @@ export function Collapsible({ title, children, open: initiallyOpen = false }: { 
 /** What a field makes of its text: a value for the config, or what is wrong with it. */
 export type Parsed<T> = { value: T, problem?: undefined } | { value?: undefined, problem: string }
 
-/**
- * A text field for one camera's setting. While the user types, the field keeps the text; what
- * makes sense goes into the draft at once, and what does not is held back with its problem, which
- * keeps SAVE off until it is put right.
- */
-export function TextField<T>({ store, index, field, label, value, format, parse, write, id, secret = false, numeric = false, placeholder, disabled = false, mono = false, multiline = false, describedBy, autoComplete }: {
-  store: Store
-  index: number
-  /** `<tab>.<name>`, such as camera.port. */
-  field: string
-  /** The field's label, for the list of problems. */
-  label: string
-  value: T
-  format: (value: T) => string
-  parse: (text: string) => Parsed<T>
-  write: (value: T) => void
+/** Text a field holds back, with what is wrong with it. */
+export interface Held {
+  text: string
+  problem: string
+}
+
+export interface FieldOptions {
   id?: string
-  /** Shown as dots, like a password. */
+  /** Shown as dots, like a password, with a button to show it. */
   secret?: boolean
   /** Asks a phone for its number keys. */
   numeric?: boolean
@@ -172,13 +164,31 @@ export function TextField<T>({ store, index, field, label, value, format, parse,
   disabled?: boolean
   mono?: boolean
   multiline?: boolean
+  /** What the field shows while it does not have the focus, such as the text with its passwords hidden. */
+  mask?: (text: string) => string
   describedBy?: string
   autoComplete?: string
+  label?: string
+}
+
+/**
+ * A text field. While the user types, the field keeps the text; what makes sense goes on at once,
+ * and what does not is held back with its problem.
+ */
+export function Field<T, W = T>({ value, format, parse, write, held, hold, options = {} }: {
+  value: T
+  format: (value: T) => string
+  /** What the text means, as what `write` takes. */
+  parse: (text: string) => Parsed<W>
+  write: (value: W) => void
+  held: Held | undefined
+  hold: (held: Held | undefined) => void
+  options?: FieldOptions
 }): JSX.Element {
-  const pending = store.pending.value.get(pendingKey(index, field))
-  const shown = pending?.text ?? format(value)
+  const shown = held?.text ?? format(value)
   const [text, setText] = useState(shown)
   const [focused, setFocused] = useState(false)
+  const [revealed, setRevealed] = useState(false)
   const problemId = useId()
   // The field follows the draft, except while the user types in it.
   useEffect(() => {
@@ -191,34 +201,79 @@ export function TextField<T>({ store, index, field, label, value, format, parse,
     setText(next)
     const parsed = parse(next)
     if (parsed.problem !== undefined) {
-      store.setPending(index, field, { text: next, problem: parsed.problem, label })
+      hold({ text: next, problem: parsed.problem })
     } else {
-      store.setPending(index, field, undefined)
+      hold(undefined)
       write(parsed.value)
     }
   }
   const props = {
-    id,
-    'class': `form-control${mono ? ' cf-mono' : ''}${pending ? ' is-invalid' : ''}`,
-    'value': text,
-    placeholder,
-    disabled,
+    'id': options.id,
+    'class': `form-control${options.mono ? ' cf-mono' : ''}${held ? ' is-invalid' : ''}`,
+    'value': focused || !options.mask ? text : options.mask(text),
+    'placeholder': options.placeholder,
+    'disabled': options.disabled,
     'spellcheck': false,
-    autoComplete,
-    'aria-invalid': pending ? true : undefined,
-    'aria-describedby': [pending ? problemId : undefined, describedBy].filter(Boolean).join(' ') || undefined,
+    'autoComplete': options.autoComplete ?? 'off',
+    'aria-label': options.label,
+    'aria-invalid': held ? true : undefined,
+    'aria-describedby': [held ? problemId : undefined, options.describedBy].filter(Boolean).join(' ') || undefined,
     'onFocus': () => setFocused(true),
     'onBlur': () => setFocused(false),
   }
+  let input: JSX.Element
+  if (options.multiline) {
+    input = <textarea {...props} rows={3} onInput={event => onInput(event.currentTarget.value)} />
+  } else if (options.secret) {
+    input = (
+      <div class="cf-secret">
+        {revealed
+          ? <input {...props} type="text" onInput={event => onInput(event.currentTarget.value)} />
+          : <input {...props} type="password" onInput={event => onInput(event.currentTarget.value)} />}
+        <button type="button" class="cf-icon-button cf-secret-toggle" aria-label={revealed ? fieldText.hide : fieldText.show} aria-pressed={revealed} onClick={() => setRevealed(!revealed)}>
+          <Icon name={revealed ? 'eyeOff' : 'eye'} />
+        </button>
+      </div>
+    )
+  } else {
+    input = <input {...props} type="text" inputMode={options.numeric ? 'decimal' : undefined} onInput={event => onInput(event.currentTarget.value)} />
+  }
   return (
     <>
-      {multiline
-        ? <textarea {...props} rows={3} onInput={event => onInput(event.currentTarget.value)} />
-        : secret
-          ? <input {...props} type="password" onInput={event => onInput(event.currentTarget.value)} />
-          : <input {...props} type="text" inputMode={numeric ? 'decimal' : undefined} onInput={event => onInput(event.currentTarget.value)} />}
-      {pending && <div class="invalid-feedback cf-field-problem" id={problemId}>{pending.problem}</div>}
+      {input}
+      {held && <div class="invalid-feedback cf-field-problem" id={problemId}>{held.problem}</div>}
     </>
+  )
+}
+
+/**
+ * A text field for one camera's setting. What it holds back is kept with the draft, so it keeps
+ * SAVE off, and stays, until it is put right.
+ */
+export function TextField<T>({ store, index, field, label, value, format, parse, write, options = {} }: {
+  store: Store
+  index: number
+  /** `<tab>.<name>`, such as camera.port. */
+  field: string
+  /** The field's label, for the list of problems. */
+  label: string
+  value: T
+  format: (value: T) => string
+  parse: (text: string) => Parsed<T>
+  write: (value: T) => void
+  options?: FieldOptions
+}): JSX.Element {
+  const pending = store.pending.value.get(pendingKey(index, field))
+  return (
+    <Field
+      value={value}
+      format={format}
+      parse={parse}
+      write={write}
+      held={pending}
+      hold={held => store.setPending(index, field, held && { ...held, label })}
+      options={options}
+    />
   )
 }
 
