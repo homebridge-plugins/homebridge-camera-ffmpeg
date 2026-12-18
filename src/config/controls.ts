@@ -515,6 +515,36 @@ function mqttControls(): Record<`motion.mqtt.${string}`, Control<string>> {
   return Object.fromEntries(Object.values(MQTT_KEYS).flat().map(key => [`motion.mqtt.${key}`, text(['mqtt', key], key.endsWith('RegExp') ? '^on$' : 'camera/1')]))
 }
 
+// Settings the page does not show.
+
+/** The keys of a camera the plugin reads, by section, as config.schema.json lists them. */
+const CAMERA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
+  '': new Set(['name', 'manufacturer', 'model', 'serialNumber', 'firmwareRevision', 'motion', 'doorbell', 'switches', 'motionTimeout', 'motionDoorbell', 'ffmpegMotionDetection', 'ffmpegMotionSensitivity', 'videoConfig', 'mqtt', 'homekitForm']),
+  'videoConfig': new Set(['source', 'subSource', 'stillImageSource', 'returnAudioTarget', 'maxStreams', 'maxWidth', 'maxHeight', 'maxFPS', 'maxBitrate', 'forceMax', 'vcodec', 'acodec', 'packetSize', 'videoFilter', 'encoderOptions', 'mapvideo', 'mapaudio', 'audio', 'debug', 'debugReturn', 'recording', 'prebuffer']),
+  'mqtt': new Set(Object.values(MQTT_KEYS).flat()),
+}
+
+/**
+ * The settings of a camera the page does not know, such as keys of other plugins or of a later
+ * version, with where they are. They are kept as they are. `homekitForm` is reserved for a later
+ * release and counts as known.
+ */
+export function unknownSettings(camera: unknown): Array<{ path: Array<string>, value: unknown }> {
+  const found: Array<{ path: Array<string>, value: unknown }> = []
+  for (const [section, keys] of Object.entries(CAMERA_KEYS)) {
+    const node = section === '' ? camera : valueIn(camera, [section])
+    if (!isObject(node)) {
+      continue
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (!keys.has(key)) {
+        found.push({ path: section === '' ? [key] : [section, key], value })
+      }
+    }
+  }
+  return found
+}
+
 /** Every control of a camera, by `<tab>.<name>`. */
 export const CONTROLS = {
   'camera.name': text(['name'], 'Camera'),
@@ -553,8 +583,12 @@ export const CONTROLS = {
   'recording.recording': flag(['videoConfig', 'recording']),
   'recording.prebuffer': flag(['videoConfig', 'prebuffer']),
   'snapshots.still': sourceText('stillImageSource'),
+  'advanced.debug': flag(['videoConfig', 'debug']),
+  'advanced.debugReturn': flag(['videoConfig', 'debugReturn']),
   'advanced.source': sourceText('source'),
   'advanced.subSource': sourceText('subSource'),
+  'advanced.videoFilter': text(['videoConfig', 'videoFilter'], 'hflip'),
+  'advanced.vcodec': text(['videoConfig', 'vcodec'], 'libx264'),
 } satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize> | Control<SoundFormat>>
 
 export type ControlId = keyof typeof CONTROLS

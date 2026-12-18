@@ -267,6 +267,31 @@ export const snapshotsTabText = {
   posted: 'Events sent over HTTP can carry their own picture, which is shown for 30 seconds.',
 } as const
 
+/** The Advanced tab. */
+export const advancedTabText = {
+  debug: 'Log FFmpeg output for this camera',
+  debugHint: 'Writes FFmpeg\'s own messages to the Homebridge log. Turn it off again once the camera works.',
+  debugReturn: 'Log FFmpeg output for talk-back',
+  options: 'FFmpeg options',
+  optionsHint: 'The settings of the other tabs, as the plugin hands them to FFmpeg. A change here shows there, and the other way round.',
+  fields: {
+    source: 'Video source',
+    subSource: 'Small stream source',
+    stillImageSource: 'Still image source',
+    videoFilter: 'Video filters',
+    encoderOptions: 'Encoder options',
+    vcodec: 'Video encoder',
+    mapvideo: 'Video track',
+    mapaudio: 'Sound track',
+    returnAudioTarget: 'Speaker output',
+  } as Record<string, string>,
+  sourceNotGuided: 'The Camera tab shows the stream address as FFmpeg options because of this.',
+  filtersCustom: '"Turn the picture" on the Video tab shows "Custom filters" because of this.',
+  encoderCustom: '"How video reaches HomeKit" on the Video tab shows "Custom encoder" because of this.',
+  unknown: 'Other settings kept as they are',
+  unknownHint: 'This camera has settings this page does not show. They are saved unchanged.',
+} as const
+
 /** A stream address, given as fields, as a URL or as FFmpeg options. */
 export const streamText = {
   modeLabel: 'How the address is given',

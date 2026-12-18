@@ -1379,3 +1379,17 @@
   padding-top: 12px;
   border-top: 1px solid var(--cf-card-line);
 }
+
+/* The Advanced tab. */
+.cf-unknown {
+  margin: 0;
+  padding: 8px 12px;
+  list-style: none;
+  border-radius: 6px;
+  background: var(--cf-card);
+}
+
+.cf-unknown code {
+  overflow-wrap: anywhere;
+  color: inherit;
+}

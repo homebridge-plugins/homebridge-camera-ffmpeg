@@ -15,6 +15,7 @@ import { Icon } from '../icons.js'
 import { PreviewPanel } from '../PreviewPanel.js'
 import { editorText } from '../strings.js'
 import { UnsavedBanner } from '../UnsavedBanner.js'
+import { AdvancedTab } from './AdvancedTab.js'
 import { CameraTab } from './CameraTab.js'
 import { ChipBar } from './ChipBar.js'
 import { ConfigChanges } from './ConfigChanges.js'
@@ -136,6 +137,7 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
         {tab === 'camera' && <CameraTab key={index} store={store} index={index} />}
         {tab === 'video' && <VideoTab key={index} store={store} host={host} index={index} />}
         {tab === 'recording' && <RecordingTab key={index} store={store} index={index} />}
+        {tab === 'advanced' && <AdvancedTab key={index} store={store} index={index} />}
         {tab === 'snapshots' && <SnapshotsTab key={index} store={store} host={host} index={index} />}
         {tab === 'motion' && <MotionTab key={index} store={store} index={index} />}
         {tab === 'sound' && <SoundTab key={index} store={store} host={host} index={index} onTestSound={mode => setSoundCheck({ count: (soundCheck?.count ?? 0) + 1, mode })} />}

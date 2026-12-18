@@ -1,9 +1,11 @@
 import type { Control } from './controls.js'
 import type { ConfigDraft } from './patch.js'
 
+import { readFileSync } from 'node:fs'
+
 import { describe, expect, it, vi } from 'vitest'
 
-import { CONTROLS } from './controls.js'
+import { CONTROLS, unknownSettings } from './controls.js'
 import { changes } from './diff.js'
 import { docConfigs } from './docSamples.test.helper.js'
 import { addCamera, cameraList, exportConfig, loadConfig } from './patch.js'
@@ -81,4 +83,16 @@ describe('every control, over every camera shared in docs/_configs and a few mor
       expect(check(id, control as Control<unknown>)).toBeGreaterThan(0)
     })
   }
+})
+
+describe('settings the page does not show', () => {
+  it('are the ones config.schema.json does not list', () => {
+    const schema = JSON.parse(readFileSync(new URL('../../config.schema.json', import.meta.url), 'utf8'))
+    const properties = schema.schema.cameras.items.properties
+    const camera = Object.fromEntries(Object.keys(properties).map(key => [key, {}]))
+    camera.videoConfig = Object.fromEntries(Object.keys(properties.videoConfig.properties).map(key => [key, 1]))
+    camera.mqtt = Object.fromEntries(Object.keys(properties.mqtt.properties).map(key => [key, 1]))
+    expect(unknownSettings(camera)).toEqual([])
+    expect(unknownSettings({ ...camera, unbridge: true }).map(entry => entry.path)).toEqual([['unbridge']])
+  })
 })
