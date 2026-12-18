@@ -16,7 +16,7 @@ import type { ConfigDraft, ConfigPath } from './patch.js'
 import type { SourceFields, UrlSource } from './sourceParser.js'
 
 import { splitArgs } from '../ffmpeg/splitArgs.js'
-import { cameraList, originalAt, removeValue, setValue } from './patch.js'
+import { cameraList, originalAt, removeValue, setValue, valueAt } from './patch.js'
 import { parseSource, serializeSource, transportOf, withTransport } from './sourceParser.js'
 
 export type Camera = Readonly<Record<string, unknown>>
@@ -60,22 +60,31 @@ function hasIn(camera: unknown, path: ConfigPath): boolean {
 }
 
 /**
+ * Where a control's keys are: under a camera of the list, or in the platform block itself (Plugin
+ * Settings, where the place in the list is not used).
+ */
+type Scope = (index: number) => ConfigPath
+
+const inCamera: Scope = index => ['cameras', index]
+
+/**
  * Puts a key of a camera back the way it was loaded: there or not, with its type and place. A
  * section the camera did not have, such as videoConfig, goes again once it is empty.
  */
-function restore(draft: ConfigDraft, index: number, path: ConfigPath): ConfigDraft {
-  const original = originalAt(draft, ['cameras', index])
+function restore(draft: ConfigDraft, index: number, path: ConfigPath, scope: Scope = inCamera): ConfigDraft {
+  const base = scope(index)
+  const original = originalAt(draft, base)
   if (hasIn(original, path)) {
-    return setValue(draft, ['cameras', index, ...path], valueIn(original, path))
+    return setValue(draft, [...base, ...path], valueIn(original, path))
   }
-  let next = removeValue(draft, ['cameras', index, ...path])
+  let next = removeValue(draft, [...base, ...path])
   for (let length = path.length - 1; length > 0; length--) {
     const section = path.slice(0, length)
-    const value = valueIn(cameraList(next)[index], section)
+    const value = valueAt(next, [...base, ...section])
     if (hasIn(original, section) || !isObject(value) || Object.keys(value).length > 0) {
       break
     }
-    next = removeValue(next, ['cameras', index, ...section])
+    next = removeValue(next, [...base, ...section])
   }
   return next
 }
@@ -84,13 +93,13 @@ function restore(draft: ConfigDraft, index: number, path: ConfigPath): ConfigDra
  * A control that has its keys to itself. A value the control showed for the camera as loaded puts
  * all of them back as they were loaded, whatever form they had.
  */
-function owned<V>(control: Control<V>): Control<V> {
+function owned<V>(control: Control<V>, scope: Scope = inCamera): Control<V> {
   return {
     ...control,
     write: (draft, index, value) => {
-      const original = originalAt(draft, ['cameras', index])
+      const original = originalAt(draft, scope(index))
       if (isObject(original) && control.usable(original) && same(control.read(original), value)) {
-        return control.paths.reduce((next, path) => restore(next, index, path), draft)
+        return control.paths.reduce((next, path) => restore(next, index, path, scope), draft)
       }
       return control.write(draft, index, value)
     },
@@ -98,17 +107,17 @@ function owned<V>(control: Control<V>): Control<V> {
 }
 
 /** A switch, off by default. */
-function flag(path: ConfigPath, defaultValue = false): Control<boolean> {
+function flag(path: ConfigPath, defaultValue = false, scope: Scope = inCamera): Control<boolean> {
   return owned({
     paths: [path],
     read: (camera) => {
       const value = valueIn(camera, path)
       return typeof value === 'boolean' ? value : defaultValue
     },
-    write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value === defaultValue ? undefined : value),
+    write: (draft, index, value) => setValue(draft, [...scope(index), ...path], value === defaultValue ? undefined : value),
     usable: camera => ['boolean', 'undefined'].includes(typeof valueIn(camera, path)),
     others: camera => [!(valueIn(camera, path) ?? defaultValue)],
-  })
+  }, scope)
 }
 
 /** A number as the plugin reads it: a number, or text that is one. */
@@ -127,34 +136,34 @@ function numberUsable(camera: unknown, path: ConfigPath): boolean {
  * A number. Undefined, or the plugin's default when there is one, writes no key, so that the
  * plugin's default applies.
  */
-function number(path: ConfigPath, samples: Array<number>, defaultValue?: number): Control<number | undefined> {
+function number(path: ConfigPath, samples: Array<number>, defaultValue?: number, scope: Scope = inCamera): Control<number | undefined> {
   return owned({
     paths: [path],
     read: camera => numberIn(camera, path) ?? defaultValue,
-    write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value === defaultValue ? undefined : value),
+    write: (draft, index, value) => setValue(draft, [...scope(index), ...path], value === defaultValue ? undefined : value),
     usable: camera => numberUsable(camera, path),
     others: (camera) => {
       const current = numberIn(camera, path) ?? defaultValue
       return [...samples.filter(sample => sample !== current).slice(0, 1), ...(current === defaultValue ? [] : [defaultValue])]
     },
-  })
+  }, scope)
 }
 
 /** Text; empty text removes the key. */
-function text(path: ConfigPath, sample = 'changed'): Control<string> {
+function text(path: ConfigPath, sample = 'changed', scope: Scope = inCamera): Control<string> {
   return owned({
     paths: [path],
     read: (camera) => {
       const value = valueIn(camera, path)
       return typeof value === 'string' ? value : value === undefined || value === null ? '' : String(value)
     },
-    write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value === '' ? undefined : value),
+    write: (draft, index, value) => setValue(draft, [...scope(index), ...path], value === '' ? undefined : value),
     usable: camera => ['string', 'undefined'].includes(typeof valueIn(camera, path)) || valueIn(camera, path) === null,
     others: (camera) => {
       const value = valueIn(camera, path)
       return typeof value === 'string' && value !== '' ? [`${value} ${sample}`, ''] : [sample]
     },
-  })
+  }, scope)
 }
 
 // Stream addresses.
