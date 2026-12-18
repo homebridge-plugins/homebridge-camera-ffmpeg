@@ -39,8 +39,10 @@ export const PREVIEW_LIMITS = {
   heartbeatMs: 15_000,
   /** A preview fails when no picture has arrived by then. */
   firstPictureMs: 30_000,
-  /** The server leaves out pictures until the next keyframe once the page is this far behind. */
+  /** The server leaves out pictures until the next keyframe once the page is this far behind… */
   backlogMs: 2_500,
+  /** …or once the channel to the page has stayed backed up for this long. */
+  backedUpMs: 500,
   /** The lines of FFmpeg's output kept for a failure. */
   outputLines: 200,
 }
@@ -139,6 +141,8 @@ class PreviewSession {
   /** Pictures sent and not yet acknowledged: number and time sent. */
   private readonly unacknowledged: Array<[number, number]> = []
   private catchingUp = false
+  /** Since when every picture sent found the channel backed up. */
+  private backedUpSince?: number
   private keyframesOnly = false
   private firstPictureMs?: number
 
@@ -293,6 +297,12 @@ class PreviewSession {
     if (oldest && now - oldest[1] > this.limits.backlogMs) {
       this.catchingUp = true
     }
+    // One send the channel did not take at once is a burst, such as a large keyframe; a channel
+    // that stays backed up is a channel too slow for the stream.
+    if (this.backedUpSince !== undefined && now - this.backedUpSince > this.limits.backedUpMs) {
+      this.catchingUp = true
+      this.backedUpSince = undefined
+    }
     if (this.catchingUp) {
       if (!unit.key) {
         this.dropped += 1
@@ -309,8 +319,10 @@ class PreviewSession {
     })
     this.sent += 1
     this.unacknowledged.push([this.sequence, now])
-    if (backedUp) {
-      this.catchingUp = true
+    if (!backedUp) {
+      this.backedUpSince = undefined
+    } else if (this.backedUpSince === undefined) {
+      this.backedUpSince = now
     }
   }
 
@@ -399,6 +411,8 @@ export class PreviewService {
     const request = startBody(body)
     this.session?.end('replaced')
     const path = await this.options.ffmpegPath()
+    // Another start may have come in while this one waited.
+    this.session?.end('replaced')
     const session = new PreviewSession(request, path, this.limits, this.options.send, (ended) => {
       if (this.session === ended) {
         this.session = undefined

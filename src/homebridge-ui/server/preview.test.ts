@@ -216,11 +216,39 @@ describe('the preview', () => {
     expect(of('stats').at(-1)!.stats.dropped).toBe(0)
   })
 
-  it('leaves out pictures up to the next keyframe when the channel is backed up', async () => {
-    const previews = service()
+  it('leaves out pictures up to the next keyframe when the channel stays backed up', async () => {
+    const previews = service({ backedUpMs: 150 })
     await previews.start(body('fake://stream'))
     accept = false
-    await vi.waitFor(() => expect(of('stats').at(-1)?.stats.dropped).toBeGreaterThan(10))
+    await vi.waitFor(() => expect(of('stats').at(-1)?.stats.dropped).toBeGreaterThan(10), { timeout: 4000 })
+  })
+
+  it('takes a send the channel did not take at once for a burst', async () => {
+    let calls = 0
+    events = []
+    const previews = new PreviewService({
+      ffmpegPath: () => ffmpeg,
+      // Every tenth send finds the channel backed up, as a large keyframe might.
+      send: (event) => {
+        events.push(event)
+        return ++calls % 10 !== 0
+      },
+      limits: { backedUpMs: 150 },
+    })
+    services.push(previews)
+    const { id } = await previews.start(body('fake://stream'))
+    const keepUp = setInterval(() => previews.ack({ id, shown: of('video').at(-1)?.n ?? 0 }), 20)
+    await vi.waitFor(() => expect(of('video').length).toBeGreaterThan(100), { timeout: 3000 })
+    clearInterval(keepUp)
+    expect(of('stats').at(-1)!.stats.dropped).toBe(0)
+  })
+
+  it('ends the first of two starts that overlap', async () => {
+    const previews = service()
+    const [first, second] = await Promise.all([previews.start(body('fake://stream')), previews.start(body('fake://stream'))])
+    expect(of('end')).toEqual([{ id: first.id, t: 'end', reason: 'replaced' }])
+    expect(previews.ack({ id: second.id, shown: 0 }).running).toBe(true)
+    await vi.waitFor(() => expect(runningFfmpegCount()).toBe(1))
   })
 
   it('sends only keyframes to a page that asks', async () => {
