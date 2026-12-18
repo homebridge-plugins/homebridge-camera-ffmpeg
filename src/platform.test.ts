@@ -10,6 +10,7 @@ import process, { execPath } from 'node:process'
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { OnvifFailure } from './onvif/client.js'
 import { compileMessagePattern, FfmpegPlatform, isLoopbackHost, parseAutomationUrl, tokenMatches } from './platform.js'
 
 const servers: Array<Server> = []
@@ -23,6 +24,10 @@ vi.mock('node:http', async (importOriginal) => {
   return { ...real, createServer, default: { ...real.default, createServer } }
 })
 vi.mock('ffmpeg-for-homebridge', () => ({ default: '/usr/bin/ffmpeg' }))
+const onvifConnect = vi.fn(async () => {
+  throw new OnvifFailure('unreachable', 'Nothing answered at 192.0.2.40.')
+})
+vi.mock('./onvif/adapter.js', () => ({ onvifClient: { check: vi.fn(), connect: onvifConnect } }))
 vi.mock('homebridge', () => ({
   APIEvent: { DID_FINISH_LAUNCHING: 'didFinishLaunching', SHUTDOWN: 'shutdown' },
   CharacteristicEventTypes: { SET: 'set' },
@@ -521,6 +526,48 @@ describe('events from a source such as ONVIF', () => {
     platform.cameraEvents(accessory as any).ringDoorbell()
 
     expect(doorbell.updateCharacteristic).toHaveBeenCalledWith(ProgrammableSwitchEvent, ProgrammableSwitchEvent.SINGLE_PRESS)
+  })
+})
+
+describe('the cameras\' own ONVIF events', () => {
+  const camera = { name: 'Front Door', motion: true, videoConfig: { source: '-i rtsp://192.0.2.40/live' } }
+
+  beforeEach(() => {
+    onvifConnect.mockClear()
+  })
+
+  function launch(cameras: Array<Record<string, unknown>>): { log: any, shutdown: () => void } {
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+    const api: any = {
+      on: vi.fn(),
+      hap: {
+        uuid: { generate: () => 'uuid-1' },
+        Service: { MotionSensor, Doorbell, Switch },
+        Characteristic: { MotionDetected: 'MotionDetected', On: 'On', ProgrammableSwitchEvent },
+      },
+    }
+    const platform = new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras } as any, api)
+    ;(platform as any).cachedAccessories.push(accessory)
+    platform.didFinishLaunching()
+    return { log, shutdown: () => api.on.mock.calls.find(([event]: [string]) => event === 'shutdown')[1]() }
+  }
+
+  it('are not listened to for a config without them, nor for the block the classic form writes', async () => {
+    for (const onvif of [undefined, { events: false }, { events: true }, { address: 'http://192.0.2.40/onvif/device_service' }]) {
+      const { shutdown } = launch([{ ...camera, onvif }])
+      await new Promise(resolve => setTimeout(resolve, 20))
+      shutdown()
+    }
+    expect(onvifConnect).not.toHaveBeenCalled()
+  })
+
+  it('are listened to for a camera that asks, and the camera is let go at shutdown', async () => {
+    const { shutdown, log } = launch([{ ...camera, onvif: { address: 'http://192.0.2.40/onvif/device_service', username: 'admin', password: 'S3ntinel', events: true } }])
+    await vi.waitFor(() => expect(onvifConnect).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(log.warn).toHaveBeenCalledWith('[Front Door] Lost the camera\'s ONVIF events: Nothing answered at 192.0.2.40. Trying again.'))
+    shutdown()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(onvifConnect).toHaveBeenCalledTimes(1)
   })
 })
 

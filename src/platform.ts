@@ -3,7 +3,8 @@ import type { Buffer } from 'node:buffer'
 import type { API, CharacteristicSetCallback, CharacteristicValue, DynamicPlatformPlugin, Logging, PlatformAccessory, PlatformConfig } from 'homebridge'
 import type { MqttClient } from 'mqtt'
 
-import type { CameraEvents } from './automation/cameraEvents.js'
+import type { CameraEvents, EventSource } from './automation/cameraEvents.js'
+import type { ProvenStore } from './automation/motionEnd.js'
 import type { CameraIssue, CameraIssueCode } from './config/validate.js'
 import type { AutomationReturn, CameraConfig, FfmpegPlatformConfig, MqttAction } from './settings.js'
 
@@ -14,6 +15,8 @@ import process from 'node:process'
 import { APIEvent, CharacteristicEventTypes, PlatformAccessoryEvent } from 'homebridge'
 import { RE2JS } from 're2js'
 
+import { fileProvenStore } from './automation/motionEnd.js'
+import { OnvifEventSource, wantsOnvifEvents } from './automation/onvifEventSource.js'
 import { checkCameras } from './config/validate.js'
 import { probeFfmpeg } from './ffmpeg/probe.js'
 import { FfmpegRun, stopAllFfmpeg } from './ffmpegRunner.js'
@@ -138,6 +141,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
   private readonly accessories: Array<PlatformAccessory> = []
   private readonly motionTimers: Map<string, NodeJS.Timeout> = new Map()
   private readonly doorbellTimers: Map<string, NodeJS.Timeout> = new Map()
+  /** The cameras' own event sources, such as ONVIF, that run until shutdown. */
+  private readonly eventSources: Array<EventSource> = []
   /** The cameras whose motion an event source holds on until it ends it, past motionTimeout. */
   private readonly heldMotion: Set<string> = new Set()
   private readonly mqttActions: Map<string, {
@@ -190,6 +195,10 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       this.mqttClient?.end(true)
       this.httpServer?.close()
       this.httpServer?.closeAllConnections()
+      // Each ends its pull point on the camera, so that the camera does not keep it for nothing.
+      for (const source of this.eventSources.splice(0)) {
+        void source.stop()
+      }
       for (const timer of [...this.motionTimers.values(), ...this.doorbellTimers.values()]) {
         clearTimeout(timer)
       }
@@ -712,6 +721,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       }
     }
 
+    this.startOnvifEvents()
+
     if (this.config.mqtt) {
       this.connectMqtt().catch((error: Error) => {
         this.log.error(`MQTT error: ${error.message}`)
@@ -821,6 +832,43 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
    * works without the file, so a storage folder that cannot be written is only worth a debug line.
    * FFmpeg is asked for its version and encoders first; what it does not answer is left out.
    */
+  /**
+   * Listens to the ONVIF events of each camera that asks for them. The ONVIF library is loaded only
+   * then: a config without them runs as it did before.
+   */
+  private startOnvifEvents(): void {
+    const wanting = this.accessories.flatMap((accessory) => {
+      const cameraConfig = this.cameraConfigs.get(accessory.UUID)
+      return cameraConfig && wantsOnvifEvents(cameraConfig) ? [{ accessory, cameraConfig }] : []
+    })
+    if (wanting.length === 0) {
+      return
+    }
+    import('./onvif/adapter.js').then(({ onvifClient }) => {
+      if (this.shuttingDown) {
+        return
+      }
+      const store = this.provenStore()
+      for (const { accessory, cameraConfig } of wanting) {
+        const source = new OnvifEventSource({ camera: cameraConfig, events: this.cameraEvents(accessory), client: onvifClient, store, log: this.log })
+        this.eventSources.push(source)
+        source.start()
+      }
+    }).catch((error: Error) => {
+      this.log.error(`Could not load the ONVIF client: ${error.message}`)
+    })
+  }
+
+  /** Where the plugin keeps which cameras report when motion stops; in memory without a storage folder. */
+  private provenStore(): ProvenStore {
+    const storagePath = this.api.user?.storagePath?.()
+    if (storagePath) {
+      return fileProvenStore(storagePath, error => this.log.debug(`Could not write the ONVIF event state: ${error.message}`))
+    }
+    const proven = new Set<string>()
+    return { isProven: name => proven.has(name), setProven: (name, value) => void (value ? proven.add(name) : proven.delete(name)) }
+  }
+
   private writeRuntimeFacts(): void {
     const storagePath = this.api.user?.storagePath?.()
     if (!storagePath) {

@@ -92,6 +92,11 @@ export class EventLoop {
     return this.connection?.session
   }
 
+  /** The event topics the camera offers, once signed in; none before, or when it will not say. */
+  async topics(): Promise<Array<string>> {
+    return (await this.connection?.eventTopics().catch(() => [])) ?? []
+  }
+
   start(): void {
     if (!this.running && !this.stopped) {
       this.running = this.run().catch(() => {})
