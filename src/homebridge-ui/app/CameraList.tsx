@@ -1,10 +1,13 @@
 import type { JSX } from 'preact'
 
 import type { CameraRow } from '../../config/summary.js'
+import type { LastDelete } from './deletion.js'
 import type { Store } from './store.js'
+import type { TabId } from './strings.js'
 
 import { useState } from 'preact/hooks'
 
+import { DeletedLines } from './deletion.js'
 import { Icon } from './icons.js'
 import { addressText, blockedText, text } from './strings.js'
 import { UnsavedBanner } from './UnsavedBanner.js'
@@ -119,7 +122,13 @@ function ClassicFormButton({ store, primary = false }: { store: Store, primary?:
  * state. All of it is read from the config. Nothing here connects to a camera or changes the config;
  * a camera's line opens it.
  */
-export function CameraList({ store, onOpen, onAdd }: { store: Store, onOpen?: (index: number) => void, onAdd?: () => void }): JSX.Element {
+export function CameraList({ store, onOpen, onAdd, lastDelete }: {
+  store: Store
+  onOpen?: (index: number, tab?: TabId) => void
+  onAdd?: () => void
+  /** The camera deleted last on this visit, which UNDO brings back exactly. */
+  lastDelete?: LastDelete
+}): JSX.Element {
   const loadState = store.loadState.value
   const cameras = store.cameras.value
   const shape = store.draft.value.shape
@@ -139,6 +148,7 @@ export function CameraList({ store, onOpen, onAdd }: { store: Store, onOpen?: (i
     return (
       <div class="cf-page">
         <div class="cf-head"><h5 class="cf-title">{text.cameras}</h5></div>
+        <DeletedLines store={store} last={lastDelete} />
         <div class="cf-empty">
           <div class="cf-muted"><Icon name="camera" size={72} strokeWidth={1.2} /></div>
           <h5 class="cf-title">{text.noCameras}</h5>
@@ -164,6 +174,7 @@ export function CameraList({ store, onOpen, onAdd }: { store: Store, onOpen?: (i
         </div>
       </div>
       <ListInfo />
+      <DeletedLines store={store} last={lastDelete} />
       <ul class="list-group cf-cameras" aria-label={text.cameras}>
         {cameras.map((camera) => {
           const address = addressText(camera.address)

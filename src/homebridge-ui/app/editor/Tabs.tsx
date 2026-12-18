@@ -58,3 +58,8 @@ export function Tabs({ selected, onSelect, withErrors, children }: {
     </div>
   )
 }
+
+/** The tab a problem is on: a field's id starts with its tab. */
+export function tabOf(problem: { code: string, field?: string }): TabId {
+  return problem.code === 'field' && problem.field ? problem.field.slice(0, problem.field.indexOf('.')) as TabId : 'camera'
+}

@@ -682,6 +682,7 @@
 
 .cf-confirm-text {
   flex: 1 1 240px;
+  text-align: left;
 }
 
 .cf-confirm-title {
@@ -798,9 +799,11 @@
 }
 
 .cf-titlebar-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: contents;
+}
+
+/* The buttons sit at the end of the line; a question they ask takes the next line. */
+.cf-titlebar-actions > .btn:first-child {
   margin-left: auto;
 }
 
@@ -1156,13 +1159,8 @@
     grid-column: span 1;
   }
 
-  .cf-titlebar-actions {
-    flex-basis: 100%;
-    margin-left: 0;
-  }
-
   .cf-titlebar-actions > .btn {
-    flex: 1;
+    flex: 1 1 40%;
   }
 }
 
@@ -1511,4 +1509,58 @@
   .cf-add-check {
     grid-template-columns: 1fr;
   }
+}
+
+/* Deleting a camera, and what keeps SAVE off. */
+.cf-delete {
+  color: var(--cf-bad);
+}
+
+.cf-deleted {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cf-deleted-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--cf-line);
+  border-radius: 6px;
+  background: var(--cf-panel);
+}
+
+.cf-deleted-line > span {
+  flex: 1;
+}
+
+.cf-small-button {
+  padding: 2px 10px;
+  font-size: 13px;
+}
+
+.cf-banner-problems {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--cf-bad);
+}
+
+.cf-banner-problems > svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+.cf-banner-problems ul {
+  margin: 2px 0 0;
+  padding-left: 18px;
+}
+
+.cf-problem-link {
+  color: inherit;
+  text-align: left;
+  text-decoration: underline;
 }

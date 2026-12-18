@@ -44,6 +44,16 @@ export const unsavedText = {
   added: (name: string) => `${name}: new camera`,
   deleted: (name: string) => `${name}: will be deleted`,
   plugin: (settings: number) => `Plugin settings: ${plural(settings, 'setting', 'settings')} changed`,
+  fix: (problems: number) => `Fix ${plural(problems, 'problem', 'problems')} before saving:`,
+  problems: {
+    sourceMissing: (name: string) => `${name} has no stream address.`,
+    videoConfigMissing: (name: string) => `${name} has no video settings.`,
+    nameMissing: () => 'A camera has no name.',
+    nameDuplicate: (name: string) => `More than one camera is named "${name}".`,
+  },
+  fieldProblem: (name: string, problem: string) => `${name}: ${problem}`,
+  willBeDeleted: (name: string) => `"${name}" will be deleted when you save.`,
+  undo: 'Undo',
 } as const
 
 /** Why the plugin leaves a camera out of HomeKit, in the few words the list has room for. */
@@ -386,6 +396,11 @@ export const editorText = {
     recording: 'Recording (HomeKit Secure Video)',
   } as Partial<Record<TabId, string>>,
   hasErrors: 'has errors',
+  delete: 'Delete\u2026',
+  confirmDelete: (name: string) => `Delete "${name}"?`,
+  deleteHint: 'It is removed from the configuration when you select SAVE. Also remove it from the Home app, where it will show as not responding.',
+  deleteNewHint: 'It was added on this visit and has not been saved yet.',
+  deleteCamera: 'Delete Camera',
   hevc: 'HomeKit cannot play this camera\'s H.265 video as it is. Choose "Convert in Homebridge" or switch the camera to H.264.',
   configChanges: (count: number) => `Config changes (${count})`,
   copyJson: 'Copy JSON',

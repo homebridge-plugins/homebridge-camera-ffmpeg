@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 
 import type { AddStep } from './add/AddCamera.js'
+import type { LastDelete } from './deletion.js'
 import type { Host } from './host.js'
 import type { Store } from './store.js'
 import type { TabId } from './strings.js'
@@ -15,17 +16,21 @@ import { Editor } from './editor/Editor.js'
 /** The list of cameras, one camera, or adding one; first, changes kept from an earlier visit, if any. */
 export function App({ store, host }: { store: Store, host: Host }): JSX.Element {
   const [open, setOpenCamera] = useState<number>()
+  // The tab stays as it is from one camera to the next.
+  const [tab, setTab] = useState<TabId>('camera')
   const [adding, setAdding] = useState<AddStep>()
-  const setOpen = (index: number | undefined): void => {
+  const [lastDelete, setLastDelete] = useState<LastDelete>()
+  const setOpen = (index: number | undefined, tab?: TabId): void => {
     setAdding(undefined)
     setOpenCamera(index)
+    if (tab) {
+      setTab(tab)
+    }
   }
   const add = (): void => {
     setOpenCamera(undefined)
     setAdding('start')
   }
-  // The tab stays as it is from one camera to the next.
-  const [tab, setTab] = useState<TabId>('camera')
   const offered = store.offer.value
   if (offered !== undefined) {
     return <DraftOffer store={store} savedAt={offered} />
@@ -41,6 +46,10 @@ export function App({ store, host }: { store: Store, host: Host }): JSX.Element 
         onList={() => setOpen(undefined)}
         onOpen={setOpen}
         onAdd={add}
+        onDeleted={(deleted) => {
+          setLastDelete(deleted)
+          setOpen(undefined)
+        }}
       />
     )
   }
@@ -58,5 +67,5 @@ export function App({ store, host }: { store: Store, host: Host }): JSX.Element 
       />
     )
   }
-  return <CameraList store={store} onOpen={setOpen} onAdd={add} />
+  return <CameraList store={store} onOpen={setOpen} onAdd={add} lastDelete={lastDelete} />
 }

@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 
 import type { PreviewMode } from '../../protocol.js'
+import type { LastDelete } from '../deletion.js'
 import type { Host } from '../host.js'
 import type { PlayerOptions } from '../player/client.js'
 import type { Store } from '../store.js'
@@ -10,6 +11,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { cameraList, originalAt, revertCamera } from '../../../config/patch.js'
 import { CameraState } from '../CameraList.js'
+import { DeleteButton } from '../deletion.js'
 import { rememberReport } from '../facts.js'
 import { Icon } from '../icons.js'
 import { PreviewPanel } from '../PreviewPanel.js'
@@ -23,16 +25,11 @@ import { MotionTab } from './MotionTab.js'
 import { RecordingTab } from './RecordingTab.js'
 import { SnapshotsTab } from './SnapshotsTab.js'
 import { SoundTab } from './SoundTab.js'
-import { Tabs } from './Tabs.js'
+import { tabOf, Tabs } from './Tabs.js'
 import { sendsHevc, VideoTab } from './VideoTab.js'
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-/** The tab a problem is on: a field's id starts with its tab. */
-function tabOf(problem: { code: string, field?: string }): TabId {
-  return problem.code === 'field' && problem.field ? problem.field.slice(0, problem.field.indexOf('.')) as TabId : 'camera'
 }
 
 function RevertButton({ store, index, name }: { store: Store, index: number, name: string }): JSX.Element {
@@ -76,15 +73,17 @@ function RevertButton({ store, index, name }: { store: Store, index: number, nam
  * One camera: the cameras folded into a line of chips, its name and state with REVERT, its
  * preview, its settings in seven tabs, and its JSON with what changed.
  */
-export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, playerOptions }: {
+export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, onDeleted, playerOptions }: {
   store: Store
   host: Host
   index: number
   tab: TabId
   onTab: (tab: TabId) => void
   onList: () => void
-  onOpen: (index: number) => void
+  onOpen: (index: number, tab?: TabId) => void
   onAdd: () => void
+  /** After DELETE CAMERA: the page goes back to the list, which offers UNDO. */
+  onDeleted?: (deleted: LastDelete) => void
   playerOptions?: PlayerOptions
 }): JSX.Element | null {
   const row = store.cameras.value[index]
@@ -117,6 +116,7 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
         <CameraState camera={row} />
         <div class="cf-titlebar-actions">
           <RevertButton key={index} store={store} index={index} name={row.name} />
+          {onDeleted && <DeleteButton key={`d${index}`} store={store} index={index} name={row.name} onDeleted={onDeleted} />}
         </div>
       </div>
       {hevc && (

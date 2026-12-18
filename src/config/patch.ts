@@ -398,6 +398,11 @@ export function removedCameras(draft: ConfigDraft): Array<number> {
   return Array.from({ length: count }, (_, index) => index).filter(index => !draft.cameraOrigins.includes(index))
 }
 
+/** A camera as loaded, by its place in the config as loaded; for one the draft no longer has. */
+export function loadedCamera(draft: ConfigDraft, originalIndex: number): unknown {
+  return lookup(originalBlock(draft), ['cameras', originalIndex]).value
+}
+
 /** Brings back a removed camera as it was loaded, where it was among the cameras it came with. */
 export function restoreCamera(draft: ConfigDraft, originalIndex: number): ConfigDraft {
   if (!removedCameras(draft).includes(originalIndex)) {

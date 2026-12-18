@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { docConfigs } from './docSamples.test.helper.js'
 import { cyclicConfig, oddConfigs } from './oddConfigs.test.helper.js'
-import { addCamera, adoptBlocks, cameraList, cameraState, exportConfig, isChanged, loadConfig, originalAt, platformBlock, removeCamera, removedCameras, removeValue, restoreCamera, revertCamera, setValue, valueAt } from './patch.js'
+import { addCamera, adoptBlocks, cameraList, cameraState, exportConfig, isChanged, loadConfig, loadedCamera, originalAt, platformBlock, removeCamera, removedCameras, removeValue, restoreCamera, revertCamera, setValue, valueAt } from './patch.js'
 
 // The settings page runs this module in the browser.
 vi.mock('homebridge', () => {
@@ -228,6 +228,8 @@ describe('cameras', () => {
     draft = removeCamera(draft, 0)
     expect(cameraList(draft).map(camera => camera.name)).toEqual(['Garage', 'Backyard'])
     expect(removedCameras(draft)).toEqual([0, 1])
+    // A removed camera is still there as loaded, by its place then.
+    expect((loadedCamera(draft, 1) as { name: string }).name).toBe('Driveway')
     // Edits follow the camera to its new place.
     draft = setValue(draft, ['cameras', 0, 'unbridge'], false)
     expect(cameraState(draft, 0)).toBe('edited')
