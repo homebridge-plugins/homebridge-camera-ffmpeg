@@ -550,6 +550,8 @@ export const CONTROLS = {
   'motion.switches': flag(['switches']),
   'motion.timeout': number(['motionTimeout'], [0, 30], 1),
   'motion.motionDoorbell': flag(['motionDoorbell']),
+  'recording.recording': flag(['videoConfig', 'recording']),
+  'recording.prebuffer': flag(['videoConfig', 'prebuffer']),
   'advanced.source': sourceText('source'),
   'advanced.subSource': sourceText('subSource'),
 } satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize> | Control<SoundFormat>>

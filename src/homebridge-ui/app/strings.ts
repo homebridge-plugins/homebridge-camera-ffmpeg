@@ -231,6 +231,24 @@ export const motionTabText = {
   more: 'More',
 } as const
 
+/** The Recording (HomeKit Secure Video) tab. */
+export const recordingTabText = {
+  recording: 'Record with HomeKit Secure Video',
+  needs: 'What recording needs',
+  sensor: 'Motion sensor or doorbell is on',
+  sensorMissing: 'Turn on the motion sensor or the doorbell on the Motion & Doorbell tab.',
+  trigger: 'It has a trigger',
+  triggerMissing: 'Choose what triggers motion on the Motion & Doorbell tab.',
+  hub: 'A home hub (Apple TV or HomePod)',
+  icloud: 'An iCloud+ plan',
+  met: 'Done',
+  notMet: 'Missing',
+  outside: 'Set up outside Homebridge',
+  prebuffer: 'Start clips a few seconds before the event',
+  prebufferHint: 'Keeps reading the camera while recording is on in the Home app. One extra FFmpeg process per camera.',
+  afterSaving: 'After saving, turn recording on for this camera in the Home app.',
+} as const
+
 /** A stream address, given as fields, as a URL or as FFmpeg options. */
 export const streamText = {
   modeLabel: 'How the address is given',

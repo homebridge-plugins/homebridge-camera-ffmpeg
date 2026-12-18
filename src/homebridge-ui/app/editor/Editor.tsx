@@ -19,6 +19,7 @@ import { CameraTab } from './CameraTab.js'
 import { ChipBar } from './ChipBar.js'
 import { ConfigChanges } from './ConfigChanges.js'
 import { MotionTab } from './MotionTab.js'
+import { RecordingTab } from './RecordingTab.js'
 import { SoundTab } from './SoundTab.js'
 import { Tabs } from './Tabs.js'
 import { sendsHevc, VideoTab } from './VideoTab.js'
@@ -133,6 +134,7 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
       <Tabs selected={tab} onSelect={onTab} withErrors={withErrors}>
         {tab === 'camera' && <CameraTab key={index} store={store} index={index} />}
         {tab === 'video' && <VideoTab key={index} store={store} host={host} index={index} />}
+        {tab === 'recording' && <RecordingTab key={index} store={store} index={index} />}
         {tab === 'motion' && <MotionTab key={index} store={store} index={index} />}
         {tab === 'sound' && <SoundTab key={index} store={store} host={host} index={index} onTestSound={mode => setSoundCheck({ count: (soundCheck?.count ?? 0) + 1, mode })} />}
       </Tabs>

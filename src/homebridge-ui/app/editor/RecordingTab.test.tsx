@@ -1,0 +1,51 @@
+// @vitest-environment happy-dom
+import type { Page } from './harness.test.helper.js'
+
+import { afterEach, describe, expect, it } from 'vitest'
+
+import { motionTabText, recordingTabText as t } from '../strings.js'
+import { mountPage } from './harness.test.helper.js'
+import { hasTrigger } from './RecordingTab.js'
+
+const CAMERA = { name: 'Front Door', homekitForm: 'legacy', videoConfig: { source: '-i rtsp://192.168.1.21/stream1' } }
+
+describe('the Recording tab', () => {
+  let page: Page
+  const switchFor = (label: string): HTMLInputElement =>
+    [...page.root.querySelectorAll<HTMLElement>('.cf-row')].find(row => row.querySelector('label')?.textContent?.startsWith(label))!.querySelector('input[role="switch"]')!
+  const need = (label: string): string => [...page.root.querySelectorAll('.cf-need')].find(item => item.textContent?.startsWith(label))!.className
+
+  afterEach(async () => page.close())
+
+  it('records, ticks off what recording needs as it is set, and leaves the camera type alone', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [CAMERA] }])
+    await page.open('Front Door')
+    await page.tab('Recording')
+    expect(page.root.textContent).not.toContain(t.prebuffer)
+    await page.click(switchFor(t.recording))
+    expect(page.videoConfig().recording).toBe(true)
+    expect(need(t.sensor)).toContain('cf-need-missing')
+    expect(need(t.trigger)).toContain('cf-need-missing')
+    expect(need(t.hub)).not.toContain('cf-need-missing')
+    await page.click(switchFor(t.prebuffer))
+    expect(page.videoConfig().prebuffer).toBe(true)
+
+    await page.tab('Motion & Doorbell')
+    await page.click(switchFor(motionTabText.motion))
+    await page.tab('Recording')
+    expect(need(t.sensor)).toContain('cf-need-met')
+
+    // HomeKit's newer camera form comes in a later release: no control, and the key stays.
+    expect(page.root.textContent).not.toMatch(/camera type/i)
+    expect(page.camera().homekitForm).toBe('legacy')
+  })
+
+  it('counts MQTT only with a broker, and video analysis only with a smaller stream', () => {
+    expect(hasTrigger({}, { mqtt: { motionTopic: 'a' } })).toBe(false)
+    expect(hasTrigger({ mqtt: '192.168.1.5' }, { mqtt: { motionTopic: 'a' } })).toBe(true)
+    expect(hasTrigger({}, { ffmpegMotionDetection: true })).toBe(false)
+    expect(hasTrigger({}, { ffmpegMotionDetection: true, videoConfig: { subSource: '-i x' } })).toBe(true)
+    expect(hasTrigger({ porthttp: 8080 }, {})).toBe(true)
+    expect(hasTrigger({}, { switches: true })).toBe(true)
+  })
+})

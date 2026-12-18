@@ -1330,3 +1330,52 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* The Recording tab. */
+.cf-needs {
+  margin: 0;
+  padding: 12px 16px;
+  list-style: none;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 8px;
+  background: var(--cf-card);
+}
+
+.cf-need {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 4px 0;
+  color: var(--cf-muted);
+}
+
+.cf-need > svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+.cf-need-met {
+  color: inherit;
+}
+
+.cf-need-met > svg {
+  color: var(--cf-good);
+}
+
+.cf-need-missing {
+  color: inherit;
+}
+
+.cf-need-missing > svg {
+  color: var(--cf-attention);
+}
+
+.cf-need .cf-row-hint {
+  display: block;
+}
+
+.cf-note-line {
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--cf-card-line);
+}
