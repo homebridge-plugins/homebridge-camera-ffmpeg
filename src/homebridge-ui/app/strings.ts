@@ -510,6 +510,88 @@ export const addText = {
 } as const
 
 /** Days, hours and minutes, as a time is written in a sentence. */
+/** Finding a camera's model in the catalogue (S04, S05), and adding it from its template (S06). */
+export const modelText = {
+  findTitle: 'Find your camera\'s model',
+  searchLabel: 'Search by brand or model',
+  searchPlaceholder: 'Search by brand or model, e.g. Reolink RLC-810A',
+  loading: 'Loading the list of cameras\u2026',
+  loadFailed: 'The list of cameras did not load. Search your network, or enter the address yourself.',
+  brands: 'Brands',
+  columns: { model: 'Model', stream: 'Stream', source: 'Source' },
+  anyModel: '(any model)',
+  results: (count: number) => count === 1 ? '1 camera found' : `${count} cameras found`,
+  noMatch: (query: string) => `No camera matches \u201C${query}\u201D.`,
+  didYouMean: 'Did you mean',
+  usePattern: (brand: string) => `Don't see your model? Use the ${brand} pattern`,
+  enterYourself: 'Enter the address yourself',
+  trust: {
+    community: (year?: number) => year ? `Shared by a user \u00B7 ${year}` : 'Shared by a user',
+    generic: 'Brand pattern',
+    verified: (version: string) => `Checked by maintainers \u00B7 ${version}`,
+  },
+  about: {
+    community: (year?: number) => year ? `Shared by a user in ${year}.` : 'Shared by a user.',
+    generic: 'The address most of this brand\'s cameras use.',
+    verified: (version: string) => `Checked by the maintainers on a real camera with version ${version}.`,
+  },
+  stream: {
+    sound: 'Sound',
+    mainAndSmall: 'main and small stream',
+    device: 'Device on this computer',
+    fromCamera: 'Address from the camera',
+  },
+  backToSearch: 'Back to search',
+  host: 'IP address or host name',
+  username: 'Username',
+  password: 'Password',
+  channel: 'Channel',
+  port: 'Port',
+  streamId: 'Stream ID',
+  streamChoice: 'Stream',
+  main: 'Main (best quality)',
+  small: 'Small',
+  result: 'Stream address this makes',
+  notes: 'Notes from the person who shared it',
+  left: (names: string) => `This shared configuration used settings that are no longer needed (${names}). They are left out; the preview will suggest what suits your computer.`,
+  hostMissing: 'Enter the camera\'s IP address or host name.',
+  hostWrong: 'Enter only the IP address or host name, such as 192.168.1.20 or camera.local.',
+  channelWrong: 'Enter the channel as a number, such as 1.',
+  portWrong: 'Enter a port from 1 to 65535.',
+  streamIdMissing: 'Enter the stream ID, without spaces or slashes.',
+  noFixedAddress: 'This camera reports its own stream address. Sign in with ONVIF to read it.',
+  continueOnvif: 'Continue with ONVIF',
+  alsoOnvif: 'This camera also answers ONVIF, which reads its addresses for you.',
+  useOnvif: 'Use ONVIF instead',
+  pastedAddress: 'Stream address',
+  motion: 'Motion sensor',
+  motionHint: 'Something has to report the motion: MQTT, HTTP, a switch, or FFmpeg watching the picture. Set it up on the Motion & Doorbell tab once the camera is added.',
+  tryVariant: (more: number) => `Try another address pattern (${more} more)`,
+  tryPattern: (brand: string) => `Try the ${brand} pattern instead`,
+  variant: (number: number, of: number) => `Address pattern ${number} of ${of}`,
+} as const
+
+/**
+ * What to know about a brand, and where to find the address of a camera with no fixed one, by
+ * the keys the catalogue gives (catalog/brands).
+ */
+export const catalogText = {
+  hints: {
+    recorderChannel: 'On a recorder, the channel is the camera\'s number there. A camera on its own uses 1.',
+    reolinkChannel: 'Reolink numbers channels from 01. On a recorder, use the camera\'s channel there.',
+    tapoAccount: 'Use the camera account set up in the Tapo app under Advanced Settings, not your TP-Link ID.',
+    doorbirdUser: 'Use a DoorBird user that may watch live video, as set in the DoorBird app.',
+    foscamPort: 'Many Foscam cameras take video and snapshots on port 88. If the preview does not start, check the camera\'s port settings.',
+    eufyRtsp: 'Turn on RTSP for the camera in the eufy Security app first.',
+    wyzeFirmware: 'Wyze cameras stream over RTSP only with Wyze\'s RTSP firmware, where you also choose the user name and password.',
+  } as Record<string, string>,
+  howTo: {
+    unifiProtect: 'In UniFi Protect, open the camera\'s settings, turn on an RTSP stream under Advanced, and copy its address. Paste it below, without the ?enableSrtp at its end.',
+    synology: 'In Surveillance Station, open IP Camera, right-click the camera and choose to share its stream path. Paste the RTSP address below.',
+    onvif: 'This camera\'s stream address depends on its settings. Sign in with ONVIF to read it.',
+  } as Record<string, string>,
+}
+
 const clockTexts = {
   days: (days: number) => `${days} d`,
   hours: (hours: number) => `${hours} h`,
@@ -1030,6 +1112,8 @@ const texts = {
   snapshotsTabText,
   advancedTabText,
   addText,
+  modelText,
+  catalogText,
   clockTexts,
   onvifAddText,
   streamText,

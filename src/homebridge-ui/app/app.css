@@ -1678,6 +1678,218 @@ video.cf-preview-canvas {
   color: var(--cf-muted);
 }
 
+/* Adding a camera by its model: the search (S04, S05) and the template (S06). */
+.cf-model-find {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cf-model-find > .cf-group-title {
+  margin: 0;
+}
+
+.cf-model-search {
+  position: relative;
+}
+
+.cf-model-search > .cf-icon {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  transform: translateY(-50%);
+  color: var(--cf-muted);
+  pointer-events: none;
+}
+
+.cf-model-search > input {
+  padding-left: 36px;
+}
+
+.cf-model-brands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cf-model-results {
+  overflow: hidden;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 8px;
+}
+
+.cf-model-head,
+.cf-model-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1.3fr);
+  gap: 12px;
+  align-items: center;
+}
+
+.cf-model-head {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--cf-card-line);
+  color: var(--cf-muted);
+  font-size: 12.6px;
+}
+
+.cf-model-list,
+.cf-model-more {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cf-model-list > li,
+.cf-model-more > li {
+  border-bottom: 1px solid var(--cf-card-line);
+}
+
+.cf-model-more > li:last-child {
+  border-bottom: 0;
+}
+
+.cf-model-row,
+.cf-model-more-row {
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cf-model-row:hover,
+.cf-model-more-row:hover {
+  background: color-mix(in srgb, var(--cf-accent) 8%, transparent);
+}
+
+.cf-model-row:focus-visible,
+.cf-model-more-row:focus-visible {
+  outline: 2px solid var(--cf-accent);
+  outline-offset: -2px;
+}
+
+.cf-model-more-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--cf-accent-text);
+}
+
+.cf-model-stream {
+  color: var(--cf-muted);
+  font-size: 13px;
+}
+
+.cf-model-none {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--cf-card-line);
+}
+
+.cf-trust {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.cf-trust-generic {
+  border-style: dashed;
+  background: var(--cf-panel);
+}
+
+.cf-trust-verified {
+  border-color: var(--cf-accent);
+  background: var(--cf-accent);
+  color: var(--cf-on-accent);
+}
+
+.cf-model-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cf-model-title > .cf-title {
+  margin: 0;
+}
+
+.cf-label {
+  font-size: 12.6px;
+  line-height: 20px;
+  color: var(--cf-muted);
+}
+
+.cf-model-result {
+  display: block;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--cf-panel);
+}
+
+.cf-model-notes {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.cf-model-left {
+  padding: 10px 12px;
+  border: 1px solid var(--cf-accent);
+  border-radius: 8px;
+}
+
+.cf-model-howto {
+  margin: 0;
+}
+
+.cf-model-onvif {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 8px;
+}
+
+.cf-model-onvif > p {
+  margin: 0;
+}
+
+.cf-model-alt {
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.cf-model-alt + .cf-add-go {
+  margin-left: 0;
+}
+
+.cf-preview-alternatives {
+  margin-top: 4px;
+}
+
+@media (max-width: 575.98px) {
+  .cf-model-head {
+    display: none;
+  }
+
+  .cf-model-row {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
+
 /* Adding a camera through ONVIF. */
 .cf-onvif-alert {
   text-align: left;

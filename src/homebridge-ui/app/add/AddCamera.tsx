@@ -1,5 +1,6 @@
 import type { JSX } from 'preact'
 
+import type { Template } from '../catalog/types.js'
 import type { Held } from '../editor/rows.js'
 import type { Host } from '../host.js'
 import type { PlayerOptions } from '../player/client.js'
@@ -16,12 +17,21 @@ import { Icon } from '../icons.js'
 import { PreviewPanel } from '../PreviewPanel.js'
 import { onvifAddText, addText as t } from '../strings.js'
 import { UnsavedBanner } from '../UnsavedBanner.js'
+import { ModelAdd } from './model/ModelAdd.js'
+import { ModelSearch } from './model/ModelSearch.js'
 import { OnvifAdd } from './onvif/OnvifAdd.js'
 import { addProblems } from './problems.js'
 
-export type AddStep = 'start' | 'manual' | 'onvif'
+export type AddStep = 'start' | 'manual' | 'onvif' | 'model'
 
-function Start({ onOnvif, onManual, onCancel }: { onOnvif: () => void, onManual: () => void, onCancel: () => void }): JSX.Element {
+function Start({ query, onQuery, onModel, onOnvif, onManual, onCancel }: {
+  query: string
+  onQuery: (query: string) => void
+  onModel: (template: Template) => void
+  onOnvif: () => void
+  onManual: () => void
+  onCancel: () => void
+}): JSX.Element {
   return (
     <>
       <div class="cf-add-search">
@@ -32,6 +42,7 @@ function Start({ onOnvif, onManual, onCancel }: { onOnvif: () => void, onManual:
         </div>
         <button type="button" class="btn btn-primary cf-button" onClick={onOnvif}>{onvifAddText.routeButton}</button>
       </div>
+      <ModelSearch query={query} onQuery={onQuery} onChoose={onModel} onManual={onManual} />
       <div class="cf-add-route">
         <span class="cf-add-route-icon"><Icon name="keyboard" size={24} /></span>
         <div class="cf-add-route-text">
@@ -154,20 +165,36 @@ export function AddCamera({ store, host, step, onStep, onCancel, onAdded, onList
   onOpen: (index: number) => void
   playerOptions?: PlayerOptions
 }): JSX.Element {
+  // What was searched, and the model chosen, stay while the steps change: Back to search finds them.
+  const [query, setQuery] = useState('')
+  const [model, setModel] = useState<Template>()
+  const shown = step === 'model' && !model ? 'start' : step
   return (
     <div class="cf-page">
       <ChipBar store={store} selected="add" onList={onList} onOpen={onOpen} onAdd={() => onStep('start')} />
       <UnsavedBanner store={store} onOpen={onOpen} />
-      {step === 'start'
+      {shown === 'start'
         ? (
             <>
               <h5 class="cf-title">{t.title}</h5>
-              <Start onOnvif={() => onStep('onvif')} onManual={() => onStep('manual')} onCancel={onCancel} />
+              <Start
+                query={query}
+                onQuery={setQuery}
+                onModel={(template) => {
+                  setModel(template)
+                  onStep('model')
+                }}
+                onOnvif={() => onStep('onvif')}
+                onManual={() => onStep('manual')}
+                onCancel={onCancel}
+              />
             </>
           )
-        : step === 'onvif'
-          ? <OnvifAdd store={store} host={host} playerOptions={playerOptions} onBack={() => onStep('start')} onAdded={onAdded} />
-          : <Manual store={store} host={host} playerOptions={playerOptions} onBack={() => onStep('start')} onCancel={onCancel} onAdded={onAdded} />}
+        : shown === 'model'
+          ? <ModelAdd key={model!.id} store={store} host={host} playerOptions={playerOptions} template={model!} onBack={() => onStep('start')} onOnvif={() => onStep('onvif')} onAdded={onAdded} />
+          : shown === 'onvif'
+            ? <OnvifAdd store={store} host={host} playerOptions={playerOptions} onBack={() => onStep('start')} onAdded={onAdded} />
+            : <Manual store={store} host={host} playerOptions={playerOptions} onBack={() => onStep('start')} onCancel={onCancel} onAdded={onAdded} />}
     </div>
   )
 }

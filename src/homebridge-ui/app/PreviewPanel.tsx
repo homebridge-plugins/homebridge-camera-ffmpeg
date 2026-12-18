@@ -1,4 +1,4 @@
-import type { JSX } from 'preact'
+import type { ComponentChildren, JSX } from 'preact'
 
 import type { StreamReport } from '../../ffmpeg/probeTypes.js'
 import type { PreviewMode, PreviewSimulation } from '../protocol.js'
@@ -103,7 +103,7 @@ function CompatNotice({ reason, mode }: { reason: CompatReason, mode: PreviewMod
  * The preview: one camera at a time, nothing until START PREVIEW, and every state saying what
  * happened and what to do next.
  */
-export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck, initialMode = 'homekit' }: {
+export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck, failureActions, restart, initialMode = 'homekit' }: {
   host: Host
   camera: PreviewCamera
   playerOptions?: PlayerOptions
@@ -113,6 +113,10 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck
   onReport?: (report: StreamReport) => void
   /** Each new count starts the preview in this mode, if it is not running, and moves the focus to its sound meter. */
   soundCheck?: { count: number, mode: PreviewMode }
+  /** Shown under a failure: other things to try, such as another address. */
+  failureActions?: ComponentChildren
+  /** Each new count starts the preview again, with the camera as it is then. */
+  restart?: number
 }): JSX.Element {
   const root = useRef<HTMLDivElement>(null)
   const wantsMeter = useRef(false)
@@ -181,6 +185,12 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck
       start(next)
     }
   }
+
+  useEffect(() => {
+    if (restart) {
+      start()
+    }
+  }, [restart])
 
   useEffect(() => {
     if (!soundCheck?.count) {
@@ -290,6 +300,7 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck
           <button type="button" class="btn btn-primary cf-button" onClick={() => start()}>{previewText.tryAgain}</button>
         </div>
         {copied !== undefined && <div class="cf-preview-hint" role="status">{copied ? previewText.copied : previewText.copyFailed}</div>}
+        {failureActions && <div class="cf-preview-buttons cf-preview-alternatives">{failureActions}</div>}
       </div>
     )
   }

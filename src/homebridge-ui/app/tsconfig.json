@@ -4,6 +4,7 @@
     "jsx": "react-jsx",
     "jsxImportSource": "preact",
     "noEmit": true,
+    "resolveJsonModule": true,
     "paths": {
       "libavjs-webcodecs-polyfill": [
         "./player/polyfill.d.ts"

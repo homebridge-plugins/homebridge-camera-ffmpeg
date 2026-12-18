@@ -3,6 +3,7 @@ import type { Page } from './editor/harness.test.helper.js'
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
+import catalog from './catalog/catalog.generated.json'
 import { mountPage } from './editor/harness.test.helper.js'
 import { TABS } from './editor/Tabs.js'
 import { addText, editorText, englishTexts, setLanguage, text } from './strings.js'
@@ -68,7 +69,9 @@ function shown(root: HTMLElement): string {
 }
 
 /** Words in Latin letters that are names, units or codes, and stay as they are in every language. */
-const KEPT = new Set(['HomeKit', 'ONVIF', 'RTSP', 'FFmpeg', 'MQTT', 'HTTP', 'HTTPS', 'TLS', 'JSON', 'CPU', 'Homebridge', 'UI', 'App', 'Apple', 'TV', 'HomePod', 'iCloud', 'iPhone', 'iPad', 'Watch', 'AAC', 'ELD', 'Opus', 'RTP', 'Mobotix', 'TCP', 'UDP', 'URL', 'IP', 'VLAN', 'USB', 'RE', 'true', 'false', 'kbit', 'fps', 'kHz', 'dB', 'ms', 'MB', 'kB', 'law', 'µ', 'copy', 'tcp', 'rtsp', 'transport', 'http', 'https', 'mp', 'libx', 'H', 'G', 'MP', 'MPEG', 'MJPEG', 'PCM', 'VideoToolbox', 'VAAPI', 'Quick', 'Sync', 'OMX', 'V', 'L', 'admin', 'Docker', 'A', 'JPEG', 'i', 's', 'RTMP', 'RTSPS', 'Camera', 'v'])
+// Brand and model names stay as written: the brands in the camera catalogue, and the search's example.
+const BRANDS = catalog.templates.filter(template => template.trust === 'generic').flatMap(template => template.brand.split(/[^A-Z]+/i))
+const KEPT = new Set([...BRANDS, 'Reolink', 'RLC', 'HomeKit', 'ONVIF', 'RTSP', 'FFmpeg', 'MQTT', 'HTTP', 'HTTPS', 'TLS', 'JSON', 'CPU', 'Homebridge', 'UI', 'App', 'Apple', 'TV', 'HomePod', 'iCloud', 'iPhone', 'iPad', 'Watch', 'AAC', 'ELD', 'Opus', 'RTP', 'Mobotix', 'TCP', 'UDP', 'URL', 'IP', 'VLAN', 'USB', 'RE', 'true', 'false', 'kbit', 'fps', 'kHz', 'dB', 'ms', 'MB', 'kB', 'law', 'µ', 'copy', 'tcp', 'rtsp', 'transport', 'http', 'https', 'mp', 'libx', 'H', 'G', 'MP', 'MPEG', 'MJPEG', 'PCM', 'VideoToolbox', 'VAAPI', 'Quick', 'Sync', 'OMX', 'V', 'L', 'admin', 'Docker', 'A', 'JPEG', 'i', 's', 'RTMP', 'RTSPS', 'Camera', 'v'])
 
 describe('the page in Traditional Chinese', () => {
   let page: Page

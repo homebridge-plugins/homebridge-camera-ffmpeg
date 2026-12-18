@@ -15,7 +15,8 @@ import { PreviewPanel } from '../../PreviewPanel.js'
 import { addText, onvifAddText as t } from '../../strings.js'
 import { addProblems } from '../problems.js'
 
-function Check({ label, hint, checked, disabled = false, onChange }: { label: string, hint?: string, checked: boolean, disabled?: boolean, onChange: (checked: boolean) => void }): JSX.Element {
+/** One thing HomeKit gets from the camera, as a box to tick. */
+export function Check({ label, hint, checked, disabled = false, onChange }: { label: string, hint?: string, checked: boolean, disabled?: boolean, onChange: (checked: boolean) => void }): JSX.Element {
   const id = useId()
   return (
     <div class="form-check cf-check">

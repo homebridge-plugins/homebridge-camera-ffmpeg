@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import type { ComponentChildren } from 'preact'
+
 import type { PreviewEvent } from '../protocol.js'
 import type { SoundContext } from './player/audio.js'
 import type { PlayerOptions } from './player/client.js'
@@ -38,12 +40,13 @@ describe('the preview panel', () => {
 
   const camera: PreviewCamera = { name: 'Garage', videoConfig: { source: '-i rtsp://cam/live' } }
 
-  async function show(shown: PreviewCamera = camera, soundCheck?: { count: number, mode: 'homekit' | 'camera' }, more: PlayerOptions = {}): Promise<void> {
+  async function show(shown: PreviewCamera = camera, soundCheck?: { count: number, mode: 'homekit' | 'camera' }, more: PlayerOptions = {}, extra: { failureActions?: ComponentChildren, restart?: number } = {}): Promise<void> {
     await act(async () => render(
       <PreviewPanel
         host={connected}
         camera={shown}
         soundCheck={soundCheck}
+        {...extra}
         playerOptions={{
           sound: { createContext: () => ({ state: 'suspended', resume: async () => {}, suspend: async () => {}, close: async () => {} }) as unknown as SoundContext },
           players: async () => [{ name: 'browser', stream: 'h264', decoder: 'wasm', probe: async () => true }],
@@ -171,6 +174,17 @@ describe('the preview panel', () => {
     expect(root.querySelector('.cf-preview-output')?.textContent).toBe('Input #0\nmethod DESCRIBE failed: 401 Unauthorized')
     expect(button('Try Again')).toBeDefined()
     expect(button('Copy')).toBeDefined()
+  })
+
+  it('offers other things to try under a failure, and starts again with the camera as it is then', async () => {
+    const offer = <button type="button">Try Another Address</button>
+    await show(camera, undefined, {}, { failureActions: offer, restart: 0 })
+    await play()
+    await send({ t: 'end', reason: 'failed', failure: { kind: 'auth', output: [] } })
+    expect(root.querySelector('[role="alert"] .cf-preview-alternatives')?.textContent).toBe('Try Another Address')
+    await show({ ...camera, videoConfig: { source: '-i rtsp://cam/other' } }, undefined, {}, { failureActions: offer, restart: 1 })
+    await vi.waitFor(() => expect(requests.filter(([path]) => path === PREVIEW_PATHS.start)).toHaveLength(2))
+    expect(requests.filter(([path]) => path === PREVIEW_PATHS.start)[1][1]).toMatchObject({ videoConfig: { source: '-i rtsp://cam/other' } })
   })
 
   it('stops when the camera\'s settings change, and offers to start again', async () => {
