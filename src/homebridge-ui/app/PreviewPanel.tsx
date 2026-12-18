@@ -4,7 +4,7 @@ import type { StreamReport } from '../../ffmpeg/probeTypes.js'
 import type { PreviewMode, PreviewSimulation } from '../protocol.js'
 import type { Host } from './host.js'
 import type { SoundOutput } from './player/audio.js'
-import type { PlayerOptions } from './player/client.js'
+import type { CompatReason, PlayerOptions } from './player/client.js'
 
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
@@ -75,6 +75,27 @@ function SoundMeter({ output, failed }: { output: SoundOutput, failed: boolean }
             </>
           )}
     </span>
+  )
+}
+
+/**
+ * Why the preview is a Compatibility view: the reason, and what it means, a click away. Not a
+ * failure: the camera plays, ten pictures a second.
+ */
+function CompatNotice({ reason, mode }: { reason: CompatReason, mode: PreviewMode }): JSX.Element {
+  const [why, setWhy] = useState(false)
+  const t = previewText.compat
+  return (
+    <div class="alert alert-info cf-alert cf-preview-compat" role="status">
+      <Icon name="info" />
+      <div>
+        {t[reason]}
+        {mode === 'homekit' && ` ${t.realEncoder}`}
+        {' '}
+        <button type="button" class="btn btn-link cf-link" aria-expanded={why} onClick={() => setWhy(!why)}>{t.why}</button>
+        {why && <div class="cf-preview-compat-why">{t.whyText}</div>}
+      </div>
+    </div>
   )
 }
 
@@ -272,8 +293,11 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck
 
   const dim = phase === 'ended' || phase === 'failed' || settingsChanged
 
+  const compatReason = player?.compatReason.value
+
   return (
     <div class="cf-preview" ref={root}>
+      {compatReason && running && !settingsChanged && <CompatNotice reason={compatReason} mode={mode} />}
       <div class={`cf-preview-screen${dim ? ' cf-preview-dim' : ''}${phase === 'failed' && !settingsChanged ? ' cf-preview-has-failure' : ''}`}>
         <canvas ref={canvas} class="cf-preview-canvas" aria-label={camera.name} role="img" />
         {phase === 'playing' && !settingsChanged && (

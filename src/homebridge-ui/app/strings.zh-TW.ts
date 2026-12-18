@@ -525,7 +525,7 @@ export const zhTW: Translation = {
     oneStream: '這台攝影機只提供一個串流。',
     noSound: '無聲音',
     h265Note: 'HomeKit 需要 H.264。Homebridge 會轉換這個串流，因此會使用較多 CPU。若攝影機有 H.264 串流，請選擇它。',
-    onlyH265: '這台攝影機只提供 H.265。HomeKit 需要 H.264，因此 Homebridge 會轉換視訊，相當耗用 CPU；也可以在「視訊」分頁改用顯示晶片轉換。瀏覽器只能播放 H.264，所以預覽只能顯示「HomeKit 收到的畫面」。',
+    onlyH265: '這台攝影機只提供 H.265。HomeKit 需要 H.264，因此 Homebridge 會轉換視訊，相當耗用 CPU；也可以在「視訊」分頁改用顯示晶片轉換。',
     useSnapshot: '使用攝影機的快照網址',
     readingAddresses: '正在讀取串流位址……',
     givenHost: (given, used) => `攝影機回報的位址是 ${given}，Homebridge 可能連不到，因此改用有回應的 ${used}。`,
@@ -537,7 +537,7 @@ export const zhTW: Translation = {
     recording: '使用 HomeKit 安全錄影',
     recordingHint: '需要家庭中樞與 iCloud+ 方案。',
     recordingNeedsTrigger: '請開啟動作感測器或門鈴才能錄影。',
-    previewH265: '這台攝影機傳送 H.265，瀏覽器無法顯示。預覽會顯示「HomeKit 收到的畫面」，也就是經 Homebridge 轉換後的視訊。',
+    previewH265: '這台攝影機傳送 H.265。預覽會顯示「HomeKit 收到的畫面」，也就是經 Homebridge 轉換後的視訊。',
   },
 
   streamText: {
@@ -789,6 +789,14 @@ export const zhTW: Translation = {
       hardware: '瀏覽器本身的視訊解碼器。',
       browser: '在本頁中執行的視訊解碼器。瀏覽器只在 HTTPS 連線下才會把自己的解碼器提供給頁面使用。',
       compat: '由 Homebridge 產生的畫面，每秒約 10 張。只在這個瀏覽器無法自行播放視訊時使用。',
+    },
+    compat: {
+      h265: '這個瀏覽器無法播放攝影機的 H.265 視訊，因此您看到的是相容檢視（每秒 10 張畫面）。',
+      load: '無法載入瀏覽器解碼器，因此您看到的是相容檢視（每秒 10 張畫面）。',
+      slow: '這部裝置解碼視訊的速度不夠快，因此您看到的是相容檢視（每秒 10 張畫面）。',
+      realEncoder: '統計數字來自實際的編碼器。',
+      why: '為什麼？',
+      whyText: '只有在攝影機的 H.265 視訊直接傳送、瀏覽器解碼器無法載入，或這部裝置解碼速度不夠快時，才會使用相容檢視。',
     },
     ended: {
       limit: seconds => `預覽在 ${seconds < 120 ? `${seconds} 秒` : `${Math.round(seconds / 60)} 分鐘`}後停止。`,

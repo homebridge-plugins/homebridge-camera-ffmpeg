@@ -373,6 +373,26 @@
   align-items: start;
 }
 
+/* Why the preview is a Compatibility view, above the picture and the figures. */
+.cf-preview-compat {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 8px;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.cf-preview-compat > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.cf-preview-compat-why {
+  margin-top: 4px;
+  font-size: 0.875em;
+  opacity: 0.85;
+}
+
 .cf-preview-screen {
   position: relative;
   aspect-ratio: 16 / 9;

@@ -35,6 +35,12 @@ export type PreviewPhase = 'idle' | 'loading' | 'connecting' | 'playing' | 'ende
 /** Why the page ended a preview itself: the page was hidden. */
 export type EndReason = PreviewEndReason | 'hidden'
 
+/**
+ * Why the Compatibility view plays: the camera's video is H.265, which no decoder here takes; no
+ * decoder could be loaded; or this device could not decode fast enough, even keyframes only.
+ */
+export type CompatReason = 'h265' | 'load' | 'slow'
+
 export interface PreviewRequest {
   videoConfig: Record<string, unknown>
   mode: PreviewMode
@@ -87,6 +93,8 @@ export class PreviewPlayer {
   readonly soundFormat: Signal<PreviewSoundFormat | undefined> = signal(undefined)
   /** Why the sound cannot be played, when it cannot. */
   readonly soundError: Signal<string | undefined> = signal(undefined)
+  /** Why the Compatibility view plays, when it does. */
+  readonly compatReason: Signal<CompatReason | undefined> = signal(undefined)
   readonly sound: SoundOutput
 
   private backend?: Backend
@@ -138,9 +146,13 @@ export class PreviewPlayer {
       if (run !== this.run) {
         return
       }
-      if (player.fallbackOnly && this.undecoded) {
+      if (player.fallbackOnly && this.undecoded && !this.compatReason.value) {
         // A player loaded and could not decode this stream: the stream is in doubt, not the browser.
         continue
+      }
+      if (player.fallbackOnly) {
+        // Reached in order: every player before it failed to load.
+        this.compatReason.value ??= 'load'
       }
       const backend = this.load(player)
       const ready = await backend.load().catch((error: unknown) => {
@@ -169,6 +181,8 @@ export class PreviewPlayer {
         this.remainingSeconds.value = started.limitSeconds
         this.ackTimer = setInterval(() => {
           this.checkSilent()
+          // Also with no picture coming in: keyframes only can leave seconds between them.
+          this.checkBehind()
           this.acknowledge()
         }, 1000)
         const early = this.early
@@ -185,6 +199,27 @@ export class PreviewPlayer {
   /** The player cannot decode this stream before its first picture: the next one tries. */
   private fallThrough(message: string): void {
     this.undecoded = true
+    this.restartFrom(this.index + 1, message)
+  }
+
+  /**
+   * Hands the preview to the Compatibility view, for one of its reasons; false when there is none,
+   * or it is the one playing.
+   */
+  private switchToCompat(reason: CompatReason): boolean {
+    const index = this.candidates.findIndex(candidate => candidate.fallbackOnly)
+    if (index < 0 || this.player.value?.fallbackOnly) {
+      return false
+    }
+    this.compatReason.value = reason
+    this.keyframesOnly.value = false
+    this.behindSince = undefined
+    this.restartFrom(index, '')
+    return true
+  }
+
+  /** Stops the stream and the player, and starts again with the players from `index` on. */
+  private restartFrom(index: number, message: string): void {
     if (this.id) {
       void this.host.request(PREVIEW_PATHS.stop, { id: this.id }).catch(() => {})
       this.id = undefined
@@ -193,12 +228,15 @@ export class PreviewPlayer {
     this.pieces.clear()
     this.pending = []
     this.firstPostedAt = undefined
+    // The next stream counts its pictures from one again.
     this.lastSent = 0
+    this.lastShown = 0
+    this.shownTimes = []
     this.waitForKey = true
     this.soundFormat.value = undefined
     this.sound.reset()
     this.phase.value = 'loading'
-    void this.tryPlayers(this.run, this.index + 1, message)
+    void this.tryPlayers(this.run, index, message)
   }
 
   /** Stops the preview, if one runs. */
@@ -243,6 +281,7 @@ export class PreviewPlayer {
     this.failure.value = undefined
     this.soundFormat.value = undefined
     this.soundError.value = undefined
+    this.compatReason.value = undefined
     this.sound.reset()
     this.pieces.clear()
     this.early = []
@@ -333,6 +372,9 @@ export class PreviewPlayer {
       case 'end':
         if (event.reason === 'failed') {
           this.id = undefined
+          if (event.failure?.kind === 'h265' && this.switchToCompat('h265')) {
+            return
+          }
           this.fail({ ...event.failure, kind: event.failure?.kind ?? 'unknown' })
         } else {
           this.id = undefined
@@ -448,7 +490,7 @@ export class PreviewPlayer {
       this.waitForKey = true
       this.pending = []
       this.acknowledge()
-    } else if (this.keyframesOnly.value && behindFor > SLOW_FOR_MS) {
+    } else if (this.keyframesOnly.value && behindFor > SLOW_FOR_MS && !this.switchToCompat('slow')) {
       this.fail({ kind: 'slow-browser' })
     }
   }

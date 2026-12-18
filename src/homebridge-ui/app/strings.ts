@@ -579,7 +579,7 @@ export const onvifAddText = {
   oneStream: 'This camera offers one stream.',
   noSound: 'No sound',
   h265Note: 'HomeKit needs H.264. Homebridge will convert it, which uses more CPU. Choose an H.264 stream if the camera has one.',
-  onlyH265: 'This camera offers H.265 only. HomeKit needs H.264, so Homebridge converts the video, which takes a lot of CPU; a graphics chip can do it, on the Video tab. The preview can show only What HomeKit gets, as browsers play H.264 only.',
+  onlyH265: 'This camera offers H.265 only. HomeKit needs H.264, so Homebridge converts the video, which takes a lot of CPU; a graphics chip can do it, on the Video tab.',
   useSnapshot: 'Use the camera\'s snapshot address',
   readingAddresses: 'Reading the stream addresses\u2026',
   givenHost: (given: string, used: string) => `The camera gave its address as ${given}, which may not be reachable from Homebridge, so ${used} is used, where it answered.`,
@@ -591,7 +591,7 @@ export const onvifAddText = {
   recording: 'Record with HomeKit Secure Video',
   recordingHint: 'Needs a home hub and an iCloud+ plan.',
   recordingNeedsTrigger: 'Turn on the motion sensor or the doorbell to record.',
-  previewH265: 'This camera sends H.265, which browsers cannot show. The preview shows What HomeKit gets: the video after Homebridge converts it.',
+  previewH265: 'This camera sends H.265. The preview shows What HomeKit gets: the video after Homebridge converts it.',
 } as const
 
 /** A profile's video, as in "H.264 · 1920 × 1080 · 25 fps · 4096 kbit/s". */
@@ -872,6 +872,15 @@ export const previewText = {
     hardware: 'The browser\'s own video decoder.',
     browser: 'A video decoder that runs in this page. Browsers lend a page their own decoder only over HTTPS.',
     compat: 'Pictures made by Homebridge, about ten a second. Used only when this browser cannot play the video itself.',
+  },
+  /** Why the Compatibility view plays, above the picture. */
+  compat: {
+    h265: 'This browser cannot play the camera\'s H.265 video, so you are seeing a compatibility view (10 pictures a second).',
+    load: 'The browser decoder could not be loaded, so you are seeing a compatibility view (10 pictures a second).',
+    slow: 'This device cannot decode the video fast enough, so you are seeing a compatibility view (10 pictures a second).',
+    realEncoder: 'The statistics are from the real encoder.',
+    why: 'Why?',
+    whyText: 'Compatibility view is only used when the camera\'s H.265 video is passed through, when the browser decoder fails to load, or when this device is too slow to decode.',
   },
   ended: {
     limit: (seconds: number) => `Preview stopped after ${seconds < 120 ? `${seconds} seconds` : `${Math.round(seconds / 60)} minutes`}.`,

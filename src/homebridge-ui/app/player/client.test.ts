@@ -163,6 +163,7 @@ describe('the preview player', () => {
     })
     await player.start(request)
     expect(player.player.value?.name).toBe('compat')
+    expect(player.compatReason.value).toBe('load')
     expect(workers.every(worker => worker.terminated)).toBe(true)
     expect(requests[0]).toEqual([PREVIEW_PATHS.start, { ...request, stream: 'jpeg', sound: [] }])
     send(picture(1, true), picture(3, true))
@@ -174,6 +175,65 @@ describe('the preview player', () => {
     expect(player.sound.heard.value).toBe(true)
     await vi.advanceTimersByTimeAsync(1000)
     expect(requests.at(-1)).toEqual([PREVIEW_PATHS.ack, { id: 'p1', shown: 3, keyframesOnly: false }])
+  })
+
+  it('switches to the Compatibility view when the camera\'s video is H.265', async () => {
+    create([hardware, browser, compat], { decodeJpeg: async () => ({ image: {} as CanvasImageSource, width: 640, height: 360, close: () => {} }) })
+    await player.start(request)
+    send({ id: 'p1', t: 'end', reason: 'failed', failure: { kind: 'h265', output: ['Codec \'hevc\' (173) is not supported by the bitstream filter'] } })
+    await vi.waitFor(() => expect(player.player.value?.name).toBe('compat'))
+    expect(player.compatReason.value).toBe('h265')
+    expect(player.failure.value).toBeUndefined()
+    expect(requests.map(([path, body]) => [path, (body as { stream?: string }).stream])).toEqual([[PREVIEW_PATHS.start, 'h264'], [PREVIEW_PATHS.start, 'jpeg']])
+    send(picture(1, true))
+    await vi.waitFor(() => expect(player.phase.value).toBe('playing'))
+    // A new preview starts with the best player again.
+    await player.start(request)
+    expect(player.player.value?.name).toBe('hardware')
+    expect(player.compatReason.value).toBeUndefined()
+  })
+
+  it('switches to the Compatibility view when even keyframes only are too much, and counts its pictures from one', async () => {
+    create([hardware, browser, compat], { decodeJpeg: async () => ({ image: {} as CanvasImageSource, width: 640, height: 360, close: () => {} }) })
+    await player.start(request)
+    send(picture(1, true))
+    drawn(1)
+    for (let n = 2; n <= 40; n++) {
+      clock += 100
+      send(picture(n, n === 30))
+    }
+    expect(player.keyframesOnly.value).toBe(true)
+    for (let n = 60; n <= 300 && player.player.value?.name === 'hardware'; n += 30) {
+      clock += 1000
+      send(picture(n, true))
+    }
+    await vi.waitFor(() => expect(player.player.value?.name).toBe('compat'))
+    expect(player.compatReason.value).toBe('slow')
+    expect(player.keyframesOnly.value).toBe(false)
+    expect(requests.slice(-2).map(([path, body]) => [path, (body as { stream?: string }).stream])).toEqual([[PREVIEW_PATHS.stop, undefined], [PREVIEW_PATHS.start, 'jpeg']])
+    send(picture(1, true))
+    await vi.waitFor(() => expect(player.phase.value).toBe('playing'))
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(requests.at(-1)).toEqual([PREVIEW_PATHS.ack, { id: 'p1', shown: 1, keyframesOnly: false }])
+  })
+
+  it('finds the decoder too slow while no picture comes in, as keyframes only can leave seconds between them', async () => {
+    create([hardware, browser, compat], { decodeJpeg: async () => ({ image: {} as CanvasImageSource, width: 640, height: 360, close: () => {} }) })
+    await player.start(request)
+    send(picture(1, true))
+    drawn(1)
+    for (let n = 2; n <= 40; n++) {
+      clock += 100
+      send(picture(n, n === 30))
+    }
+    expect(player.keyframesOnly.value).toBe(true)
+    send(picture(60, true))
+    for (let second = 0; second < 8 && player.player.value?.name === 'hardware'; second++) {
+      clock += 1000
+      await vi.advanceTimersByTimeAsync(1000)
+    }
+    await vi.waitFor(() => expect(player.player.value?.name).toBe('compat'))
+    expect(player.compatReason.value).toBe('slow')
   })
 
   it('keeps the Compatibility view out of it when a decoder loaded and could not decode the stream', async () => {

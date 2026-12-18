@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type { PreviewEvent } from '../protocol.js'
 import type { SoundContext } from './player/audio.js'
+import type { PlayerOptions } from './player/client.js'
 import type { FromWorker, ToWorker } from './player/workerProtocol.js'
 import type { PreviewCamera } from './PreviewPanel.js'
 
@@ -37,7 +38,7 @@ describe('the preview panel', () => {
 
   const camera: PreviewCamera = { name: 'Garage', videoConfig: { source: '-i rtsp://cam/live' } }
 
-  async function show(shown: PreviewCamera = camera, soundCheck?: { count: number, mode: 'homekit' | 'camera' }): Promise<void> {
+  async function show(shown: PreviewCamera = camera, soundCheck?: { count: number, mode: 'homekit' | 'camera' }, more: PlayerOptions = {}): Promise<void> {
     await act(async () => render(
       <PreviewPanel
         host={connected}
@@ -50,6 +51,7 @@ describe('the preview panel', () => {
             worker = new FakeWorker()
             return worker as unknown as Worker
           },
+          ...more,
         }}
       />,
       root,
@@ -226,6 +228,38 @@ describe('the preview panel', () => {
     })
     await send({ t: 'sound-format', format: { codec: 'pcm', sampleRate: 16000, channels: 1 } })
     expect(document.activeElement).toBe(root.querySelector('[role="meter"]'))
+  })
+
+  it('says why it shows the Compatibility view, and what that view is for', async () => {
+    await show(camera, undefined, {
+      players: async () => [
+        { name: 'browser', stream: 'h264', decoder: 'wasm', probe: async () => true },
+        { name: 'compat', stream: 'jpeg', fallbackOnly: true, probe: async () => true },
+      ],
+      decodeJpeg: async () => ({ image: {} as CanvasImageSource, width: 640, height: 360, close: () => {} }),
+    })
+    await act(async () => {
+      button('Start Preview')!.click()
+    })
+    await vi.waitFor(() => expect(requests.some(([path]) => path === PREVIEW_PATHS.start)).toBe(true))
+    await send({ t: 'end', reason: 'failed', failure: { kind: 'h265', output: [] } })
+    await vi.waitFor(() => expect(requests.filter(([path]) => path === PREVIEW_PATHS.start)).toHaveLength(2))
+    expect(requests.at(-1)![1]).toMatchObject({ stream: 'jpeg', sound: [] })
+    await send({ t: 'video', n: 1, key: true, i: 0, of: 1, at: 0, data: 'AAAB' })
+    await vi.waitFor(() => expect(root.querySelector('.cf-chip-live')).not.toBeNull())
+    const notice = root.querySelector('.cf-preview-compat')!
+    expect(notice.getAttribute('role')).toBe('status')
+    expect(notice.textContent).toBe('This browser cannot play the camera\'s H.265 video, so you are seeing a compatibility view (10 pictures a second). The statistics are from the real encoder. Why?')
+    expect(root.querySelector('.cf-preview-bottom')!.textContent).toContain('Compatibility view')
+    await act(async () => {
+      button('Why?')!.click()
+    })
+    expect(button('Why?')!.getAttribute('aria-expanded')).toBe('true')
+    expect(notice.textContent).toContain('Compatibility view is only used when the camera\'s H.265 video is passed through')
+    await act(async () => {
+      button('Stop')!.click()
+    })
+    expect(root.querySelector('.cf-preview-compat')).toBeNull()
   })
 
   it('shows the figures the server sends', async () => {
