@@ -5,6 +5,9 @@
  * Types and plain data only, apart from the error class: the settings page imports this file too.
  */
 
+/** The camera's clock is this far off before the page says so. */
+export const CLOCK_NOTICE_MS = 5 * 60_000
+
 /** The usual address of a camera's device service, at a host and port. */
 export function deviceServiceAddress(host: string, port?: number | string): string {
   const bracketed = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
@@ -68,8 +71,8 @@ export type OnvifAuth = 'none' | 'ws-security' | 'digest'
 
 /** What signing in found. */
 export interface OnvifSession {
-  /** The camera's clock minus this computer's, in milliseconds. */
-  clockOffsetMs: number
+  /** The camera's clock minus this computer's, in milliseconds; unknown when it would not say. */
+  clockOffsetMs?: number
   auth: OnvifAuth
   device: OnvifDeviceInfo
   services: OnvifServices

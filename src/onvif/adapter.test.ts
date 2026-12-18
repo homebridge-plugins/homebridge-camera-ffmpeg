@@ -3,12 +3,14 @@ import type { AddressInfo } from 'node:net'
 import type { OnvifConnection, OnvifStep } from './client.js'
 import type { FakeDevice, FakeDeviceOptions } from './fakeDevice.test.helper.js'
 
+import { Buffer } from 'node:buffer'
+import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { onvifClient } from './adapter.js'
-import { deviceServiceAddress, OnvifFailure } from './client.js'
+import { CLOCK_NOTICE_MS, deviceServiceAddress, OnvifFailure } from './client.js'
 import { MAIN_H264, MAIN_H265, startFakeDevice, SUB_H264, SUB_H265 } from './fakeDevice.test.helper.js'
 
 // A password no message, answer or error may ever show.
@@ -55,14 +57,82 @@ describe('signing in', () => {
       { token: 'Profile_1', name: 'mainStream', video: { codec: 'H264', width: 1920, height: 1080, fps: 25, kbps: 4096 }, audio: { codec: 'AAC', sampleRate: 16000 } },
       { token: 'Profile_2', name: 'subStream', video: { codec: 'H264', width: 640, height: 360, fps: 15, kbps: 512 }, audio: { codec: 'AAC', sampleRate: 16000 } },
     ])
-    expect(Math.abs(session.clockOffsetMs)).toBeLessThan(2000)
+    expect(Math.abs(session.clockOffsetMs!)).toBeLessThan(2000)
     expect(fake.requests.some(request => request.digest)).toBe(false)
     expect(JSON.stringify(session)).not.toContain(PASSWORD)
+  })
+
+  it('answers HTTP Digest when the camera asks for it, and then stops sending the token', async () => {
+    const fake = await device({ auth: 'digest' })
+    const connection = await signIn(fake)
+    expect(connection.session.auth).toBe('digest')
+    const firstDigest = fake.requests.findIndex(request => request.digest)
+    expect(firstDigest).toBeGreaterThan(0)
+    expect(fake.requests.slice(firstDigest + 1).filter(request => request.wsSecurity)).toEqual([])
+    await connection.streamUri('Profile_1')
+    expect(fake.requests.at(-1)).toMatchObject({ operation: 'GetStreamUri', digest: true, wsSecurity: false })
+  })
+
+  it('signs in with Digest alone when the camera refuses Digest beside a token', async () => {
+    const fake = await device({ auth: 'digest-strict' })
+    const connection = await signIn(fake)
+    expect(connection.session.auth).toBe('digest')
+    const answered = fake.requests.filter(request => request.answered && request.operation !== 'GetSystemDateAndTime')
+    expect(answered.length).toBeGreaterThan(0)
+    expect(answered.every(request => request.digest && !request.wsSecurity)).toBe(true)
+  })
+
+  it.each(['ws', 'digest', 'digest-strict'] as const)('says the camera refused a wrong password (%s), after trying both ways', async (auth) => {
+    const fake = await device({ auth })
+    const failure = await refusal(signIn(fake, 'wrong'))
+    expect(failure.kind).toBe('auth')
+    expect(failure.message).toBe('The camera refused the user name or password.')
+    const tries = fake.requests.filter(request => request.operation === 'GetDeviceInformation')
+    expect(tries.some(request => request.wsSecurity)).toBe(true)
+    expect(tries.some(request => !request.wsSecurity)).toBe(true)
+  })
+
+  it('dates its token by the camera\'s clock, two hours off, and says how far off it is', async () => {
+    const skew = (2 * 60 + 13) * 60_000
+    const fake = await device({ auth: 'ws', clockSkewMs: skew })
+    const connection = await signIn(fake)
+    expect(Math.abs(connection.session.clockOffsetMs! - skew)).toBeLessThan(2000)
+    expect(Math.abs(connection.session.clockOffsetMs!)).toBeGreaterThan(CLOCK_NOTICE_MS)
+  })
+
+  it('the pretend camera refuses a token dated by this computer\'s clock when its own is two hours off', async () => {
+    // Without this, the test above would pass for a client that ignores the clock.
+    const fake = await device({ auth: 'ws', clockSkewMs: 2 * 3600_000 })
+    const nonce = randomBytes(16)
+    const created = new Date().toISOString()
+    const digest = createHash('sha1').update(Buffer.concat([nonce, Buffer.from(created), Buffer.from(PASSWORD)])).digest('base64')
+    const body = `<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Header><Security><UsernameToken><Username>admin</Username><Password>${digest}</Password>`
+      + `<Nonce>${nonce.toString('base64')}</Nonce><Created>${created}</Created></UsernameToken></Security></s:Header>`
+      + `<s:Body><GetDeviceInformation xmlns="http://www.onvif.org/ver10/device/wsdl"/></s:Body></s:Envelope>`
+    const response = await fetch(fake.address, { method: 'POST', body, headers: { 'Content-Type': 'application/soap+xml' } })
+    expect(response.status).toBe(400)
+    expect(await response.text()).toContain('NotAuthorized')
   })
 
   it('reads the time with a password when the camera will not tell it without one', async () => {
     const fake = await device({ auth: 'ws', dateTimeNeedsAuth: true })
     const connection = await signIn(fake)
+    expect(connection.session.device.model).toBe('Cam 1000')
+  })
+
+  it('reads a refusal written as gSOAP writes it, sent with HTTP 400, as TP-Link cameras do', async () => {
+    const fake = await device({ auth: 'ws', gsoap: true })
+    const failure = await refusal(signIn(fake, 'wrong'))
+    expect(failure.kind).toBe('auth')
+    const connection = await signIn(fake)
+    expect(connection.session.device.model).toBe('Cam 1000')
+    expect((await refusal(connection.streamUri('Nope'))).message).toBe('The camera refused the stream address (ter:InvalidArgVal/ter:NoProfile).')
+  })
+
+  it('signs in on this computer\'s clock when the camera will not tell its time', async () => {
+    const fake = await device({ auth: 'ws', gsoap: true, dateTimeNeedsAuth: true })
+    const connection = await signIn(fake)
+    expect(connection.session.clockOffsetMs).toBeUndefined()
     expect(connection.session.device.model).toBe('Cam 1000')
   })
 
@@ -177,6 +247,7 @@ describe('checking an address', () => {
 
   it('counts a camera that wants a password even for its time', async () => {
     expect(await onvifClient.check((await device({ dateTimeNeedsAuth: true })).address)).toEqual({})
+    expect(await onvifClient.check((await device({ dateTimeNeedsAuth: true, gsoap: true })).address)).toEqual({})
     expect(await onvifClient.check((await device({ auth: 'digest', dateTimeNeedsAuth: true })).address)).toEqual({})
   })
 

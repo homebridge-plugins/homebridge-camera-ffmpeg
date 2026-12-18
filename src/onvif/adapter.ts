@@ -40,8 +40,21 @@ function tidy(text: unknown): string {
   return typeof text === 'string' ? text.replace(/[^\w:/. -]/g, '').slice(0, 80) : ''
 }
 
+/**
+ * The text of a SOAP fault the package took for a web page. onvif 1.1.1 looks for an Envelope or
+ * a Fault under a prefix with no hyphen in it, so a fault under gSOAP's SOAP-ENV: (TP-Link cameras
+ * and many others) sent with an HTTP error status is not SOAP to it.
+ */
+function unreadFault(error: unknown): string | undefined {
+  return error instanceof OnvifResponseError && typeof error.xml === 'string' && /<\s*[\w.-]+:Fault[\s>]/.test(error.xml) ? error.xml : undefined
+}
+
+function isNotAuthorizedFault(error: unknown): boolean {
+  return isSenderNotAuthorizedFault(error) || /NotAuthorized/i.test(unreadFault(error) ?? '')
+}
+
 function isAuthFailure(error: unknown): boolean {
-  return error instanceof OnvifAuthError || isSenderNotAuthorizedFault(error)
+  return error instanceof OnvifAuthError || isNotAuthorizedFault(error)
 }
 
 /**
@@ -64,6 +77,11 @@ function failure(error: unknown, url: URL, call: string): OnvifFailure {
     return code === 'ETIMEDOUT'
       ? new OnvifFailure('timeout', `The camera did not answer at ${at}.`)
       : new OnvifFailure('unreachable', `Nothing answered at ${at}${code ? ` (${code})` : ''}.`)
+  }
+  const fault = unreadFault(error)
+  if (fault !== undefined) {
+    const why = tidy(/<[\w.-]+:Subcode>\s*<[\w.-]+:Value>([^<]*)</.exec(fault)?.[1])
+    return new OnvifFailure('refused', `The camera refused ${call}${why ? ` (${why})` : ''}.`)
   }
   if (error instanceof OnvifParseError || error instanceof OnvifResponseError) {
     return new OnvifFailure('not-onvif', `${at} answered, but not as an ONVIF device.`)
@@ -161,11 +179,26 @@ function newOnvif(url: URL, target: OnvifTarget, wsSecurity: boolean): Onvif {
   })
 }
 
+/**
+ * Notes when the package answers an HTTP 401 with Digest, and from then on leaves the
+ * WS-UsernameToken out: ONVIF's Core spec says a client should not sign in both ways at once.
+ */
+function watchDigest(onvif: Onvif, onDigest: () => void): void {
+  onvif.on(Onvif.RAW_REQUEST, (_body, options) => {
+    const headers = options.headers as Record<string, unknown> | ReadonlyArray<string> | undefined
+    const authorization = headers && !Array.isArray(headers) ? (headers as Record<string, unknown>).authorization : undefined
+    if (typeof authorization === 'string' && /^Digest\s/i.test(authorization)) {
+      onvif.useWSSecurity = false
+      onDigest()
+    }
+  })
+}
+
 class AdapterConnection implements OnvifConnection {
   constructor(
     private readonly onvif: Onvif,
     private readonly url: URL,
-    readonly session: { clockOffsetMs: number, auth: OnvifAuth, device: OnvifDeviceInfo, services: OnvifServices, profiles: Array<OnvifProfile> },
+    readonly session: { clockOffsetMs?: number, auth: OnvifAuth, device: OnvifDeviceInfo, services: OnvifServices, profiles: Array<OnvifProfile> },
     /** The profiles only Media2 knows; the others are asked through Media1. */
     private readonly media2Only: ReadonlySet<string>,
   ) {}
@@ -270,16 +303,42 @@ async function readServices(onvif: Onvif): Promise<OnvifServices> {
 
 async function connect(target: OnvifTarget, onStep?: (step: OnvifStep) => void): Promise<OnvifConnection> {
   const url = deviceUrl(target.address)
-  const onvif = newOnvif(url, target, true)
+  let digest = false
+  let onvif = newOnvif(url, target, true)
+  watchDigest(onvif, () => (digest = true))
   let call = 'the time'
   try {
     // First, and without signing in where the camera allows: the clock, to date the sign-in token.
-    const time = await onvif.getSystemDateAndTime()
-    const clockOffsetMs = time.dateTime.getTime() - Date.now()
+    let clockOffsetMs: number | undefined
+    try {
+      const time = await onvif.getSystemDateAndTime()
+      clockOffsetMs = time.dateTime.getTime() - Date.now()
+    } catch (error) {
+      // The package asks again with the token when a camera refuses, unless it did not see the
+      // refusal (see unreadFault). Either way the camera answered: sign in on this computer's clock.
+      if (!target.username || !isAuthFailure(error)) {
+        throw error
+      }
+    }
     onStep?.('reached')
     call = 'the device information'
-    const info: Raw = await onvif.device.getDeviceInformation()
-    const auth: OnvifAuth = target.username ? 'ws-security' : 'none'
+    let info: Raw
+    try {
+      info = await onvif.device.getDeviceInformation()
+    } catch (error) {
+      if (!target.username || !isAuthFailure(error)) {
+        throw error
+      }
+      // Some cameras that want HTTP Digest refuse a request that also carries the token, which is
+      // how the package sends its first Digest answer. Ask once more with Digest alone.
+      const timeShift = onvif.timeShift
+      await onvif.close()
+      onvif = newOnvif(url, target, false)
+      onvif.timeShift = timeShift
+      watchDigest(onvif, () => (digest = true))
+      info = await onvif.device.getDeviceInformation()
+    }
+    const auth: OnvifAuth = !target.username ? 'none' : digest ? 'digest' : onvif.useWSSecurity ? 'ws-security' : 'none'
     onStep?.('signed-in')
     call = 'the services'
     const services = await readServices(onvif)
@@ -300,7 +359,7 @@ async function connect(target: OnvifTarget, onStep?: (step: OnvifStep) => void):
       throw new OnvifFailure('no-video', 'This device has no video stream.')
     }
     onStep?.('streams')
-    return new AdapterConnection(onvif, url, { clockOffsetMs, auth, device, services, profiles }, media2Only)
+    return new AdapterConnection(onvif, url, { ...(clockOffsetMs !== undefined && { clockOffsetMs }), auth, device, services, profiles }, media2Only)
   } catch (error) {
     await onvif.close().catch(() => {})
     throw failure(error, url, call)
@@ -317,7 +376,7 @@ async function check(address: string, timeout?: number): Promise<{ clockOffsetMs
     // A camera that wants a password even for its time is still an ONVIF camera: it refuses with
     // an ONVIF fault, or asks for HTTP Digest at its device service address. A web page that asks
     // for a password some other way is not.
-    if (isSenderNotAuthorizedFault(error) || (error instanceof OnvifAuthError && !/not found/i.test(error.message))) {
+    if (isNotAuthorizedFault(error) || (error instanceof OnvifAuthError && !/not found/i.test(error.message))) {
       return {}
     }
     throw failure(error, url, 'the time')

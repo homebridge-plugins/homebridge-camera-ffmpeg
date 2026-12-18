@@ -65,6 +65,8 @@ export interface FakeDeviceOptions {
   notOnvif?: boolean
   /** Answer GetProfiles with nothing at all. */
   noVideo?: boolean
+  /** Write SOAP as gSOAP does, under SOAP-ENV:, as TP-Link cameras do. */
+  gsoap?: boolean
 }
 
 export interface FakeRequest {
@@ -307,7 +309,7 @@ export async function startFakeDevice(options: FakeDeviceOptions = {}): Promise<
       requests.push(record)
       const send = (status: number, body: string, headers: Record<string, string> = {}): void => {
         response.writeHead(status, { 'Content-Type': 'application/soap+xml; charset=utf-8', ...headers })
-        response.end(body)
+        response.end(options.gsoap ? body.replace(/<(\/?)s:/g, '<$1SOAP-ENV:').replace(/xmlns:s=/g, 'xmlns:SOAP-ENV=').replace(/>s:Sender</g, '>SOAP-ENV:Sender<') : body)
       }
       if (options.notOnvif) {
         response.writeHead(200, { 'Content-Type': 'text/html' })
