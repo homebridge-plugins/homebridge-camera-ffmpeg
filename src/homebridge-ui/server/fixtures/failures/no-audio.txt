@@ -1,0 +1,8 @@
+[info] ffmpeg version 8.0-homebridge-darwin-arm64 Copyright (c) 2000-2025 the FFmpeg developers
+[info] Input #0, h264, from 'cam-720p-2m.h264':
+[info]   Duration: N/A, bitrate: N/A
+[info]   Stream #0:0: Video: h264 (Main), yuv420p(progressive), 1280x720 [SAR 1:1 DAR 16:9], 25 fps, 60 tbr, 1200k tbn
+[info] Output #1, null, to 'pipe:':
+[out#1/null @ 0x79430340c0] [error] Output file does not contain any stream
+[error] Error opening output file -.
+[fatal] Error opening output files: Invalid argument

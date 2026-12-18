@@ -1,0 +1,4 @@
+[tcp @ 0x770f070000] [error] Connection to tcp://192.0.2.10:554?timeout=3000000 failed: Operation timed out
+[in#0 @ 0x770ec24000] [error] Error opening input: Operation timed out
+[error] Error opening input file rtsp://192.0.2.10:554/live.
+[fatal] Error opening input files: Operation timed out

@@ -237,7 +237,7 @@ describe('the preview', () => {
     const previews = service()
     await previews.start(body('fake://fail'))
     await vi.waitFor(() => expect(ended()).toBeDefined())
-    expect(ended()).toMatchObject({ reason: 'failed', failure: { exit: { code: 1, signal: null } } })
+    expect(ended()).toMatchObject({ reason: 'failed', failure: { exit: { code: 1, signal: null }, kind: 'auth', line: 'Error opening input: Server returned 401 Unauthorized (authorization failed)' } })
     const output = ended()!.failure!.output
     expect(output.at(-1)).toContain('401 Unauthorized')
     expect(output.join('\n')).toContain('rtsp://admin:***@camera/live')
@@ -248,7 +248,7 @@ describe('the preview', () => {
     const previews = service({ firstPictureMs: 300 })
     await previews.start(body('fake://silent'))
     await vi.waitFor(() => expect(ended()).toBeDefined(), { timeout: 2000 })
-    expect(ended()!.failure).toMatchObject({ noPicture: { connected: true, seconds: 0.3 } })
+    expect(ended()!.failure).toMatchObject({ noPicture: { connected: true, seconds: 0.3 }, kind: 'no-picture' })
     await vi.waitFor(() => expect(runningFfmpegCount()).toBe(0))
   })
 
@@ -258,7 +258,7 @@ describe('the preview', () => {
     services.push(previews)
     await previews.start(body('fake://stream'))
     await vi.waitFor(() => expect(ended()).toBeDefined())
-    expect(ended()!.failure!.exit!.error).toContain('ENOENT')
+    expect(ended()!.failure).toMatchObject({ kind: 'ffmpeg-missing', path: join(dir, 'missing') })
   })
 
   it('leaves no FFmpeg behind when the server closes, not even one that ignores a request to stop', async () => {

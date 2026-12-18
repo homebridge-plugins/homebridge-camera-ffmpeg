@@ -1,0 +1,4 @@
+[rtsp @ 0x787ac50000] [error] method DESCRIBE failed: 453 Not Enough Bandwidth
+[in#0 @ 0x787ac4c000] [error] Error opening input: Server returned 4XX Client Error, but not one of 40{0,1,3,4}
+[error] Error opening input file rtsp://127.0.0.1:18554/453.
+[fatal] Error opening input files: Server returned 4XX Client Error, but not one of 40{0,1,3,4}

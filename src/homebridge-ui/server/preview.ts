@@ -28,6 +28,7 @@ import { FfmpegRun } from '../../ffmpegRunner.js'
 import { redactCredentials } from '../../logger.js'
 import { PLATFORM_NAME } from '../../settings.js'
 import { AccessUnitSplitter, base64Chunks, MatroskaSoundReader } from './bitstream.js'
+import { classifyFailure } from './failures.js'
 
 export const PREVIEW_LIMITS = {
   /** How long a preview runs, and how much longer each extension makes it. */
@@ -143,7 +144,7 @@ class PreviewSession {
 
   constructor(
     private readonly body: PreviewStartBody,
-    ffmpegPath: string,
+    private readonly ffmpegPath: string,
     private readonly limits: PreviewLimits,
     private readonly send: (event: PreviewEvent) => boolean,
     private readonly onEnd: (session: PreviewSession) => void,
@@ -230,7 +231,10 @@ class PreviewSession {
   }
 
   private fail(failure: Omit<PreviewFailure, 'output'>): void {
-    this.end('failed', { ...failure, output: [...this.output] })
+    const found: PreviewFailure = { ...failure, output: [...this.output] }
+    const videoConfig = this.body.videoConfig as VideoConfig
+    const classified = classifyFailure(found, { source: String(videoConfig.source), ffmpegPath: this.ffmpegPath, mode: this.body.mode, audio: !!videoConfig.audio })
+    this.end('failed', { ...found, ...classified })
   }
 
   private stderrLine(raw: string): void {

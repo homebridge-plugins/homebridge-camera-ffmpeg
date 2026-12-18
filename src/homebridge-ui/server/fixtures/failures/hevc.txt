@@ -1,0 +1,18 @@
+[info] ffmpeg version 8.0-homebridge-darwin-arm64 Copyright (c) 2000-2025 the FFmpeg developers
+[aist#0:1/pcm_mulaw @ 0x790f018480] [warning] Guessed Channel Layout: mono
+[info] Input #0, matroska,webm, from 'cam-hevc-mulaw.mkv':
+[info]   Metadata:
+[info]     ENCODER         : Lavf62.3.100
+[info]   Duration: 00:00:20.00, start: 0.000000, bitrate: 1749 kb/s
+[info]   Stream #0:0: Video: hevc (Main), yuv420p(tv, progressive), 1280x720 [SAR 1:1 DAR 16:9], 15 fps, 15 tbr, 1k tbn
+[info]     Metadata:
+[info]       ENCODER         : Lavc62.11.100 libx265
+[info]       DURATION        : 00:00:20.000000000
+[info]   Stream #0:1: Audio: pcm_mulaw ([7][0][0][0] / 0x0007), 8000 Hz, mono, s16, 64 kb/s
+[info]     Metadata:
+[info]       ENCODER         : Lavc62.11.100 pcm_mulaw
+[info]       DURATION        : 00:00:20.000000000
+[h264_metadata @ 0x790f01c0a0] [error] Codec 'hevc' (173) is not supported by the bitstream filter 'h264_metadata'. Supported codecs are: h264 (27) 
+[vost#0:0/copy @ 0x790ecb0000] [error] Error initializing bitstream filter: h264_metadata
+[error] Error opening output file pipe:1.
+[fatal] Error opening output files: Invalid argument

@@ -1,0 +1,4 @@
+[rtsp @ 0x76f4c44000] [error] method DESCRIBE failed: 404 Not Found
+[in#0 @ 0x76f5024000] [error] Error opening input: Server returned 404 Not Found
+[error] Error opening input file rtsp://admin:secret@127.0.0.1:18554/404.
+[fatal] Error opening input files: Server returned 404 Not Found

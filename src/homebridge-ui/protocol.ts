@@ -68,6 +68,25 @@ export interface PreviewIdBody {
  */
 export type PreviewEndReason = 'stopped' | 'limit' | 'heartbeat' | 'replaced' | 'finished' | 'failed'
 
+/**
+ * Why a preview failed. `slow-browser` is the page's own finding; the server finds the others in
+ * FFmpeg's output.
+ */
+export type FailureKind
+  = | 'ffmpeg-missing'
+    | 'auth'
+    | 'unreachable'
+    | 'not-found'
+    | 'busy'
+    | 'encoder'
+    | 'h265'
+    | 'not-h264'
+    | 'no-sound'
+    | 'unreadable'
+    | 'no-picture'
+    | 'slow-browser'
+    | 'unknown'
+
 export interface PreviewFailure {
   /** FFmpeg's exit, when it exited. */
   exit?: { code: number | null, signal: string | null, error?: string }
@@ -75,6 +94,17 @@ export interface PreviewFailure {
   noPicture?: { connected: boolean, seconds: number }
   /** The last lines FFmpeg wrote, passwords hidden. */
   output: Array<string>
+  kind?: FailureKind
+  /** The line of FFmpeg's output that says it best. */
+  line?: string
+  /** The camera's address, as host:port, for `unreachable`. */
+  host?: string
+  /** The encoder FFmpeg lacks, for `encoder`. */
+  encoder?: string
+  /** What the camera sends instead of H.264, for `not-h264`. */
+  codec?: string
+  /** The FFmpeg that was not found, for `ffmpeg-missing`. */
+  path?: string
 }
 
 /** How the sound arrives: as packets of a codec the page decodes, or as PCM. */

@@ -1,0 +1,4 @@
+[http @ 0x79c50070c0] [warning] HTTP error 401 Unauthorized
+[in#0 @ 0x79c4c44000] [error] Error opening input: Server returned 401 Unauthorized (authorization failed)
+[error] Error opening input file http://admin:secret@127.0.0.1:18555/401.
+[fatal] Error opening input files: Server returned 401 Unauthorized (authorization failed)
