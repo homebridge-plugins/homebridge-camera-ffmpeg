@@ -31,6 +31,19 @@ describe('adding a camera by its model', () => {
   const row = (label: string): HTMLElement => [...page.root.querySelectorAll<HTMLElement>('.cf-model-row')].find(item => item.querySelector('.cf-model-name')?.textContent === label)!
   const result = (): string => page.root.querySelector('.cf-model-result')?.textContent ?? ''
 
+  it('offers entering the address once: in the results while they are listed, as its own card otherwise', async () => {
+    page = await mountPage(CONFIG)
+    const card = (): Element | null => page.root.querySelector('.cf-add-route')
+    await page.click(page.button(text.addCamera)!)
+    expect(card()?.textContent).toContain(addText.manualTitle)
+    await page.type(page.field(t.searchLabel), 'reolink 410')
+    expect(card()).toBeNull()
+    expect(page.root.querySelectorAll('.cf-model-more-row')).toHaveLength(2)
+    expect(page.button(t.enterYourself)).toBeDefined()
+    await page.type(page.field(t.searchLabel), '')
+    expect(card()?.textContent).toContain(addText.manualTitle)
+  })
+
   it('finds the model, fills in its address and adds the camera', async () => {
     page = await mountPage(CONFIG)
     await search('reolink 410')

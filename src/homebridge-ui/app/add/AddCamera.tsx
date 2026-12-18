@@ -10,6 +10,7 @@ import { useEffect, useId, useState } from 'preact/hooks'
 
 import { addCamera, cameraList } from '../../../config/patch.js'
 import { serializeSource } from '../../../config/sourceParser.js'
+import { useCatalog } from '../catalog/load.js'
 import { ChipBar } from '../editor/ChipBar.js'
 import { Field } from '../editor/rows.js'
 import { blankAddress, StreamAddress } from '../editor/StreamAddress.js'
@@ -32,6 +33,8 @@ function Start({ query, onQuery, onModel, onOnvif, onManual, onCancel }: {
   onManual: () => void
   onCancel: () => void
 }): JSX.Element {
+  // While search results are listed, their last row offers the same way in (S05).
+  const listing = typeof useCatalog() === 'object' && query.trim() !== ''
   return (
     <>
       <div class="cf-add-search">
@@ -43,17 +46,19 @@ function Start({ query, onQuery, onModel, onOnvif, onManual, onCancel }: {
         <button type="button" class="btn btn-primary cf-button" onClick={onOnvif}>{onvifAddText.routeButton}</button>
       </div>
       <ModelSearch query={query} onQuery={onQuery} onChoose={onModel} onManual={onManual} />
-      <div class="cf-add-route">
-        <span class="cf-add-route-icon"><Icon name="keyboard" size={24} /></span>
-        <div class="cf-add-route-text">
-          <div class="cf-add-route-title">{t.manualTitle}</div>
-          <div class="cf-row-hint">{t.manualHint}</div>
+      {!listing && (
+        <div class="cf-add-route">
+          <span class="cf-add-route-icon"><Icon name="keyboard" size={24} /></span>
+          <div class="cf-add-route-text">
+            <div class="cf-add-route-title">{t.manualTitle}</div>
+            <div class="cf-row-hint">{t.manualHint}</div>
+          </div>
+          <button type="button" class="btn btn-link cf-add-route-go" onClick={onManual}>
+            {t.enterManually}
+            <Icon name="chevronRight" />
+          </button>
         </div>
-        <button type="button" class="btn btn-link cf-add-route-go" onClick={onManual}>
-          {t.enterManually}
-          <Icon name="chevronRight" />
-        </button>
-      </div>
+      )}
       <div class="cf-add-foot">
         <button type="button" class="cf-link" onClick={onCancel}>{t.cancel}</button>
       </div>
