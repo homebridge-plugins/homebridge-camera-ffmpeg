@@ -9,6 +9,7 @@ markdown: CommonMarkGhPages
 theme: minima
 
 header_pages:
+  - settings.md
   - configuration.md
   - automation.md
   - configs.md
