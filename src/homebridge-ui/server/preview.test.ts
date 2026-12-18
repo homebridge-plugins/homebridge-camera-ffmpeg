@@ -73,7 +73,7 @@ if (source === 'fake://undecodable') {
 }
 if (source === 'fake://stream' || source === 'fake://mulaw') {
   process.stderr.write(fs.readFileSync(${JSON.stringify(join(ffmpegFixtures, 'homekit-h264-aac.stderr.txt'))}))
-  const video = fs.readFileSync(${JSON.stringify(fixtures)} + (args.includes('hevc') ? 'testsrc-aud.hevc' : 'testsrc-aud.h264'))
+  const video = fs.readFileSync(${JSON.stringify(fixtures)} + (args.includes('hevc') ? 'testsrc-aud.hevc' : args.includes('mp4') ? 'testsrc.fmp4' : 'testsrc-aud.h264'))
   const sound = fs.readFileSync(${JSON.stringify(fixtures)} + (source === 'fake://mulaw' ? 'sine-mulaw.mka' : 'sine-opus.mka'))
   if (args.includes('pipe:4')) write(4, sound)
   let loops = 0
@@ -300,6 +300,20 @@ describe('the preview', () => {
     expect(of('video').slice(0, 10).map(event => [event.n, event.key, Buffer.from(event.data, 'base64')[4]! >> 1])).toEqual(
       Array.from({ length: 10 }, (_, i) => [i + 1, i % 5 === 0, 35]),
     )
+    previews.stop({ id: started.id })
+  })
+
+  it('sends fragmented MP4 a fragment at a time, the init segment with the first, and the sound as PCM', async () => {
+    const previews = service()
+    const videoConfig = { audio: true }
+    const started = await previews.start(body('fake://stream', videoConfig, { stream: 'fmp4', sound: [] }))
+    await vi.waitFor(() => expect(of('video').length).toBeGreaterThanOrEqual(20))
+    expect(JSON.parse(readFileSync(argsFile, 'utf8'))).toEqual(previewCommand({ source: '-i fake://stream', ...videoConfig }, { mode: 'homekit', simulate: 'away', format: 'fmp4' }).args)
+    const box = (event: { data: string }) => Buffer.from(event.data, 'base64').toString('latin1', 4, 8)
+    expect(of('video').slice(0, 20).map(event => [event.n, event.key, box(event)])).toEqual(
+      Array.from({ length: 20 }, (_, i) => [i + 1, i % 10 === 0, i === 0 ? 'ftyp' : 'moof']),
+    )
+    expect(of('sound-format')).toEqual([{ id: started.id, t: 'sound-format', format: { codec: 'pcm', sampleRate: 16000, channels: 1 } }])
     previews.stop({ id: started.id })
   })
 

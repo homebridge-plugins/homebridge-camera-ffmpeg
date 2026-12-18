@@ -348,6 +348,14 @@ describe('preview', () => {
     expect(previewCommand({ source, audio: true, mapvideo: '0:0', mapaudio: '0:2' }, { mode: 'camera', simulate: 'phone', format: 'jpeg' })).toMatchSnapshot()
   })
 
+  it('what HomeKit gets, as fragmented MP4 for the built-in player, with Opus sound', () => {
+    expect(previewCommand({ source, audio: true, acodec: 'libopus' }, { mode: 'homekit', simulate: 'away', format: 'fmp4' })).toMatchSnapshot()
+  })
+
+  it('camera stream only, as fragmented MP4 for the built-in player, with sound', () => {
+    expect(previewCommand({ source, audio: true }, { mode: 'camera', simulate: 'phone', format: 'fmp4' })).toMatchSnapshot()
+  })
+
   it('camera stream only, its H.265 as it is for a browser that decodes it, with sound', () => {
     expect(previewCommand({ source, audio: true }, { mode: 'camera', simulate: 'away', format: 'h265' })).toMatchSnapshot()
   })

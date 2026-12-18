@@ -31,7 +31,7 @@ import { ProgressReader, StreamReportReader, stripLogPrefix } from '../../ffmpeg
 import { FfmpegRun } from '../../ffmpegRunner.js'
 import { redactCredentials } from '../../logger.js'
 import { PLATFORM_NAME } from '../../settings.js'
-import { AccessUnitSplitter, base64Chunks, MatroskaSoundReader, MultipartJpegSplitter } from './bitstream.js'
+import { AccessUnitSplitter, base64Chunks, MatroskaSoundReader, Mp4FragmentSplitter, MultipartJpegSplitter } from './bitstream.js'
 import { classifyFailure } from './failures.js'
 
 export const PREVIEW_LIMITS = {
@@ -144,7 +144,7 @@ class PreviewSession {
   private readonly report = new StreamReportReader()
   private reportChanged = false
   private readonly progress = new ProgressReader()
-  private readonly splitter: AccessUnitSplitter
+  private readonly splitter: AccessUnitSplitter | Mp4FragmentSplitter
   private readonly soundReader = new MatroskaSoundReader()
   private soundRoute?: 'packets' | 'pcm'
   private pcm: Array<Buffer> = []
@@ -168,7 +168,9 @@ class PreviewSession {
     private readonly onEnd: (session: PreviewSession) => void,
   ) {
     const command = previewCommand(body.videoConfig as VideoConfig, { mode: body.mode, simulate: body.simulate, format: body.stream })
-    this.splitter = new AccessUnitSplitter(undefined, body.stream === 'h265' ? 'h265' : 'h264')
+    this.splitter = body.stream === 'fmp4'
+      ? new Mp4FragmentSplitter()
+      : new AccessUnitSplitter(undefined, body.stream === 'h265' ? 'h265' : 'h264')
     this.deadline = this.startedAt + limits.stepMs
     this.started = { id: this.id, limitSeconds: limits.stepMs / 1000, maxSeconds: limits.maxMs / 1000, video: command.video }
     this.run = new FfmpegRun({

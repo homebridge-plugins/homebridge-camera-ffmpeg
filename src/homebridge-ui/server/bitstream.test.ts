@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 
 import { describe, expect, it } from 'vitest'
 
-import { AccessUnitSplitter, base64Chunks, MatroskaSoundReader, MAX_CHUNK_BYTES, MultipartJpegSplitter } from './bitstream.js'
+import { AccessUnitSplitter, base64Chunks, MatroskaSoundReader, MAX_CHUNK_BYTES, Mp4FragmentSplitter, MultipartJpegSplitter, startsWithKeyframe } from './bitstream.js'
 
 // Made by FFmpeg 8.0 as the preview makes them: 2 s of 320 x 240 at 10 fps with a keyframe every
 // second, and sound written to a pipe, so with the sizes a live Matroska stream leaves unknown.
@@ -22,7 +22,7 @@ function nalTypes(unit: Buffer): Array<number> {
 }
 
 /** Feeds data in pieces of the given sizes, over and over, as a pipe might deliver it. */
-function feed(splitter: AccessUnitSplitter, data: Buffer, sizes: Array<number>): Array<AccessUnit> {
+function feed(splitter: Pick<AccessUnitSplitter, 'push' | 'flush'>, data: Buffer, sizes: Array<number>): Array<AccessUnit> {
   const units: Array<AccessUnit> = []
   let n = 0
   for (let offset = 0; offset < data.length; n++) {
@@ -102,6 +102,53 @@ describe('access units of H.265', () => {
     expect(units.map(unit => unit.key)).toEqual([true, false, false, true, false, false])
     expect(units.map(unit => hevcTypes(unit.data).filter(type => type < 32).length)).toEqual([2, 2, 2, 2, 2, 2])
     expect(Buffer.concat(units.map(unit => unit.data)).equals(stream)).toBe(true)
+  })
+})
+
+describe('fragmented MP4', () => {
+  // 20 pictures of 160 x 120 by libx264, a keyframe every tenth, one fragment each, as the
+  // preview's fmp4 format writes them; then the mfra box FFmpeg ends with.
+  const stream = fixture('testsrc.fmp4')
+  const types = (data: Buffer) => {
+    const found: Array<string> = []
+    for (let at = 0; at < data.length; at += data.readUInt32BE(at)) {
+      found.push(data.toString('latin1', at + 4, at + 8))
+    }
+    return found
+  }
+
+  it('comes as fragments, the first with the init segment before it, whatever the pieces it arrives in', () => {
+    for (const sizes of [[stream.length], [4096], [1], [2, 3, 5, 7, 11, 13]]) {
+      const units = feed(new Mp4FragmentSplitter(), stream, sizes)
+      expect(units.map(unit => unit.key)).toEqual(Array.from({ length: 20 }, (_, i) => i % 10 === 0))
+      expect(types(units[0]!.data)).toEqual(['ftyp', 'moov', 'moof', 'mdat'])
+      expect(units.slice(1).every(unit => types(unit.data).join() === 'moof,mdat')).toBe(true)
+      // Everything but the mfra at the end.
+      const joined = Buffer.concat(units.map(unit => unit.data))
+      expect(joined.equals(stream.subarray(0, joined.length))).toBe(true)
+      expect(types(stream.subarray(joined.length))).toEqual(['mfra'])
+    }
+  })
+
+  it('reads a keyframe from the first sample\'s flags, or the fragment\'s default ones', () => {
+    const units = feed(new Mp4FragmentSplitter(), stream, [stream.length])
+    const moof = (unit: Buffer) => {
+      const at = types(unit).indexOf('moof') === 0 ? 0 : unit.indexOf('moof') - 4
+      return unit.subarray(at, at + unit.readUInt32BE(at))
+    }
+    expect(startsWithKeyframe(moof(units[10]!.data))).toBe(true)
+    expect(startsWithKeyframe(moof(units[11]!.data))).toBe(false)
+    expect(startsWithKeyframe(Buffer.from([0, 0, 0, 8, 0x6D, 0x6F, 0x6F, 0x66]))).toBe(false)
+  })
+
+  it('waits for the init segment and a keyframe, and drops a stream that lost its framing', () => {
+    // Joined in the middle: nothing until a stream starts again.
+    const units = feed(new Mp4FragmentSplitter(), stream.subarray(stream.indexOf('moof') - 4 + 104), [1000])
+    expect(units).toEqual([])
+    // A box that says it is 16 MB is not waited for; the stream after it is read.
+    const splitter = new Mp4FragmentSplitter()
+    expect(splitter.push(Buffer.from([0x01, 0x00, 0x00, 0x00, 0x6D, 0x64, 0x61, 0x74]))).toEqual([])
+    expect(feed(splitter, stream, [stream.length])).toHaveLength(20)
   })
 })
 

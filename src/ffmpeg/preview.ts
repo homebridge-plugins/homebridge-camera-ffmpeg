@@ -21,7 +21,7 @@ import { liveAudio, liveVideo, splitArgs, useOpus } from './args.js'
 export type { PreviewMode, PreviewSimulation, PreviewStreamFormat }
 export { PREVIEW_SIMULATIONS }
 
-export const PREVIEW_STREAM_FORMATS: ReadonlyArray<PreviewStreamFormat> = ['h264', 'h265', 'jpeg']
+export const PREVIEW_STREAM_FORMATS: ReadonlyArray<PreviewStreamFormat> = ['h264', 'h265', 'fmp4', 'jpeg']
 
 /** The pipes of a preview, by file descriptor. */
 export const PREVIEW_PIPES = { video: 1, progress: 3, soundPackets: 4, pcm: 5 } as const
@@ -75,6 +75,11 @@ export function previewVideoOutput(format: PreviewStreamFormat): Array<string> {
     case 'h265':
       // The same for a camera's H.265, passed through for a browser that can decode it.
       return ['-bsf:v', 'hevc_mp4toannexb,hevc_metadata=aud=insert', '-f', 'hevc', `pipe:${PREVIEW_PIPES.video}`]
+    case 'fmp4':
+      // A fragment for each picture (a fragment may not be shorter than one), each keyframe
+      // starting one, so a media element can show every picture as it comes. empty_moov writes
+      // the init segment first, without waiting for the end.
+      return ['-f', 'mp4', '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '1', `pipe:${PREVIEW_PIPES.video}`]
     case 'jpeg':
       // NUT holds any codec as it is, H.265 too, and needs no filter that knows the codec.
       return ['-f', 'nut', `pipe:${PREVIEW_PIPES.video}`]

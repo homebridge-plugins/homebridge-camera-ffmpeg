@@ -1,8 +1,8 @@
 /**
  * Cuts the preview's FFmpeg output into pieces the page can use: H.264 and H.265 into access units
- * (one picture each), multipart JPEG into pictures and Matroska sound into packets, and all of them
- * into messages small enough for the Homebridge UI's channel, which carries JSON only and at most
- * 1 MB a message.
+ * (one picture each), fragmented MP4 into fragments, multipart JPEG into pictures and Matroska
+ * sound into packets, and all of them into messages small enough for the Homebridge UI's channel,
+ * which carries JSON only and at most 1 MB a message.
  */
 import { Buffer } from 'node:buffer'
 
@@ -150,6 +150,130 @@ export class AccessUnitSplitter {
       return true
     }
     return this.sawSlice && (nal.beforePicture || nal.firstSlice)
+  }
+}
+
+/** Where a box's children start: past its size and type. */
+const BOX_HEADER = 8
+
+/** The boxes directly inside `data`, as [type, start of its contents, end]. */
+function boxes(data: Buffer): Array<[string, number, number]> {
+  const found: Array<[string, number, number]> = []
+  for (let at = 0; at + BOX_HEADER <= data.length;) {
+    const size = data.readUInt32BE(at)
+    if (size < BOX_HEADER || at + size > data.length) {
+      break
+    }
+    found.push([data.toString('latin1', at + 4, at + 8), at + BOX_HEADER, at + size])
+    at += size
+  }
+  return found
+}
+
+/** sample_is_non_sync_sample, in a sample's flags (ISO/IEC 14496-12, 8.8.3.1). */
+const NON_SYNC = 0x10000
+
+/**
+ * Whether a fragment starts with a sync sample: the first sample's flags from the track run, or
+ * the fragment's default flags. A fragment that says nothing is taken as not one.
+ */
+export function startsWithKeyframe(moof: Buffer): boolean {
+  const traf = boxes(moof.subarray(BOX_HEADER)).find(([type]) => type === 'traf')
+  if (!traf) {
+    return false
+  }
+  const contents = moof.subarray(BOX_HEADER + traf[1], BOX_HEADER + traf[2])
+  let defaultFlags: number | undefined
+  let firstFlags: number | undefined
+  for (const [type, start, end] of boxes(contents)) {
+    const box = contents.subarray(start, end)
+    if (box.length < 8) {
+      continue
+    }
+    const flags = box.readUInt32BE(0) & 0xFFFFFF
+    if (type === 'tfhd') {
+      // track_ID, then the optional fields this box's flags list, in order.
+      const at = 8 + (flags & 0x1 ? 8 : 0) + (flags & 0x2 ? 4 : 0) + (flags & 0x8 ? 4 : 0) + (flags & 0x10 ? 4 : 0)
+      if (flags & 0x20 && at + 4 <= box.length) {
+        defaultFlags = box.readUInt32BE(at)
+      }
+    } else if (type === 'trun') {
+      // sample_count, then data_offset and first_sample_flags if present, then the samples.
+      let at = 8 + (flags & 0x1 ? 4 : 0)
+      if (flags & 0x4) {
+        firstFlags = box.readUInt32BE(at)
+      } else if (flags & 0x400) {
+        at += (flags & 0x100 ? 4 : 0) + (flags & 0x200 ? 4 : 0)
+        firstFlags = at + 4 <= box.length ? box.readUInt32BE(at) : undefined
+      }
+    }
+  }
+  const sampleFlags = firstFlags ?? defaultFlags
+  return sampleFlags !== undefined && (sampleFlags & NON_SYNC) === 0
+}
+
+/**
+ * Splits fragmented MP4 (`-movflags +frag_keyframe+empty_moov+default_base_moof`) into its
+ * fragments as it arrives, each a moof and its mdat. The init segment, ftyp and moov, goes before
+ * the first fragment, so that the page has it before anything else; what comes after the last
+ * fragment (mfra) is left out.
+ */
+export class Mp4FragmentSplitter {
+  private pending: Buffer = Buffer.alloc(0)
+  private init: Array<Buffer> = []
+  private sentInit = false
+  private moof?: Buffer
+
+  /**
+   * @param maxBytes A box that says it is larger than this is not waited for: the stream has lost
+   * its framing, and what is pending is dropped.
+   */
+  constructor(private readonly maxBytes = 8 * 1024 * 1024) {}
+
+  push(data: Buffer): Array<AccessUnit> {
+    this.pending = this.pending.length === 0 ? data : Buffer.concat([this.pending, data])
+    const units: Array<AccessUnit> = []
+    while (this.pending.length >= BOX_HEADER) {
+      const size = this.pending.readUInt32BE(0)
+      if (size < BOX_HEADER || size > this.maxBytes) {
+        this.pending = Buffer.alloc(0)
+        this.moof = undefined
+        break
+      }
+      if (this.pending.length < size) {
+        break
+      }
+      const box = this.pending.subarray(0, size)
+      this.pending = this.pending.subarray(size)
+      const type = box.toString('latin1', 4, 8)
+      if (type === 'ftyp' || type === 'moov') {
+        if (!this.sentInit) {
+          this.init.push(box)
+        }
+      } else if (type === 'moof') {
+        this.moof = box
+      } else if (type === 'mdat' && this.moof) {
+        const key = startsWithKeyframe(this.moof)
+        if (!this.sentInit) {
+          if (!key || !this.init.some(part => part.toString('latin1', 4, 8) === 'moov')) {
+            this.moof = undefined
+            continue
+          }
+          this.sentInit = true
+          units.push({ data: Buffer.concat([...this.init, this.moof, box]), key })
+        } else {
+          units.push({ data: Buffer.concat([this.moof, box]), key })
+        }
+        this.moof = undefined
+      }
+    }
+    return units
+  }
+
+  flush(): Array<AccessUnit> {
+    this.pending = Buffer.alloc(0)
+    this.moof = undefined
+    return []
   }
 }
 
