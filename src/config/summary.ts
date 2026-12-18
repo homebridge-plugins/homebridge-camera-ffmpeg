@@ -8,7 +8,8 @@
 import type { CameraState, ConfigDraft } from './patch.js'
 import type { CameraIssue } from './validate.js'
 
-import { cameraList, cameraState } from './patch.js'
+import { changes } from './diff.js'
+import { cameraList, cameraState, NEW_BLOCK, originalAt, removedCameras } from './patch.js'
 import { parseSource } from './sourceParser.js'
 import { checkCameras } from './validate.js'
 
@@ -81,4 +82,43 @@ export function listCameras(draft: ConfigDraft, bridgedNames: ReadonlyArray<stri
     }
     return row
   })
+}
+
+/** A camera with changes the user has not saved. */
+export interface UnsavedCamera {
+  /** The camera's place in the draft's list; undefined for one that is to be deleted. */
+  index?: number
+  name: string
+  kind: 'new' | 'edited' | 'deleted'
+  /** How many of its settings changed. */
+  settings: number
+}
+
+function withoutCameras(block: unknown): unknown {
+  if (typeof block !== 'object' || block === null || Array.isArray(block)) {
+    return block
+  }
+  return Object.fromEntries(Object.entries(block).filter(([key]) => key !== 'cameras'))
+}
+
+/** The changes a SAVE would keep: camera by camera, and the number of the plugin's own settings. */
+export function unsavedChanges(draft: ConfigDraft): { cameras: Array<UnsavedCamera>, plugin: number } {
+  const cameras: Array<UnsavedCamera> = []
+  cameraList(draft).forEach((camera, index) => {
+    const state = cameraState(draft, index)
+    if (state) {
+      const name = typeof camera.name === 'string' ? camera.name : ''
+      const before = state === 'edited' ? originalAt(draft, ['cameras', index]) : undefined
+      cameras.push({ index, name, kind: state, settings: state === 'edited' ? changes(before, camera).length : 0 })
+    }
+  })
+  for (const origin of removedCameras(draft)) {
+    const before = Array.isArray(draft.original) ? draft.original[0] as Record<string, unknown> : undefined
+    const camera = (before?.cameras as Array<Record<string, unknown>>)[origin]
+    cameras.push({ name: typeof camera?.name === 'string' ? camera.name : '', kind: 'deleted', settings: 0 })
+  }
+  // An installation without a block gets one with its first camera; that is not a plugin setting.
+  const original = Array.isArray(draft.original) ? draft.original[0] : undefined
+  const plugin = draft.shape === 'ready' ? changes(withoutCameras(original ?? NEW_BLOCK), withoutCameras(draft.blocks[0])).length : 0
+  return { cameras, plugin }
 }

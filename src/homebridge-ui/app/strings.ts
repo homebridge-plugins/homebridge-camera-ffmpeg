@@ -23,6 +23,26 @@ export const text = {
   bridged: 'Bridged (legacy)',
   bridgedHint: 'Published through the bridge by an older version. Remove its cached accessory to publish it on its own.',
   notInHomeKit: 'This camera is left out of HomeKit until that is put right.',
+  needsAttention: 'Needs attention',
+  needsAttentionHint: 'Put this right before saving.',
+} as const
+
+const plural = (count: number, one: string, more: string): string => `${count} ${count === 1 ? one : more}`
+
+/** The banner that stays while there are changes to save. */
+export const unsavedText = {
+  title: (cameras: number) => cameras === 0 ? 'You have unsaved changes.' : `You have unsaved changes to ${plural(cameras, 'camera', 'cameras')}.`,
+  hint: 'Select SAVE to keep them. Closing keeps a draft.',
+  review: 'Review',
+  discardAll: 'Discard All…',
+  confirmDiscard: 'Discard all unsaved changes?',
+  cancel: 'Cancel',
+  discard: 'Discard',
+  unnamed: 'A camera without a name',
+  edited: (name: string, settings: number) => `${name}: ${plural(settings, 'setting', 'settings')} changed`,
+  added: (name: string) => `${name}: new camera`,
+  deleted: (name: string) => `${name}: will be deleted`,
+  plugin: (settings: number) => `Plugin settings: ${plural(settings, 'setting', 'settings')} changed`,
 } as const
 
 /** Why the plugin leaves a camera out of HomeKit, in the few words the list has room for. */

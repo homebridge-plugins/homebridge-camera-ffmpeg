@@ -7,6 +7,7 @@ import { useState } from 'preact/hooks'
 
 import { Icon } from './icons.js'
 import { addressText, blockedText, text } from './strings.js'
+import { UnsavedBanner } from './UnsavedBanner.js'
 
 const INFO_DISMISSED = 'camera-ffmpeg.listInfoDismissed'
 
@@ -26,10 +27,19 @@ function dismissInfo(): void {
 }
 
 /**
- * The one thing about a camera that most needs saying: that the plugin cannot use it, then that it
- * has unsaved changes, then that an older version left it on the bridge.
+ * The one thing about a camera that most needs saying: that a change to it has to be put right
+ * before saving, that the plugin cannot use it, that it has unsaved changes, and last that an
+ * older version left it on the bridge.
  */
 export function CameraState({ camera }: { camera: CameraRow }): JSX.Element | null {
+  if (camera.attention) {
+    return (
+      <span class="cf-state cf-state-attention" title={text.needsAttentionHint}>
+        <Icon name="warning" size={13} />
+        {text.needsAttention}
+      </span>
+    )
+  }
   if (camera.blockedBy) {
     return (
       <span class="cf-state cf-state-attention" title={text.notInHomeKit}>
@@ -126,6 +136,7 @@ export function CameraList({ store, onOpen }: { store: Store, onOpen?: (index: n
           <div class="cf-empty-text">{text.noCamerasHint}</div>
           <div class="cf-actions"><ClassicFormButton store={store} primary /></div>
         </div>
+        <UnsavedBanner store={store} onOpen={onOpen} />
       </div>
     )
   }
@@ -153,6 +164,7 @@ export function CameraList({ store, onOpen }: { store: Store, onOpen?: (index: n
         })}
       </ul>
       {store.classicFormOpen.value && <p class="cf-muted cf-note" role="status">{text.classicFormOpen}</p>}
+      <UnsavedBanner store={store} onOpen={onOpen} />
     </div>
   )
 }

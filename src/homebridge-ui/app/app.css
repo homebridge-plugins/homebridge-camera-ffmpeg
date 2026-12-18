@@ -695,3 +695,32 @@
     flex: 1;
   }
 }
+
+/* The unsaved-changes banner. */
+.cf-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cf-banner-list {
+  margin: 0 0 0 32px;
+  padding: 0;
+  list-style: none;
+}
+
+.cf-banner-confirm {
+  padding-top: 8px;
+  border-top: 1px solid var(--cf-card-line);
+}
+
+.cf-link {
+  padding: 0;
+  border: 0;
+  vertical-align: baseline;
+  text-align: left;
+  text-transform: none;
+  font-size: inherit;
+  font-weight: inherit;
+  color: var(--cf-accent-text);
+}

@@ -32,7 +32,7 @@ export interface ConfigDraft {
 export type CameraState = 'new' | 'edited' | undefined
 
 /** The block the page writes for an installation that has none. The Homebridge UI adds `platform`. */
-const NEW_BLOCK = { name: 'Camera FFmpeg', cameras: [] }
+export const NEW_BLOCK: Readonly<{ name: string, cameras: ReadonlyArray<never> }> = { name: 'Camera FFmpeg', cameras: [] }
 
 // Emptied sections are removed with their last key, except this one, which the plugin requires.
 const KEPT_WHEN_EMPTY = 'videoConfig'

@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { docConfigs } from './docSamples.test.helper.js'
 import { oddConfigs } from './oddConfigs.test.helper.js'
-import { addCamera, exportConfig, loadConfig, setValue } from './patch.js'
-import { listCameras } from './summary.js'
+import { addCamera, exportConfig, loadConfig, removeCamera, setValue } from './patch.js'
+import { listCameras, unsavedChanges } from './summary.js'
 
 // The settings page runs this module in the browser.
 vi.mock('homebridge', () => {
@@ -89,4 +89,28 @@ describe('the page\'s way through the config model', () => {
       expect(text(blocks)).toBe(before)
     })
   }
+})
+
+describe('unsavedChanges', () => {
+  it('counts the changes camera by camera, and the plugin\'s own', () => {
+    expect(unsavedChanges(loadConfig(sample()))).toEqual({ cameras: [], plugin: 0 })
+    let draft = setValue(loadConfig(sample()), ['cameras', 0, 'motion'], true)
+    draft = setValue(draft, ['cameras', 0, 'videoConfig', 'source'], '-i rtsp://192.168.1.21/stream')
+    draft = setValue(draft, ['cameras', 0, 'mqtt', 'motionTopic'], 'front/motion')
+    draft = removeCamera(draft, 1)
+    draft = addCamera(draft, { name: 'Backyard' })
+    draft = setValue(draft, ['porthttp'], 8080)
+    expect(unsavedChanges(draft)).toEqual({
+      cameras: [
+        { index: 0, name: 'Front Door', kind: 'edited', settings: 3 },
+        { index: 2, name: 'Backyard', kind: 'new', settings: 0 },
+        { name: 'Driveway', kind: 'deleted', settings: 0 },
+      ],
+      plugin: 1,
+    })
+  })
+
+  it('takes an installation\'s first block for a new camera, not for plugin settings', () => {
+    expect(unsavedChanges(addCamera(loadConfig([]), { name: 'Porch' }))).toEqual({ cameras: [{ index: 0, name: 'Porch', kind: 'new', settings: 0 }], plugin: 0 })
+  })
 })
