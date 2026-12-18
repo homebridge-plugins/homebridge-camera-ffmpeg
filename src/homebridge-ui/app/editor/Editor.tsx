@@ -1,5 +1,6 @@
 import type { JSX } from 'preact'
 
+import type { PreviewMode } from '../../protocol.js'
 import type { Host } from '../host.js'
 import type { PlayerOptions } from '../player/client.js'
 import type { Store } from '../store.js'
@@ -17,6 +18,7 @@ import { UnsavedBanner } from '../UnsavedBanner.js'
 import { CameraTab } from './CameraTab.js'
 import { ChipBar } from './ChipBar.js'
 import { ConfigChanges } from './ConfigChanges.js'
+import { SoundTab } from './SoundTab.js'
 import { Tabs } from './Tabs.js'
 import { sendsHevc, VideoTab } from './VideoTab.js'
 
@@ -83,6 +85,7 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
 }): JSX.Element | null {
   const row = store.cameras.value[index]
   const camera = cameraList(store.draft.value)[index]
+  const [soundCheck, setSoundCheck] = useState<{ count: number, mode: PreviewMode }>()
   const gone = !row || !camera
   const videoConfig = camera && isObject(camera.videoConfig) ? camera.videoConfig : undefined
 
@@ -124,10 +127,12 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
         camera={{ name: row.name, videoConfig }}
         playerOptions={playerOptions}
         onReport={report => rememberReport(videoConfig?.source, report)}
+        soundCheck={soundCheck}
       />
       <Tabs selected={tab} onSelect={onTab} withErrors={withErrors}>
         {tab === 'camera' && <CameraTab key={index} store={store} index={index} />}
         {tab === 'video' && <VideoTab key={index} store={store} host={host} index={index} />}
+        {tab === 'sound' && <SoundTab key={index} store={store} host={host} index={index} onTestSound={mode => setSoundCheck({ count: (soundCheck?.count ?? 0) + 1, mode })} />}
       </Tabs>
       <ConfigChanges before={originalAt(store.draft.value, ['cameras', index])} camera={camera} />
     </div>

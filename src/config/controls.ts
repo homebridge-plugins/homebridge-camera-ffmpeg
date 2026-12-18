@@ -453,6 +453,54 @@ function turn(): Control<string> {
   })
 }
 
+// Sound.
+
+/** Live sound: AAC-ELD, the plugin's default, or Opus. */
+export type SoundFormat = 'aac' | 'opus'
+
+function soundFormat(): Control<SoundFormat> {
+  const path: ConfigPath = ['videoConfig', 'acodec']
+  const formatOf = (camera: unknown): SoundFormat | undefined => {
+    const value = valueIn(camera, path)
+    return value === undefined || value === 'libfdk_aac' ? 'aac' : value === 'libopus' || value === 'opus' ? 'opus' : undefined
+  }
+  return owned<SoundFormat>({
+    paths: [path],
+    read: camera => formatOf(camera)!,
+    write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value === 'opus' ? 'libopus' : undefined),
+    usable: camera => formatOf(camera) !== undefined,
+    others: camera => [formatOf(camera) === 'opus' ? 'aac' : 'opus'],
+  })
+}
+
+/** Ways to send sound to a camera's speaker, as FFmpeg output options; `{host}` is the camera's. */
+export const TALKBACK_TEMPLATES: ReadonlyArray<{ id: string, options: string }> = [
+  { id: 'rtpMulaw', options: '-acodec pcm_mulaw -ar 8000 -ac 1 -f rtp rtp://{host}:5656' },
+  { id: 'rtpAlaw', options: '-acodec pcm_alaw -ar 8000 -ac 1 -f rtp rtp://{host}:5656' },
+  { id: 'mobotix', options: '-ac 1 -ar 8000 -af volume=+6dB -acodec pcm_mulaw -f rtp rtp://239.168.100.100:5656' },
+]
+
+/** A template for this camera: its address in place of `{host}`. */
+export function talkbackOptions(camera: unknown, template: string): string {
+  return template.replace('{host}', urlFields(camera, 'source')?.host || 'CAMERA-IP')
+}
+
+/** Talking back through the camera: on while the speaker output is set. */
+function talkback(): Control<boolean> {
+  const path: ConfigPath = ['videoConfig', 'returnAudioTarget']
+  return owned({
+    paths: [path],
+    read: camera => valueIn(camera, path) !== undefined,
+    write: (draft, index, value) => setValue(
+      draft,
+      ['cameras', index, ...path],
+      value ? talkbackOptions(cameraList(draft)[index], TALKBACK_TEMPLATES[0].options) : undefined,
+    ),
+    usable: () => true,
+    others: camera => [valueIn(camera, path) === undefined],
+  })
+}
+
 /** Every control of a camera, by `<tab>.<name>`. */
 export const CONTROLS = {
   'camera.name': text(['name'], 'Camera'),
@@ -475,9 +523,14 @@ export const CONTROLS = {
   'video.encoderOptions': text(['videoConfig', 'encoderOptions'], '-bf 0'),
   'video.mapvideo': text(['videoConfig', 'mapvideo'], '0:0'),
   'video.packetSize': number(['videoConfig', 'packetSize'], [940, 1316], 1316),
+  'sound.audio': flag(['videoConfig', 'audio']),
+  'sound.format': soundFormat(),
+  'sound.mapaudio': text(['videoConfig', 'mapaudio'], '0:1'),
+  'sound.talkback': talkback(),
+  'sound.speaker': text(['videoConfig', 'returnAudioTarget'], '-f rtp rtp://192.0.2.9:5656'),
   'advanced.source': sourceText('source'),
   'advanced.subSource': sourceText('subSource'),
-} satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize>>
+} satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize> | Control<SoundFormat>>
 
 export type ControlId = keyof typeof CONTROLS
 

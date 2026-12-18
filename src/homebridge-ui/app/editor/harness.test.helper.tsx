@@ -47,7 +47,7 @@ export async function mountPage(config: Array<Record<string, unknown>>, setup?: 
     await vi.advanceTimersByTimeAsync(0)
   })
   const button = (label: string): HTMLElement | undefined =>
-    [...root.querySelectorAll<HTMLElement>('button, [role="tab"]')].find(candidate => candidate.textContent?.trim() === label)
+    [...root.querySelectorAll<HTMLElement>('button, [role="tab"], label.btn')].find(candidate => candidate.textContent?.trim() === label)
   const page: Page = {
     homebridge,
     root,

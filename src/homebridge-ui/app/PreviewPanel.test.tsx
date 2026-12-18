@@ -37,11 +37,12 @@ describe('the preview panel', () => {
 
   const camera: PreviewCamera = { name: 'Garage', videoConfig: { source: '-i rtsp://cam/live' } }
 
-  async function show(shown: PreviewCamera = camera): Promise<void> {
+  async function show(shown: PreviewCamera = camera, soundCheck?: { count: number, mode: 'homekit' | 'camera' }): Promise<void> {
     await act(async () => render(
       <PreviewPanel
         host={connected}
         camera={shown}
+        soundCheck={soundCheck}
         playerOptions={{
           sound: { createContext: () => ({ state: 'suspended', resume: async () => {}, suspend: async () => {}, close: async () => {} }) as unknown as SoundContext },
           players: async () => [{ name: 'browser', stream: 'h264', decoder: 'wasm', probe: async () => true }],
@@ -212,6 +213,19 @@ describe('the preview panel', () => {
       worker.reply({ t: 'error', what: 'sound', message: 'Decoder closed' })
     })
     expect(root.querySelector('.cf-sound')?.textContent).toBe('The sound could not be played.')
+  })
+
+  it('starts for a sound check, and moves the focus to the sound meter once there is sound', async () => {
+    await show()
+    expect(requests).toEqual([])
+    await show(camera, { count: 1, mode: 'camera' })
+    await vi.waitFor(() => expect(requests.find(([path]) => path === PREVIEW_PATHS.start)?.[1]).toMatchObject({ mode: 'camera' }))
+    await send({ t: 'video', n: 1, key: true, i: 0, of: 1, at: 0, data: 'AAAB' })
+    await act(async () => {
+      worker.reply({ t: 'frame', n: 1, bitmap: { width: 16, height: 9, close: () => {} } as unknown as ImageBitmap, width: 1280, height: 720 })
+    })
+    await send({ t: 'sound-format', format: { codec: 'pcm', sampleRate: 16000, channels: 1 } })
+    expect(document.activeElement).toBe(root.querySelector('[role="meter"]'))
   })
 
   it('shows the figures the server sends', async () => {

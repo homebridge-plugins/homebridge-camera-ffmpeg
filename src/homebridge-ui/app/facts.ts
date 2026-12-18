@@ -40,6 +40,11 @@ export function rememberReport(source: unknown, report: StreamReport): void {
   }
 }
 
+/** What a preview found in this stream address, if one was started for it. */
+export function reportFor(source: unknown): StreamReport | undefined {
+  return typeof source === 'string' ? reports.value.get(source) : undefined
+}
+
 /** The first stream of a kind a preview found in this stream address, if one was started for it. */
 export function inputStream(source: unknown, kind: StreamLine['kind']): StreamLine | undefined {
   return typeof source === 'string'

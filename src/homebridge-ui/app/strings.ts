@@ -158,6 +158,36 @@ export const videoTabText = {
   wholeNumber: (min: number) => `Enter a whole number from ${min} up.`,
 } as const
 
+/** The Sound & Microphone tab. */
+export const soundTabText = {
+  fromCamera: 'From the camera',
+  audio: 'Send the camera\'s sound to HomeKit',
+  testSound: 'Test Sound',
+  testSoundHint: 'Starts the preview and shows the sound level.',
+  hasSound: (description: string) => `This camera's stream has sound: ${description}.`,
+  noSound: 'This camera\'s stream has no sound.',
+  unknownSound: 'Test Sound shows whether the stream has sound.',
+  codecs: { aac: 'AAC', opus: 'Opus', pcm_mulaw: 'G.711 \u00B5-law', pcm_alaw: 'G.711 A-law', mp3: 'MP3', adpcm_g726: 'G.726' } as Record<string, string>,
+  kiloHertz: (rate: number) => `${rate / 1000} kHz`,
+  channels: (count: number) => count === 1 ? 'mono' : count === 2 ? 'stereo' : `${count} channels`,
+  format: 'Sound format',
+  formats: { aac: 'AAC-ELD (default)', opus: 'Opus' },
+  noAacEld: 'The FFmpeg Homebridge runs has no AAC-ELD encoder (libfdk_aac). Choose Opus.',
+  customFormat: (name: string) => `Custom sound encoder: ${name}`,
+  track: 'Sound track',
+  trackFirst: 'The first sound track',
+  trackLine: (line: { file: number, stream: number, codec: string }) => `${line.file}:${line.stream} \u00B7 ${line.codec}`,
+  toCamera: 'To the camera',
+  talkback: 'Talk back through the camera\'s speaker',
+  experimental: 'Experimental',
+  speaker: 'Speaker output',
+  speakerHint: 'FFmpeg output options that send audio to the camera. This differs by brand.',
+  speakerMissing: 'Enter FFmpeg output options, or turn talking back off.',
+  template: 'Start from a template',
+  templates: { rtpMulaw: 'RTP, G.711 \u00B5-law', rtpAlaw: 'RTP, G.711 A-law', mobotix: 'Mobotix RTP pager' } as Record<string, string>,
+  recordings: 'HomeKit Secure Video clips include sound when the switch above is on and "Record Audio" is on for this camera in the Home app.',
+} as const
+
 /** A stream address, given as fields, as a URL or as FFmpeg options. */
 export const streamText = {
   modeLabel: 'How the address is given',

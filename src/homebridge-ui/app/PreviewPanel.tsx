@@ -60,6 +60,7 @@ function SoundMeter({ output, failed }: { output: SoundOutput, failed: boolean }
             <>
               <span
                 class="cf-meter"
+                tabIndex={-1}
                 role="meter"
                 aria-label={previewText.soundLevel}
                 aria-valuemin={SILENCE_DB}
@@ -81,13 +82,17 @@ function SoundMeter({ output, failed }: { output: SoundOutput, failed: boolean }
  * The preview: one camera at a time, nothing until START PREVIEW, and every state saying what
  * happened and what to do next.
  */
-export function PreviewPanel({ host, camera, playerOptions, onReport }: {
+export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck }: {
   host: Host
   camera: PreviewCamera
   playerOptions?: PlayerOptions
   /** Called with what FFmpeg found in the camera's stream, once it says. */
   onReport?: (report: StreamReport) => void
+  /** Each new count starts the preview in this mode, if it is not running, and moves the focus to its sound meter. */
+  soundCheck?: { count: number, mode: PreviewMode }
 }): JSX.Element {
+  const root = useRef<HTMLDivElement>(null)
+  const wantsMeter = useRef(false)
   const canvas = useRef<HTMLCanvasElement>(null)
   const output = useRef<HTMLPreElement>(null)
   const [player, setPlayer] = useState<PreviewPlayer>()
@@ -152,6 +157,31 @@ export function PreviewPanel({ host, camera, playerOptions, onReport }: {
       start(next)
     }
   }
+
+  useEffect(() => {
+    if (!soundCheck?.count) {
+      return
+    }
+    wantsMeter.current = true
+    root.current?.scrollIntoView?.({ block: 'nearest' })
+    if (!running) {
+      setMode(soundCheck.mode)
+      start({ mode: soundCheck.mode, simulate })
+    }
+  }, [soundCheck?.count])
+  // The sound meter appears once the sound plays; the focus waits for it.
+  useEffect(() => {
+    if (!wantsMeter.current) {
+      return
+    }
+    const meter = root.current?.querySelector<HTMLElement>('.cf-meter')
+    if (meter) {
+      meter.focus()
+      wantsMeter.current = false
+    } else if (phase === 'ended' || phase === 'failed') {
+      wantsMeter.current = false
+    }
+  })
 
   const report = player?.stats.value?.report
   useEffect(() => {
@@ -241,7 +271,7 @@ export function PreviewPanel({ host, camera, playerOptions, onReport }: {
   const dim = phase === 'ended' || phase === 'failed' || settingsChanged
 
   return (
-    <div class="cf-preview">
+    <div class="cf-preview" ref={root}>
       <div class={`cf-preview-screen${dim ? ' cf-preview-dim' : ''}${phase === 'failed' && !settingsChanged ? ' cf-preview-has-failure' : ''}`}>
         <canvas ref={canvas} class="cf-preview-canvas" aria-label={camera.name} role="img" />
         {phase === 'playing' && !settingsChanged && (
