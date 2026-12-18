@@ -36,26 +36,32 @@ export function hevcCodecString(unit: Uint8Array): string | undefined {
     if (unit[i] === 0 && unit[i + 1] === 0 && unit[i + 2] === 1 && ((unit[i + 3]! >> 1) & 0x3F) === 33) {
       // After the two header bytes: one byte of IDs, then profile_tier_level's general part.
       const sps = unescape(unit, i + 5, 13)
-      if (sps.length < 13) {
-        return undefined
-      }
-      const space = sps[1]! >> 6
-      const tier = (sps[1]! >> 5) & 1
-      const profile = sps[1]! & 0x1F
-      const compatibility = ((sps[2]! << 24) | (sps[3]! << 16) | (sps[4]! << 8) | sps[5]!) >>> 0
-      const constraints = [...sps.subarray(6, 12)]
-      while (constraints.length > 0 && constraints.at(-1) === 0) {
-        constraints.pop()
-      }
-      const hex = (value: number) => value.toString(16).toUpperCase()
-      return [
-        'hvc1',
-        `${space ? 'ABC'[space - 1] : ''}${profile}`,
-        hex(reverseBits32(compatibility)),
-        `${tier ? 'H' : 'L'}${sps[12]}`,
-        ...constraints.map(hex),
-      ].join('.')
+      return sps.length < 13 ? undefined : hevcCodecFromProfile('hvc1', sps.subarray(1))
     }
   }
   return undefined
+}
+
+/**
+ * The codec string from the 12 bytes of profile, tier and level that an SPS and an hvcC box both
+ * carry: profile space, tier and profile; 32 compatibility flags; 6 bytes of constraint flags; the
+ * level.
+ */
+export function hevcCodecFromProfile(sampleEntry: string, bytes: Uint8Array): string {
+  const space = bytes[0]! >> 6
+  const tier = (bytes[0]! >> 5) & 1
+  const profile = bytes[0]! & 0x1F
+  const compatibility = ((bytes[1]! << 24) | (bytes[2]! << 16) | (bytes[3]! << 8) | bytes[4]!) >>> 0
+  const constraints = [...bytes.subarray(5, 11)]
+  while (constraints.length > 0 && constraints.at(-1) === 0) {
+    constraints.pop()
+  }
+  const hex = (value: number) => value.toString(16).toUpperCase()
+  return [
+    sampleEntry,
+    `${space ? 'ABC'[space - 1] : ''}${profile}`,
+    hex(reverseBits32(compatibility)),
+    `${tier ? 'H' : 'L'}${bytes[11]}`,
+    ...constraints.map(hex),
+  ].join('.')
 }

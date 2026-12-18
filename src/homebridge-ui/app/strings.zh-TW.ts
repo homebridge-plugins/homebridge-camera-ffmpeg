@@ -775,6 +775,8 @@ export const zhTW: Translation = {
     realTime: speed => `即時速度的 ${speed}`,
     frames: count => `${count} 格`,
     leftOut: count => `為跟上進度略過 ${count} 格`,
+    notShown: count => `瀏覽器未顯示 ${count} 格`,
+    delay: ms => `延遲 ${ms} 毫秒`,
     uncompressed: '未壓縮',
     none: '無',
     passedThrough: '直接傳送',
@@ -782,11 +784,13 @@ export const zhTW: Translation = {
     slowEncoder: speed => `這台電腦轉換視訊的速度不夠快（${speed}）。請選擇較小的畫面，或改為直接傳送視訊。`,
     players: {
       hardware: '硬體解碼器',
+      builtin: '內建播放器',
       browser: '瀏覽器解碼器',
       compat: '相容檢視',
     },
     playerHints: {
       hardware: '瀏覽器本身的視訊解碼器。',
+      builtin: '瀏覽器本身的視訊播放器，在 Homebridge UI 允許時使用。',
       browser: '在本頁中執行的視訊解碼器。瀏覽器只在 HTTPS 連線下才會把自己的解碼器提供給頁面使用。',
       compat: '由 Homebridge 產生的畫面，每秒約 10 張。只在這個瀏覽器無法自行播放視訊時使用。',
     },

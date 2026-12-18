@@ -7,6 +7,8 @@ import type { PlayerOptions } from './client.js'
 import type { PlayerEntry } from './players.js'
 import type { FromWorker, ToWorker } from './workerProtocol.js'
 
+import { readFileSync } from 'node:fs'
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { PREVIEW_EVENT, PREVIEW_PATHS } from '../../protocol.js'
@@ -42,6 +44,76 @@ class FakeWorker extends EventTarget {
 const hardware: PlayerEntry = { name: 'hardware', stream: 'h264', decoder: 'native', probe: async () => true }
 const browser: PlayerEntry = { name: 'browser', stream: 'h264', decoder: 'wasm', probe: async () => true }
 const compat: PlayerEntry = { name: 'compat', stream: 'jpeg', fallbackOnly: true, probe: async () => true }
+const builtin: PlayerEntry = { name: 'builtin', stream: 'fmp4', probe: async () => true }
+
+/** Just enough of a media element and a MediaSource for the Built-in player to play in. */
+function mediaElement() {
+  const sources: Array<Source> = []
+  let frame: ((now: number, metadata: { mediaTime: number, width: number, height: number }) => void) | undefined
+  class FakeBuffer extends EventTarget {
+    updating = false
+    mode = 'segments'
+    end = 0
+    get buffered() {
+      return { length: this.end ? 1 : 0, end: () => this.end }
+    }
+
+    appendBuffer(): void {
+      queueMicrotask(() => {
+        this.end += 0.1
+        this.dispatchEvent(new Event('updateend'))
+      })
+    }
+  }
+  class Source extends EventTarget {
+    static isTypeSupported = () => true
+    readyState = 'closed'
+    constructor() {
+      super()
+      sources.push(this)
+    }
+
+    addSourceBuffer(): FakeBuffer {
+      return new FakeBuffer()
+    }
+  }
+  class Video extends EventTarget {
+    paused = true
+    currentTime = 0
+    get src(): string {
+      return ''
+    }
+
+    set src(_url: string) {
+      queueMicrotask(() => {
+        const source = sources.at(-1)!
+        source.readyState = 'open'
+        source.dispatchEvent(new Event('sourceopen'))
+      })
+    }
+
+    async play(): Promise<void> {
+      this.paused = false
+    }
+
+    pause(): void {}
+    removeAttribute(): void {}
+    load(): void {}
+    requestVideoFrameCallback(callback: typeof frame): number {
+      frame = callback
+      return 1
+    }
+
+    getVideoPlaybackQuality() {
+      return { droppedVideoFrames: 2 }
+    }
+  }
+  return {
+    video: new Video() as unknown as HTMLVideoElement,
+    mse: { route: async () => 'blob-url' as const, MediaSource: Source as unknown as typeof MediaSource, createObjectURL: () => 'blob:preview', revokeObjectURL: () => {} },
+    show: (mediaTime: number) => frame?.(0, { mediaTime, width: 160, height: 120 }),
+  }
+}
 
 function picture(n: number, key: boolean, of = 1): Array<PreviewEvent> {
   return Array.from({ length: of }, (_, i) => ({ id: 'p1', t: 'video', n, key, i, of, at: 0, data: btoa(`${n}:${i}`) }) as PreviewEvent)
@@ -150,6 +222,27 @@ describe('the preview player', () => {
     expect(player.phase.value).toBe('failed')
     expect(player.failure.value).toEqual({ kind: 'no-player', line: 'HTTP 404' })
     expect(requests).toHaveLength(0)
+  })
+
+  it('plays the Built-in player\'s fragmented MP4 in the media element, with the sound as PCM', async () => {
+    const element = mediaElement()
+    create([builtin, browser], { video: element.video, mse: element.mse })
+    await player.start(request)
+    expect(player.player.value?.name).toBe('builtin')
+    expect(requests[0]).toEqual([PREVIEW_PATHS.start, expect.objectContaining({ stream: 'fmp4', sound: [] })])
+    expect(workers).toEqual([])
+    // happy-dom gives this module an http: URL: the fixture is found from the project's folder.
+    const init = readFileSync('src/homebridge-ui/server/fixtures/testsrc.fmp4')
+    const first = init.subarray(0, init.indexOf('mdat') + init.readUInt32BE(init.indexOf('mdat') - 4) - 4)
+    send({ id: 'p1', t: 'video', n: 1, key: true, i: 0, of: 1, at: 0, data: first.toString('base64') })
+    await vi.waitFor(() => expect(element.video.paused).toBe(false))
+    clock += 40
+    element.show(0)
+    await vi.waitFor(() => expect(player.phase.value).toBe('playing'))
+    expect(player.delayMs.value).toBe(40)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(player.browserDropped.value).toBe(2)
+    expect(requests.at(-1)).toEqual([PREVIEW_PATHS.ack, { id: 'p1', shown: 1, keyframesOnly: false }])
   })
 
   it('falls back to the Compatibility view when no decoder loads, and shows its pictures', async () => {

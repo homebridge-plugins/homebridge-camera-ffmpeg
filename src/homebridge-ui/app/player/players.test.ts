@@ -13,12 +13,20 @@ describe('the players', () => {
     vi.unstubAllGlobals()
   })
 
-  it('tries the browser\'s own decoder first, then the WebAssembly one, and the Compatibility view last', () => {
+  const named = (name: PlayerEntry['name']) => PLAYERS.find(player => player.name === name)!
+
+  it('tries the browser\'s own decoder first, then its media element, then the WebAssembly decoder, and the Compatibility view last', () => {
     expect(PLAYERS.map(player => [player.name, player.decoder, player.stream, player.fallbackOnly ?? false])).toEqual([
       ['hardware', 'native', 'h264', false],
+      ['builtin', undefined, 'fmp4', false],
       ['browser', 'wasm', 'h264', false],
       ['compat', undefined, 'jpeg', true],
     ])
+  })
+
+  it('uses the Built-in player only where the probe finds a way to feed a media element', async () => {
+    // No MediaSource here, as in a browser without Media Source Extensions.
+    expect(await named('builtin').probe()).toBe(false)
   })
 
   it('has the Compatibility view wherever the browser draws a JPEG', async () => {
@@ -31,7 +39,7 @@ describe('the players', () => {
   })
 
   it('uses the browser\'s own decoder only on a secure page that has one for H.264', async () => {
-    const hardware = PLAYERS[0]!
+    const hardware = named('hardware')
     const isConfigSupported = vi.fn(async () => ({ supported: true }))
     vi.stubGlobal('VideoDecoder', { isConfigSupported })
     vi.stubGlobal('isSecureContext', false)
@@ -46,7 +54,7 @@ describe('the players', () => {
   })
 
   it('uses the WebAssembly decoder where Workers and WebAssembly exist, without loading it', async () => {
-    const browser = PLAYERS[1]!
+    const browser = named('browser')
     const fetch = vi.fn()
     vi.stubGlobal('fetch', fetch)
     vi.stubGlobal('Worker', class {})

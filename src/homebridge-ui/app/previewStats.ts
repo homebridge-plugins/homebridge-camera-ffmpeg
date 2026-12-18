@@ -17,8 +17,11 @@ export interface StatRow {
 export interface StatInput {
   stats?: PreviewStats
   mode: PreviewMode
-  /** The player's name and the pictures it shows a second, once one plays. */
-  player?: { label: string, fps: number }
+  /**
+   * The player's name, the pictures it shows a second and how long one takes from its arrival to
+   * the screen, once one plays; and pictures the browser itself left out.
+   */
+  player?: { label: string, fps: number, delayMs?: number, browserDropped?: number }
 }
 
 /** FFmpeg working slower than this, a few seconds in, cannot keep a live view going. */
@@ -90,8 +93,17 @@ export function statRows({ stats, mode, player }: StatInput): Array<StatRow> {
     label: text.dropped,
     value: dropped === undefined
       ? NO_VALUE
-      : `${previewText.frames(dropped)}${stats?.dropped ? ` · ${previewText.leftOut(stats.dropped)}` : ''}`,
+      : [
+          previewText.frames(dropped),
+          stats?.dropped ? previewText.leftOut(stats.dropped) : undefined,
+          player?.browserDropped ? previewText.notShown(player.browserDropped) : undefined,
+        ].filter(Boolean).join(' · '),
   })
-  rows.push({ label: text.player, value: player ? `${player.label} · ${player.fps} fps` : NO_VALUE })
+  rows.push({
+    label: text.player,
+    value: player
+      ? [`${player.label} · ${player.fps} fps`, player.delayMs !== undefined ? previewText.delay(Math.round(player.delayMs)) : undefined].filter(Boolean).join(' · ')
+      : NO_VALUE,
+  })
   return rows
 }

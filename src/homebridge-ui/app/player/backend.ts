@@ -31,5 +31,7 @@ export interface Backend {
   soundFormat: (format: PreviewSoundFormat) => void
   sound: (packets: Array<[number, ArrayBuffer]>) => void
   pcm: (data: ArrayBuffer) => void
+  /** Pictures the browser itself left out, for a backend whose element shows them. */
+  dropped?: () => number
   close: () => void
 }

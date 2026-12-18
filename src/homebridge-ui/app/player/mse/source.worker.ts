@@ -43,6 +43,7 @@ self.addEventListener('message', (event) => {
       feeder?.append(message.n, message.data)
       break
     case 'trim':
+      feeder?.trim(message.before)
       break
     case 'close':
       if (source?.readyState === 'open') {

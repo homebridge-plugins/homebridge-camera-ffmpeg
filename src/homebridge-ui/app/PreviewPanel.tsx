@@ -117,6 +117,7 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck
   const root = useRef<HTMLDivElement>(null)
   const wantsMeter = useRef(false)
   const canvas = useRef<HTMLCanvasElement>(null)
+  const video = useRef<HTMLVideoElement>(null)
   const output = useRef<HTMLPreElement>(null)
   const [player, setPlayer] = useState<PreviewPlayer>()
   const [mode, setMode] = useState<PreviewMode>(initialMode)
@@ -129,7 +130,7 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck
   const configKey = useMemo(() => JSON.stringify(camera.videoConfig ?? {}), [camera.videoConfig])
 
   useEffect(() => {
-    const created = new PreviewPlayer(host, canvas.current!, playerOptions)
+    const created = new PreviewPlayer(host, canvas.current!, { video: video.current ?? undefined, ...playerOptions })
     setPlayer(created)
     return () => created.dispose()
   }, [host])
@@ -220,7 +221,9 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck
   const rows = statRows({
     stats: player?.stats.value,
     mode,
-    player: playerEntry && phase === 'playing' ? { label: previewText.players[playerEntry.name], fps: player!.fps.value } : undefined,
+    player: playerEntry && phase === 'playing'
+      ? { label: previewText.players[playerEntry.name], fps: player!.fps.value, delayMs: player!.delayMs.value, browserDropped: player!.browserDropped.value }
+      : undefined,
   })
   const remaining = player?.remainingSeconds.value ?? 0
   const canExtend = started !== undefined && started.limitSeconds + granted < started.maxSeconds
@@ -294,12 +297,15 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck
   const dim = phase === 'ended' || phase === 'failed' || settingsChanged
 
   const compatReason = player?.compatReason.value
+  const builtin = playerEntry?.stream === 'fmp4'
 
   return (
     <div class="cf-preview" ref={root}>
       {compatReason && running && !settingsChanged && <CompatNotice reason={compatReason} mode={mode} />}
       <div class={`cf-preview-screen${dim ? ' cf-preview-dim' : ''}${phase === 'failed' && !settingsChanged ? ' cf-preview-has-failure' : ''}`}>
-        <canvas ref={canvas} class="cf-preview-canvas" aria-label={camera.name} role="img" />
+        <canvas ref={canvas} class="cf-preview-canvas" aria-label={camera.name} role="img" hidden={builtin} />
+        {/* The Built-in player's element: the browser shows its pictures itself. */}
+        <video ref={video} class="cf-preview-canvas" aria-label={camera.name} muted playsInline hidden={!builtin} />
         {phase === 'playing' && !settingsChanged && (
           <>
             <div class="cf-preview-top">

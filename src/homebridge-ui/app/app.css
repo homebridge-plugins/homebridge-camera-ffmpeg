@@ -408,6 +408,15 @@
   height: 100%;
 }
 
+.cf-preview-canvas[hidden] {
+  display: none;
+}
+
+video.cf-preview-canvas {
+  object-fit: contain;
+  background: #000;
+}
+
 .cf-preview-dim .cf-preview-canvas {
   opacity: 0.35;
 }

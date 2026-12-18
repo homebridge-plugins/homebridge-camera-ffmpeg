@@ -270,11 +270,47 @@ describe('the preview panel', () => {
     expect(root.querySelector('.cf-preview-compat')).toBeNull()
   })
 
+  it('plays the Built-in player in its own element, in place of the canvas', async () => {
+    class Source extends EventTarget {
+      static isTypeSupported = () => true
+      readyState = 'closed'
+      open(): void {
+        this.readyState = 'open'
+        this.dispatchEvent(new Event('sourceopen'))
+      }
+    }
+    await show(camera, undefined, {
+      players: async () => [{ name: 'builtin', stream: 'fmp4', probe: async () => true }],
+      mse: {
+        route: async () => 'blob-url',
+        MediaSource: Source as unknown as typeof MediaSource,
+        createObjectURL: (source) => {
+          queueMicrotask(() => (source as unknown as Source).open())
+          return 'blob:preview'
+        },
+        revokeObjectURL: () => {},
+      },
+    })
+    const video = root.querySelector('video')!
+    const canvas = root.querySelector('canvas')!
+    expect(video.hidden).toBe(true)
+    expect(canvas.hidden).toBe(false)
+    await act(async () => {
+      button('Start Preview')!.click()
+    })
+    await vi.waitFor(() => expect(requests.some(([path]) => path === PREVIEW_PATHS.start)).toBe(true))
+    expect(requests.find(([path]) => path === PREVIEW_PATHS.start)![1]).toMatchObject({ stream: 'fmp4', sound: [] })
+    expect(video.hidden).toBe(false)
+    expect(canvas.hidden).toBe(true)
+    expect(video.muted).toBe(true)
+    expect(video.getAttribute('aria-label')).toBe('Garage')
+  })
+
   it('shows the figures the server sends', async () => {
     await show()
     await play()
     await send({ t: 'stats', stats: { firstPictureMs: 1800, dropped: 0, sent: 3, progress: { dropFrames: 0, continuing: true } } })
     const figures = Object.fromEntries([...root.querySelectorAll('.cf-stat')].map(row => [row.querySelector('dt')!.textContent, row.querySelector('dd')!.textContent]))
-    expect(figures).toMatchObject({ 'First picture': '1.8 s', 'Dropped': '0 frames', 'Player': 'Browser decoder · 1 fps' })
+    expect(figures).toMatchObject({ 'First picture': '1.8 s', 'Dropped': '0 frames', 'Player': expect.stringMatching(/^Browser decoder · 1 fps · \d+ ms delay$/) })
   })
 })

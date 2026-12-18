@@ -11,7 +11,9 @@
 import type { PreviewStreamFormat } from '../../protocol.js'
 import type { DecoderKind } from './workerProtocol.js'
 
-export type PlayerName = 'hardware' | 'browser' | 'compat'
+import { mseRoute } from './mse/probe.js'
+
+export type PlayerName = 'hardware' | 'builtin' | 'browser' | 'compat'
 
 export interface PlayerEntry {
   name: PlayerName
@@ -21,7 +23,10 @@ export interface PlayerEntry {
   decoder?: DecoderKind
   /** Plays only when the players before it cannot, never as the stream's own choice. */
   fallbackOnly?: boolean
-  /** Whether this page can use the player. It must fetch nothing: it runs before START PREVIEW. */
+  /**
+   * Whether this page can use the player. It runs when the page's first preview starts, before the
+   * stream is asked for, and fetches nothing but this plugin's own files.
+   */
   probe: () => Promise<boolean>
 }
 
@@ -34,6 +39,13 @@ export const PLAYERS: ReadonlyArray<PlayerEntry> = [
     probe: async () => globalThis.isSecureContext === true
       && typeof VideoDecoder !== 'undefined'
       && (await VideoDecoder.isConfigSupported({ codec: 'avc1.42e01f' })).supported === true,
+  },
+  {
+    // The browser's own media element, fed fragmented MP4 through Media Source Extensions, where
+    // the Homebridge UI's content policy lets it open a source (mse/probe.ts).
+    name: 'builtin',
+    stream: 'fmp4',
+    probe: async () => await mseRoute() !== undefined,
   },
   {
     // libav.js in WebAssembly, behind the same API: plain HTTP, which is how most people open the

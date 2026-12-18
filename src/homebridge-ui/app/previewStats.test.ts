@@ -47,6 +47,13 @@ describe('the preview\'s figures', () => {
     })
   })
 
+  it('say how long a picture takes to the screen, and what the browser\'s own player left out', () => {
+    const stats: PreviewStats = { report: report('homekit-h264-aac.stderr.txt'), progress: { dropFrames: 0, continuing: true }, dropped: 4, sent: 240 }
+    const rows = table(statRows({ stats, mode: 'homekit', player: { label: 'Built-in player', fps: 30, delayMs: 61.4, browserDropped: 11 } }))
+    expect(rows.Player).toBe('Built-in player · 30 fps · 61 ms delay')
+    expect(rows.Dropped).toBe('0 frames · 4 left out to keep up · 11 not shown by the browser')
+  })
+
   it('warn when FFmpeg cannot keep up, once it has had a few seconds', () => {
     const slow = (outTimeUs: number) => table(statRows({
       stats: { report: report('homekit-h264-aac.stderr.txt'), progress: { speed: 0.6, outTimeUs, continuing: true }, dropped: 3, sent: 10 },

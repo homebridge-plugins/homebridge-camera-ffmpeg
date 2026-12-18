@@ -20,6 +20,7 @@ import type {
 import type { Host } from '../host.js'
 import type { SoundOutputOptions } from './audio.js'
 import type { Backend, BackendEvents, Picture } from './backend.js'
+import type { MseOptions } from './mse/backend.js'
 import type { PlayerEntry } from './players.js'
 
 import { signal } from '@preact/signals'
@@ -27,6 +28,7 @@ import { signal } from '@preact/signals'
 import { PREVIEW_EVENT, PREVIEW_PATHS } from '../../protocol.js'
 import { SoundOutput } from './audio.js'
 import { joinBase64 } from './h264.js'
+import { MseBackend } from './mse/backend.js'
 import { PictureBackend } from './pictures.js'
 import { usablePlayers } from './players.js'
 import { WorkerBackend } from './workerBackend.js'
@@ -59,6 +61,9 @@ export interface PlayerOptions {
   createWorker?: () => Worker
   /** Decodes the Compatibility view's JPEG pictures. */
   decodeJpeg?: (jpeg: ArrayBuffer) => Promise<Picture>
+  /** The element the Built-in player plays in, in place of the canvas. */
+  video?: HTMLVideoElement
+  mse?: MseOptions
   /** How long the page may be hidden before the preview stops. */
   hiddenMs?: number
   now?: () => number
@@ -71,6 +76,8 @@ const BEHIND_FOR_MS = 2000
 const SLOW_FOR_MS = 5000
 /** A decoder that has had a keyframe this long and shown nothing cannot play this stream. */
 const SILENT_MS = 5000
+/** The delay shown is the median of this many pictures. */
+const DELAY_SAMPLES = 25
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
@@ -97,6 +104,10 @@ export class PreviewPlayer {
   readonly soundError: Signal<string | undefined> = signal(undefined)
   /** Why the Compatibility view plays, when it does. */
   readonly compatReason: Signal<CompatReason | undefined> = signal(undefined)
+  /** How long a picture takes from its arrival to the screen, of late, in milliseconds. */
+  readonly delayMs: Signal<number | undefined> = signal(undefined)
+  /** Pictures the browser's media element left out, for the Built-in player. */
+  readonly browserDropped: Signal<number> = signal(0)
   readonly sound: SoundOutput
 
   private backend?: Backend
@@ -116,6 +127,8 @@ export class PreviewPlayer {
   private waitForKey = true
   /** Pictures handed to the decoder and not yet shown: number and when. */
   private pending: Array<[number, number]> = []
+  /** The last pictures' delays from arrival to the screen. */
+  private delays: Array<number> = []
   /** When the current player was handed its first picture. */
   private firstPostedAt?: number
   private behindSince?: number
@@ -184,6 +197,7 @@ export class PreviewPlayer {
         this.started.value = started
         this.remainingSeconds.value = started.limitSeconds
         this.ackTimer = setInterval(() => {
+          this.browserDropped.value = this.backend?.dropped?.() ?? 0
           this.checkSilent()
           // Also with no picture coming in: keyframes only can leave seconds between them.
           this.checkBehind()
@@ -292,6 +306,9 @@ export class PreviewPlayer {
     this.soundFormat.value = undefined
     this.soundError.value = undefined
     this.compatReason.value = undefined
+    this.delayMs.value = undefined
+    this.browserDropped.value = 0
+    this.delays = []
     this.sound.reset()
     this.pieces.clear()
     this.early = []
@@ -328,7 +345,9 @@ export class PreviewPlayer {
     }
     backend = player.stream === 'jpeg'
       ? new PictureBackend(events, this.options.decodeJpeg)
-      : new WorkerBackend(player.decoder ?? 'wasm', this.h265 ? 'h265' : 'h264', size, events, this.options.createWorker)
+      : player.stream === 'fmp4'
+        ? new MseBackend(this.options.video, events, this.options.mse)
+        : new WorkerBackend(player.decoder ?? 'wasm', this.h265 ? 'h265' : 'h264', size, events, this.options.createWorker)
     this.backend = backend
     return backend
   }
@@ -468,10 +487,18 @@ export class PreviewPlayer {
     // Pictures can come out of the decoder in another order than they went in.
     this.lastShown = Math.max(this.lastShown, n)
     this.pictureSize.value = size
+    const now = this.now()
+    const arrived = this.pending.find(([posted]) => posted === n)?.[1]
+    if (arrived !== undefined) {
+      this.delays.push(now - arrived)
+      if (this.delays.length > DELAY_SAMPLES) {
+        this.delays.shift()
+      }
+      this.delayMs.value = [...this.delays].sort((a, b) => a - b)[this.delays.length >> 1]
+    }
     while (this.pending.length > 0 && this.pending[0]![0] <= n) {
       this.pending.shift()
     }
-    const now = this.now()
     this.shownTimes.push(now)
     while (this.shownTimes.length > 0 && this.shownTimes[0]! < now - 1000) {
       this.shownTimes.shift()

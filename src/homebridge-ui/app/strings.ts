@@ -858,6 +858,10 @@ export const previewText = {
   realTime: (speed: string) => `${speed} real time`,
   frames: (count: number) => `${count} ${count === 1 ? 'frame' : 'frames'}`,
   leftOut: (count: number) => `${count} left out to keep up`,
+  /** Pictures the browser's media element did not show. */
+  notShown: (count: number) => `${count} not shown by the browser`,
+  /** How long a picture takes from its arrival to the screen. */
+  delay: (ms: number) => `${ms} ms delay`,
   uncompressed: 'Uncompressed',
   none: 'None',
   passedThrough: 'Passed through',
@@ -865,11 +869,13 @@ export const previewText = {
   slowEncoder: (speed: string) => `This computer cannot convert the video fast enough (${speed}). Choose a smaller picture or pass the video through.`,
   players: {
     hardware: 'Hardware decoder',
+    builtin: 'Built-in player',
     browser: 'Browser decoder',
     compat: 'Compatibility view',
   },
   playerHints: {
     hardware: 'The browser\'s own video decoder.',
+    builtin: 'The browser\'s own video player, used where the Homebridge UI allows it.',
     browser: 'A video decoder that runs in this page. Browsers lend a page their own decoder only over HTTPS.',
     compat: 'Pictures made by Homebridge, about ten a second. Used only when this browser cannot play the video itself.',
   },
