@@ -497,6 +497,18 @@ describe('runtime facts', () => {
     })
   })
 
+  it('name the version and encoders of the FFmpeg the plugin runs', async () => {
+    const home = mkdtempSync(join(storage, 'probe-'))
+    const ffmpeg = join(home, 'ffmpeg')
+    const encoders = ' V..... = Video\n ------\n V....D libx264              libx264 H.264\n A....D libfdk_aac           Fraunhofer FDK AAC\n'
+    writeFileSync(ffmpeg, `#!${execPath}\nprocess.stdout.write(process.argv.includes('-version') ? 'ffmpeg version 8.0-test Copyright' : ${JSON.stringify(encoders)})\n`)
+    chmodSync(ffmpeg, 0o755)
+    launch({ storagePath: () => home }, ffmpeg)
+    const file = join(home, 'camera-ffmpeg', 'runtime.json')
+    await vi.waitFor(() => readFileSync(file, 'utf8'), { timeout: 5000 })
+    expect(JSON.parse(readFileSync(file, 'utf8')).ffmpeg).toEqual({ path: ffmpeg, version: '8.0-test', encoders: ['libx264', 'libfdk_aac'] })
+  })
+
   it('do not stop the plugin where they cannot be written', async () => {
     const blocked = join(storage, 'blocked')
     writeFileSync(blocked, 'a file where the storage folder should be')

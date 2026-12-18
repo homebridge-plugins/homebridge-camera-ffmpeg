@@ -1,0 +1,86 @@
+[info] ffmpeg version 8.0-homebridge-darwin-arm64 Copyright (c) 2000-2025 the FFmpeg developers
+[info]   built with Apple clang version 17.0.0 (clang-1700.0.13.5)
+[info]   configuration: --disable-doc --disable-ffplay --disable-ffprobe --enable-hardcoded-tables --enable-videotoolbox --enable-nonfree --enable-gpl --enable-openssl --enable-libdav1d --enable-libsvtav1 --enable-librav1e --enable-libx264 --enable-libx265 --enable-libxvid --enable-libvidstab --enable-libzimg --enable-lv2 --enable-libopencore_amrnb --enable-libopencore_amrwb --enable-libmp3lame --enable-libopus --enable-libspeex --enable-libvorbis --enable-libtheora --enable-libfdk-aac --enable-libwebp --enable-libsrt --disable-debug --disable-shared --enable-pthreads --enable-static --enable-version3 --extra-cflags='-I/Users/runner/work/ffmpeg-for-homebridge/ffmpeg-for-homebridge/build/workspace/include -I/Users/runner/work/ffmpeg-for-homebridge/ffmpeg-for-homebridge/build/workspace/include/lilv-0' --extra-ldexeflags= --extra-ldflags=-L/Users/runner/work/ffmpeg-for-homebridge/ffmpeg-for-homebridge/build/workspace/lib --extra-libs='-ldl -lpthread -lm -lz' --pkgconfigdir=/Users/runner/work/ffmpeg-for-homebridge/ffmpeg-for-homebridge/build/workspace/lib/pkgconfig --pkg-config-flags=--static --prefix=/Users/runner/work/ffmpeg-for-homebridge/ffmpeg-for-homebridge/build/workspace --extra-version=homebridge-darwin-arm64
+[info]   libavutil      60.  8.100 / 60.  8.100
+[info]   libavcodec     62. 11.100 / 62. 11.100
+[info]   libavformat    62.  3.100 / 62.  3.100
+[info]   libavdevice    62.  1.100 / 62.  1.100
+[info]   libavfilter    11.  4.100 / 11.  4.100
+[info]   libswscale      9.  1.100 /  9.  1.100
+[info]   libswresample   6.  1.100 /  6.  1.100
+[info] Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'cam-h264-aac.mp4':
+[info]   Metadata:
+[info]     major_brand     : isom
+[info]     minor_version   : 512
+[info]     compatible_brands: isomiso2avc1mp41
+[info]     encoder         : Lavf62.3.100
+[info]   Duration: 00:01:00.00, start: 0.000000, bitrate: 4049 kb/s
+[info]   Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(progressive), 1920x1080 [SAR 1:1 DAR 16:9], 4012 kb/s, 25 fps, 25 tbr, 12800 tbn (default)
+[info]     Metadata:
+[info]       handler_name    : VideoHandler
+[info]       vendor_id       : [0][0][0][0]
+[info]       encoder         : Lavc62.11.100 libx264
+[info]   Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 16000 Hz, mono, fltp, 32 kb/s (default)
+[info]     Metadata:
+[info]       handler_name    : SoundHandler
+[info]       vendor_id       : [0][0][0][0]
+[info] Stream mapping:
+[info]   Stream #0:0 -> #0:0 (h264 (native) -> h264 (libx264))
+[info]   Stream #0:1 -> #1:0 (aac (native) -> aac (libfdk_aac))
+[info]   Stream #0:1 -> #2:0 (aac (native) -> pcm_s16le (native))
+[info] Press [q] to stop, [?] for help
+[vist#0:0/h264 @ 0x7663018480] [warning] Resumed reading at pts -0.080 with rate 1.050 after a lag of 0.580s
+[info] Output #2, s16le, to 'pipe:4':
+[info]   Metadata:
+[info]     major_brand     : isom
+[info]     minor_version   : 512
+[info]     compatible_brands: isomiso2avc1mp41
+[info]     encoder         : Lavf62.3.100
+[info]   Stream #2:0(und): Audio: pcm_s16le, 16000 Hz, mono, s16, 256 kb/s (default)
+[info]     Metadata:
+[info]       encoder         : Lavc62.11.100 pcm_s16le
+[info]       handler_name    : SoundHandler
+[info]       vendor_id       : [0][0][0][0]
+[info] Output #1, null, to 'pipe:':
+[info]   Metadata:
+[info]     major_brand     : isom
+[info]     minor_version   : 512
+[info]     compatible_brands: isomiso2avc1mp41
+[info]     encoder         : Lavf62.3.100
+[info]   Stream #1:0(und): Audio: aac (ELD), 16000 Hz, mono, s16, 24 kb/s (default)
+[info]     Metadata:
+[info]       encoder         : Lavc62.11.100 libfdk_aac
+[info]       handler_name    : SoundHandler
+[info]       vendor_id       : [0][0][0][0]
+[info]     Side data:
+[info]       cpb: bitrate max/min/avg: 24000/24000/24000 buffer size: 0 vbv_delay: N/A
+[libx264 @ 0x7662c70380] [info] using SAR=1/1
+[libx264 @ 0x7662c70380] [info] using cpu capabilities: ARMv8 NEON DotProd I8MM
+[libx264 @ 0x7662c70380] [info] profile Constrained Baseline, level 3.1, 4:2:0, 8-bit
+[info] Output #0, h264, to 'pipe:1':
+[info]   Metadata:
+[info]     major_brand     : isom
+[info]     minor_version   : 512
+[info]     compatible_brands: isomiso2avc1mp41
+[info]     encoder         : Lavf62.3.100
+[info]   Stream #0:0(und): Video: h264, yuv420p(tv, progressive), 1280x720 [SAR 1:1 DAR 16:9], q=2-31, 299 kb/s, 30 fps, 30 tbn (default)
+[info]     Metadata:
+[info]       encoder         : Lavc62.11.100 libx264
+[info]       handler_name    : VideoHandler
+[info]       vendor_id       : [0][0][0][0]
+[info]     Side data:
+[info]       cpb: bitrate max/min/avg: 0/0/299000 buffer size: 0 vbv_delay: N/A
+[aist#0:1/aac @ 0x7663018600] [warning] Resumed reading at pts 3.136 with rate 1.050 after a lag of 0.802s
+[out#0/h264 @ 0x7663034300] [info] video:118KiB audio:0KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: 0.000000%
+[out#1/null @ 0x7663034840] [info] video:0KiB audio:9KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: unknown
+[out#2/s16le @ 0x7663034c00] [info] video:0KiB audio:94KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: 0.000000%
+[info] frame=   90 fps= 26 q=49.0 Lsize=     118KiB time=00:00:03.00 bitrate= 322.6kbits/s dup=15 drop=0 speed=0.872x elapsed=0:00:03.43    
+[libx264 @ 0x7662c70380] [info] frame I:1     Avg QP:44.00  size: 11190
+[libx264 @ 0x7662c70380] [info] frame P:89    Avg QP:48.06  size:  1228
+[libx264 @ 0x7662c70380] [info] mb I  I16..4: 100.0%  0.0%  0.0%
+[libx264 @ 0x7662c70380] [info] mb P  I16..4:  3.2%  0.0%  0.0%  P16..4:  4.5%  0.0%  0.0%  0.0%  0.0%    skip:92.3%
+[libx264 @ 0x7662c70380] [info] final ratefactor: 52.01
+[libx264 @ 0x7662c70380] [info] coded y,uvDC,uvAC intra: 1.8% 33.2% 28.5% inter: 0.1% 2.4% 1.0%
+[libx264 @ 0x7662c70380] [info] i16 v,h,dc,p: 81%  6% 12%  1%
+[libx264 @ 0x7662c70380] [info] i8c dc,h,v,p: 75% 11% 12%  1%
+[libx264 @ 0x7662c70380] [info] kb/s:321.38

@@ -30,7 +30,9 @@ export interface RuntimeFacts {
   ffmpeg: {
     /** The FFmpeg the plugin runs: `videoProcessor`, or the one it came with. */
     path: string
+    /** As `ffmpeg -version` gives it; missing when FFmpeg did not answer. */
     version?: string
+    /** Its video and audio encoders, by name; missing when FFmpeg did not answer. */
     encoders?: Array<string>
   }
 }

@@ -14,6 +14,7 @@ import { APIEvent, CharacteristicEventTypes, PlatformAccessoryEvent } from 'home
 import { RE2JS } from 're2js'
 
 import { checkCameras } from './config/validate.js'
+import { probeFfmpeg } from './ffmpeg/probe.js'
 import { FfmpegRun, stopAllFfmpeg } from './ffmpegRunner.js'
 import { Logger } from './logger.js'
 import { mayCarryImage, postedJpeg, readBody } from './postedImage.js'
@@ -785,13 +786,15 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
   /**
    * Tells the settings page which Homebridge, HAP library and FFmpeg the plugin runs with. The page
    * works without the file, so a storage folder that cannot be written is only worth a debug line.
+   * FFmpeg is asked for its version and encoders first; what it does not answer is left out.
    */
   private writeRuntimeFacts(): void {
     const storagePath = this.api.user?.storagePath?.()
     if (!storagePath) {
       return
     }
-    writeRuntimeFacts(storagePath, {
+    const ffmpegPath = this.config.videoProcessor || ffmpegPathString
+    probeFfmpeg(ffmpegPath).then(ffmpeg => writeRuntimeFacts(storagePath, {
       schema: RUNTIME_FACTS_SCHEMA,
       writtenAt: new Date().toISOString(),
       pid: process.pid,
@@ -801,8 +804,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       nodeVersion: process.versions.node,
       // The newer camera form arrives in a later version of the plugin.
       modernCameraSupported: false,
-      ffmpeg: { path: this.config.videoProcessor || ffmpegPathString },
-    }).catch((error: Error) => {
+      ffmpeg: { path: ffmpegPath, ...ffmpeg },
+    })).catch((error: Error) => {
       this.log.debug(`Could not write ${runtimeFactsPath(storagePath)}: ${error.message}`)
     })
   }
