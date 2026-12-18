@@ -22,6 +22,10 @@ There are no breaking changes: the plugin reads the same config, and the setting
 * deleting a camera with UNDO until SAVE, and REVERT for one camera
 * unsaved changes listed above the cameras, with what keeps SAVE off, and offered again when the page is opened after closing without saving
 * the Sub Stream Source title in the classic form no longer limits it to motion detection
+* adding a camera through ONVIF: a search of the local network (or a check of a typed address), sign-in with WS-UsernameToken or HTTP Digest on the camera's own clock, the main and small streams chosen from the camera's profiles with H.264 preselected, and a preview before it is added; the camera gets a normal FFmpeg source and an `onvif` block
+* a camera's link to ONVIF on its Camera tab: Link to ONVIF…, the profiles, Refresh from Camera (which lists what differs before changing anything), Unlink, and an offer to update the stream addresses when the ONVIF password changes
+* an optional `onvif` block for each camera (address, user name, password and profiles), with start-up warnings for a block the plugin cannot use
+* the plugin depends on [onvif](https://www.npmjs.com/package/onvif) 1.1.1 (MIT, no dependencies of its own)
 
 ## [4.3.0](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/compare/v4.2.0...v4.3.0) (unreleased)
 
