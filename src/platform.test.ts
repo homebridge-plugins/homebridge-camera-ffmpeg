@@ -545,6 +545,20 @@ describe('configuration checks', () => {
     expect(warnings({ name: 'Cam', videoConfig: { source: '-i rtsp://camera', prebuffer: true } })).toEqual([expect.stringContaining('prebuffer only works with recording')])
   })
 
+  it('warns about an ONVIF link it cannot use, keeps the camera, and never logs the ONVIF password', () => {
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+    const api: any = { on: vi.fn(), hap: { uuid: { generate: (name: string) => name } } }
+    const camera = { name: 'Cam', videoConfig: { source: '-i rtsp://camera' }, onvif: { address: 'camera', password: 'S3ntinel', motion: { end: 'later' } } }
+    const platform: any = new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras: [camera] } as any, api)
+    expect([...platform.cameraConfigs.keys()]).toEqual(['Cam'])
+    expect(log.warn.mock.calls.map(([message]) => message)).toEqual([
+      '[Cam] onvif.address is not the camera\'s ONVIF address, such as http://192.168.1.21/onvif/device_service. ONVIF is not used for this camera.',
+      '[Cam] onvif.motion.end "later" is not one of auto, camera or timer. auto is used.',
+    ])
+    expect(JSON.stringify([log.warn.mock.calls, log.error.mock.calls, log.info.mock.calls, log.debug.mock.calls])).not.toContain('S3ntinel')
+    expect(warnings({ name: 'Cam', motion: true, videoConfig: { source: '-i rtsp://camera' }, onvif: { address: 'http://192.168.1.21/onvif/device_service', events: true } })).toEqual([])
+  })
+
   it('names a camera that has no name, and keeps it', () => {
     expect(warnings({ videoConfig: { source: '-i rtsp://camera' } })).toEqual(['One of your cameras has no name configured. It is named "Camera 1".'])
   })

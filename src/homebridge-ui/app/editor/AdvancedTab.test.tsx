@@ -52,7 +52,7 @@ describe('the Advanced tab', () => {
   })
 
   it('knows the keys config.schema.json lists, and homekitForm', () => {
-    expect(unknownSettings({ name: 'A', homekitForm: 'legacy', onvif: {}, mqtt: { motionTopic: 'a', qos: 1 }, videoConfig: { prebuffer: true } }))
-      .toEqual([{ path: ['onvif'], value: {} }, { path: ['mqtt', 'qos'], value: 1 }])
+    expect(unknownSettings({ name: 'A', homekitForm: 'legacy', onvif: { address: 'x', extra: 1 }, mqtt: { motionTopic: 'a', qos: 1 }, videoConfig: { prebuffer: true } }))
+      .toEqual([{ path: ['mqtt', 'qos'], value: 1 }, { path: ['onvif', 'extra'], value: 1 }])
   })
 })

@@ -519,9 +519,12 @@ function mqttControls(): Record<`motion.mqtt.${string}`, Control<string>> {
 
 /** The keys of a camera the plugin reads, by section, as config.schema.json lists them. */
 const CAMERA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
-  '': new Set(['name', 'manufacturer', 'model', 'serialNumber', 'firmwareRevision', 'motion', 'doorbell', 'switches', 'motionTimeout', 'motionDoorbell', 'ffmpegMotionDetection', 'ffmpegMotionSensitivity', 'videoConfig', 'mqtt', 'homekitForm']),
+  '': new Set(['name', 'manufacturer', 'model', 'serialNumber', 'firmwareRevision', 'motion', 'doorbell', 'switches', 'motionTimeout', 'motionDoorbell', 'ffmpegMotionDetection', 'ffmpegMotionSensitivity', 'videoConfig', 'mqtt', 'onvif', 'homekitForm']),
   'videoConfig': new Set(['source', 'subSource', 'stillImageSource', 'returnAudioTarget', 'maxStreams', 'maxWidth', 'maxHeight', 'maxFPS', 'maxBitrate', 'forceMax', 'vcodec', 'acodec', 'packetSize', 'videoFilter', 'encoderOptions', 'mapvideo', 'mapaudio', 'audio', 'debug', 'debugReturn', 'recording', 'prebuffer']),
   'mqtt': new Set(Object.values(MQTT_KEYS).flat()),
+  'onvif': new Set(['address', 'username', 'password', 'deviceId', 'profile', 'subProfile', 'events', 'motion', 'doorbell']),
+  'onvif.motion': new Set(['topics', 'end', 'hold']),
+  'onvif.doorbell': new Set(['topics']),
 }
 
 /**
@@ -532,13 +535,14 @@ const CAMERA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
 export function unknownSettings(camera: unknown): Array<{ path: Array<string>, value: unknown }> {
   const found: Array<{ path: Array<string>, value: unknown }> = []
   for (const [section, keys] of Object.entries(CAMERA_KEYS)) {
-    const node = section === '' ? camera : valueIn(camera, [section])
+    const path = section === '' ? [] : section.split('.')
+    const node = section === '' ? camera : valueIn(camera, path)
     if (!isObject(node)) {
       continue
     }
     for (const [key, value] of Object.entries(node)) {
       if (!keys.has(key)) {
-        found.push({ path: section === '' ? [key] : [section, key], value })
+        found.push({ path: [...path, key], value })
       }
     }
   }

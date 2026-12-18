@@ -62,6 +62,50 @@ export interface CameraConfig {
   ffmpegMotionSensitivity?: number
   mqtt?: MqttCameraConfig
   videoConfig?: VideoConfig
+  onvif?: OnvifCameraConfig
+}
+
+/**
+ * A camera's ONVIF link, written by the settings page. The plugin streams from `videoConfig` either
+ * way; this lets it follow the camera's events and lets the page read the stream addresses again.
+ * Without it the camera works as it did before ONVIF.
+ */
+export interface OnvifCameraConfig {
+  /** The device service address, such as http://192.168.1.21/onvif/device_service. */
+  address?: string
+  username?: string
+  password?: string
+  /** The camera's endpoint ID from a network search, to find it again at another address. */
+  deviceId?: string
+  /** The profile tokens of the streams in `source` and `subSource`. */
+  profile?: string
+  subProfile?: string
+  /** Trigger motion and the doorbell from the camera's events. */
+  events?: boolean
+  motion?: {
+    /** The events that mean motion; without them, the built-in rules. */
+    topics?: Array<OnvifTopicRule>
+    /** What ends motion: `auto` (the default), the camera's own end events, or a timer. */
+    end?: 'auto' | 'camera' | 'timer'
+    /** Seconds motion stays on after the last motion event, when that ends it; 30 by default. */
+    hold?: number
+  }
+  doorbell?: {
+    /** The events that mean a press; without them, the built-in rules. */
+    topics?: Array<OnvifTopicRule>
+  }
+}
+
+/** One event that counts: a topic, as a path without namespace prefixes. */
+export interface OnvifTopicRule {
+  /** Such as RuleEngine/CellMotionDetector/Motion. */
+  topic: string
+  /** The data item that says on or off, such as IsMotion. */
+  item?: string
+  /** The video source token, for a recorder with several cameras. */
+  source?: string
+  /** The whole topic (the default), or any topic that contains it. */
+  match?: 'exact' | 'contains'
 }
 
 export interface VideoConfig {

@@ -40,6 +40,12 @@ const CAMERA_ISSUES: Record<CameraIssueCode, (issue: CameraIssue) => string> = {
     + 'Turn on motion or doorbell for this camera, and a way to trigger it, such as MQTT, HTTP or FFmpeg motion detection.',
   prebufferWithoutRecording: () => 'prebuffer only works with recording, which is off for this camera.',
   nameDuplicate: () => 'Multiple cameras are configured with this name. Duplicate cameras will be skipped.',
+  onvifNotObject: () => 'The onvif setting is not an object. ONVIF is not used for this camera.',
+  onvifAddressInvalid: () => 'onvif.address is not the camera\'s ONVIF address, such as http://192.168.1.21/onvif/device_service. ONVIF is not used for this camera.',
+  onvifEventsWithoutTrigger: () => 'onvif.events is on, but neither motion nor doorbell is on for this camera, so its events change nothing.',
+  onvifMotionEndUnknown: issue => `onvif.motion.end "${issue.detail}" is not one of auto, camera or timer. auto is used.`,
+  onvifMotionHoldInvalid: issue => `onvif.motion.hold "${issue.detail}" is not a number of seconds above 0. 30 seconds are used.`,
+  onvifTopicsInvalid: issue => `${issue.detail} is not a list of rules, each with a topic. The built-in rules are used.`,
 }
 
 /**

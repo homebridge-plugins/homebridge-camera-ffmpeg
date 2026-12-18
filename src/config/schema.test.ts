@@ -61,6 +61,37 @@ describe('the schema as the tests read it', () => {
   })
 })
 
+describe('the onvif block', () => {
+  const camera = (onvif: unknown): unknown => ({ platform: file.pluginAlias, cameras: [{ name: 'A', videoConfig: { source: '-i x' }, onvif }] })
+
+  it('takes every key the plugin reads', () => {
+    expect(errors(camera({
+      address: 'http://192.168.1.21/onvif/device_service',
+      username: 'admin',
+      password: 'pw',
+      deviceId: 'urn:uuid:1',
+      profile: 'Profile_1',
+      subProfile: 'Profile_2',
+      events: true,
+      motion: { topics: [{ topic: 'RuleEngine/CellMotionDetector/Motion', item: 'IsMotion', source: 'VideoSource_1', match: 'exact' }], end: 'auto', hold: 30 },
+      doorbell: { topics: [{ topic: 'Visitor', match: 'contains' }] },
+    }))).toEqual([])
+  })
+
+  it('refuses what the plugin cannot use', () => {
+    expect(errors(camera({ motion: { end: 'later' } }))).not.toEqual([])
+    expect(errors(camera({ motion: { hold: 0 } }))).not.toEqual([])
+    expect(errors(camera({ doorbell: { topics: [{ item: 'State' }] } }))).not.toEqual([])
+    expect(errors(camera({ events: 'yes' }))).not.toEqual([])
+  })
+
+  it('gives the form no default to write and hides the password', () => {
+    const onvif = (file.schema.cameras as Schema & { items: { properties: { onvif: Schema } } }).items.properties.onvif
+    expect(JSON.stringify(onvif)).not.toContain('"default"')
+    expect(onvif).toMatchObject({ properties: { password: { 'x-schema-form': { type: 'password' } } } })
+  })
+})
+
 describe('every control, over every camera shared in docs/_configs and a few more (RT-6)', () => {
   for (const [id, control] of Object.entries(CONTROLS) as Array<[string, Control<unknown>]>) {
     it(`${id}: a valid camera stays valid, and nothing new is wrong with any other`, () => {

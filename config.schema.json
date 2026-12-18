@@ -351,6 +351,187 @@
                 "description": "The MQTT topic to publish ON to while the camera sends video to HomeKit, for live view or a recording, and OFF when it stops. For example, to turn on infrared lights only while they are needed. The message is retained."
               }
             }
+          },
+          "onvif": {
+            "title": "ONVIF",
+            "type": "object",
+            "properties": {
+              "address": {
+                "title": "ONVIF Address",
+                "type": "string",
+                "placeholder": "http://192.168.1.21/onvif/device_service",
+                "description": "The camera's ONVIF device service. The settings page fills this in when you link the camera to ONVIF. The plugin still streams from the Source above."
+              },
+              "username": {
+                "title": "ONVIF Username",
+                "type": "string"
+              },
+              "password": {
+                "title": "ONVIF Password",
+                "type": "string",
+                "x-schema-form": {
+                  "type": "password"
+                }
+              },
+              "deviceId": {
+                "title": "ONVIF Device ID",
+                "type": "string",
+                "description": "The ID the camera gives in a network search, to find it again if its address changes."
+              },
+              "profile": {
+                "title": "Main Stream Profile",
+                "type": "string",
+                "description": "The ONVIF profile of the stream in Source, for Refresh from Camera."
+              },
+              "subProfile": {
+                "title": "Small Stream Profile",
+                "type": "string",
+                "description": "The ONVIF profile of the stream in Sub Source."
+              },
+              "events": {
+                "title": "Use the Camera's Own Detection",
+                "type": "boolean",
+                "description": "Triggers the motion sensor and the doorbell from the camera's ONVIF events."
+              },
+              "motion": {
+                "title": "ONVIF Motion",
+                "type": "object",
+                "properties": {
+                  "topics": {
+                    "title": "Motion Events",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "topic": {
+                          "title": "Topic",
+                          "type": "string",
+                          "required": true,
+                          "placeholder": "RuleEngine/CellMotionDetector/Motion",
+                          "description": "The event topic, without prefixes such as tns1:."
+                        },
+                        "item": {
+                          "title": "Data Item",
+                          "type": "string",
+                          "placeholder": "IsMotion",
+                          "description": "The name of the value in the event that says on or off. Leave blank for the camera's usual one."
+                        },
+                        "source": {
+                          "title": "Video Source",
+                          "type": "string",
+                          "description": "For a recorder with several cameras: the video source token the event must come from."
+                        },
+                        "match": {
+                          "title": "Match",
+                          "type": "string",
+                          "oneOf": [
+                            {
+                              "title": "The whole topic",
+                              "enum": [
+                                "exact"
+                              ]
+                            },
+                            {
+                              "title": "Any topic that contains it",
+                              "enum": [
+                                "contains"
+                              ]
+                            }
+                          ],
+                          "description": "Leave blank to match the whole topic."
+                        }
+                      }
+                    },
+                    "description": "The events that mean motion. Leave empty to use the usual motion events."
+                  },
+                  "end": {
+                    "title": "When Motion Ends",
+                    "type": "string",
+                    "oneOf": [
+                      {
+                        "title": "Automatic",
+                        "enum": [
+                          "auto"
+                        ]
+                      },
+                      {
+                        "title": "When the camera says it has stopped",
+                        "enum": [
+                          "camera"
+                        ]
+                      },
+                      {
+                        "title": "A set time after the last motion event",
+                        "enum": [
+                          "timer"
+                        ]
+                      }
+                    ],
+                    "description": "Leave blank for Automatic: a set time, until the camera shows that it reports when motion stops."
+                  },
+                  "hold": {
+                    "title": "Motion Hold (Seconds)",
+                    "type": "number",
+                    "minimum": 1,
+                    "placeholder": 30,
+                    "description": "How long motion stays on after the last motion event, when that sets the end."
+                  }
+                }
+              },
+              "doorbell": {
+                "title": "ONVIF Doorbell",
+                "type": "object",
+                "properties": {
+                  "topics": {
+                    "title": "Doorbell Events",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "topic": {
+                          "title": "Topic",
+                          "type": "string",
+                          "required": true,
+                          "placeholder": "RuleEngine/CellMotionDetector/Motion",
+                          "description": "The event topic, without prefixes such as tns1:."
+                        },
+                        "item": {
+                          "title": "Data Item",
+                          "type": "string",
+                          "placeholder": "IsMotion",
+                          "description": "The name of the value in the event that says on or off. Leave blank for the camera's usual one."
+                        },
+                        "source": {
+                          "title": "Video Source",
+                          "type": "string",
+                          "description": "For a recorder with several cameras: the video source token the event must come from."
+                        },
+                        "match": {
+                          "title": "Match",
+                          "type": "string",
+                          "oneOf": [
+                            {
+                              "title": "The whole topic",
+                              "enum": [
+                                "exact"
+                              ]
+                            },
+                            {
+                              "title": "Any topic that contains it",
+                              "enum": [
+                                "contains"
+                              ]
+                            }
+                          ],
+                          "description": "Leave blank to match the whole topic."
+                        }
+                      }
+                    },
+                    "description": "The events that mean the doorbell was pressed. Leave empty to use the usual doorbell events."
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -480,6 +661,48 @@
                     "cameras[].mqtt.doorbellMessage",
                     "cameras[].mqtt.doorbellMessageRegExp",
                     "cameras[].mqtt.streamTopic"
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "cameras[]",
+              "type": "section",
+              "title": "ONVIF",
+              "expandable": true,
+              "expanded": false,
+              "items": [
+                {
+                  "type": "help",
+                  "helpvalue": "The settings page fills these in when you link the camera to ONVIF. The plugin streams from the Source above either way."
+                },
+                "cameras[].onvif.address",
+                "cameras[].onvif.username",
+                "cameras[].onvif.password",
+                "cameras[].onvif.profile",
+                "cameras[].onvif.subProfile",
+                "cameras[].onvif.deviceId",
+                "cameras[].onvif.events",
+                "cameras[].onvif.motion.end",
+                "cameras[].onvif.motion.hold",
+                {
+                  "key": "cameras[].onvif.motion.topics",
+                  "type": "array",
+                  "items": [
+                    "cameras[].onvif.motion.topics[].topic",
+                    "cameras[].onvif.motion.topics[].item",
+                    "cameras[].onvif.motion.topics[].source",
+                    "cameras[].onvif.motion.topics[].match"
+                  ]
+                },
+                {
+                  "key": "cameras[].onvif.doorbell.topics",
+                  "type": "array",
+                  "items": [
+                    "cameras[].onvif.doorbell.topics[].topic",
+                    "cameras[].onvif.doorbell.topics[].item",
+                    "cameras[].onvif.doorbell.topics[].source",
+                    "cameras[].onvif.doorbell.topics[].match"
                   ]
                 }
               ]

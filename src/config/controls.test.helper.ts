@@ -13,6 +13,26 @@ const HAND_MADE: Array<Record<string, unknown>> = [
   { name: 'Plain', videoConfig: { source: '-i http://192.168.1.24/video.mjpg' } },
   { name: 'Odd values', manufacturer: 7, model: null, videoConfig: { source: '-i x' } },
   { name: 'No video settings' },
+  {
+    name: 'Linked to ONVIF',
+    videoConfig: { source: '-rtsp_transport tcp -i rtsp://admin:hunter2@192.168.1.40:554/Streaming/Channels/101', subSource: '-rtsp_transport tcp -i rtsp://admin:hunter2@192.168.1.40:554/Streaming/Channels/102' },
+    onvif: { address: 'http://192.168.1.40/onvif/device_service', username: 'admin', password: 'hunter2', deviceId: 'urn:uuid:5f5a69c2-e0ae-504f-829b-00a1b2c3d4e5', profile: 'Profile_1', subProfile: 'Profile_2' },
+  },
+  {
+    name: 'ONVIF events',
+    motion: true,
+    doorbell: true,
+    videoConfig: { source: '-i rtsp://192.168.1.41/live' },
+    onvif: {
+      address: 'http://192.168.1.41:8000/onvif/device_service',
+      username: 'onvif',
+      password: 'p@ss word',
+      profile: '000',
+      events: true,
+      motion: { topics: [{ topic: 'RuleEngine/CellMotionDetector/Motion', item: 'IsMotion' }], end: 'camera', hold: 20 },
+      doorbell: { topics: [{ topic: 'Visitor', match: 'contains' }] },
+    },
+  },
 ]
 
 export function controlCameras(): Array<{ label: string, draft: ConfigDraft, index: number }> {

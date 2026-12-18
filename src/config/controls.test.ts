@@ -68,8 +68,15 @@ describe('settings the page does not show', () => {
     const camera = Object.fromEntries(Object.keys(properties).map(key => [key, {}]))
     camera.videoConfig = Object.fromEntries(Object.keys(properties.videoConfig.properties).map(key => [key, 1]))
     camera.mqtt = Object.fromEntries(Object.keys(properties.mqtt.properties).map(key => [key, 1]))
+    const onvif = properties.onvif.properties
+    camera.onvif = {
+      ...Object.fromEntries(Object.keys(onvif).map(key => [key, 1])),
+      motion: Object.fromEntries(Object.keys(onvif.motion.properties).map(key => [key, 1])),
+      doorbell: Object.fromEntries(Object.keys(onvif.doorbell.properties).map(key => [key, 1])),
+    }
     expect(unknownSettings(camera)).toEqual([])
     expect(unknownSettings({ ...camera, unbridge: true }).map(entry => entry.path)).toEqual([['unbridge']])
+    expect(unknownSettings({ onvif: { motion: { hold: 1, sensitivity: 2 } } }).map(entry => entry.path)).toEqual([['onvif', 'motion', 'sensitivity']])
   })
 })
 

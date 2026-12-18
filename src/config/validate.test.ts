@@ -34,8 +34,41 @@ describe('checkCamera', () => {
       .toEqual(['sourceWithoutInput', 'stillImageWithoutInput', 'videoFilterWithCopy', 'acodecUnsupported', 'recordingWithoutTrigger'])
   })
 
+  it('checks the ONVIF link, and never leaves the camera out for it', () => {
+    const source = { source: '-i rtsp://camera/stream' }
+    const address = 'http://192.168.1.21/onvif/device_service'
+    const full = {
+      address,
+      username: 'admin',
+      password: 'pw',
+      deviceId: 'urn:uuid:1',
+      profile: 'Profile_1',
+      subProfile: 'Profile_2',
+      events: true,
+      motion: { topics: [{ topic: 'RuleEngine/CellMotionDetector/Motion', item: 'IsMotion' }], end: 'camera', hold: 20 },
+      doorbell: { topics: [{ topic: 'Visitor', match: 'contains' }] },
+    }
+    expect(codes({ motion: true, videoConfig: source, onvif: full })).toEqual([])
+    expect(codes({ videoConfig: source, onvif: { address } })).toEqual([])
+    expect(codes({ videoConfig: source, onvif: 'yes' })).toEqual(['onvifNotObject'])
+    // What the classic form leaves in every camera's block links nothing.
+    expect(codes({ videoConfig: source, onvif: {} })).toEqual([])
+    expect(codes({ videoConfig: source, onvif: { events: false } })).toEqual([])
+    expect(codes({ motion: true, videoConfig: source, onvif: { events: true } })).toEqual(['onvifAddressInvalid'])
+    expect(codes({ videoConfig: source, onvif: { address: 5 } })).toEqual(['onvifAddressInvalid'])
+    expect(codes({ videoConfig: source, onvif: { address: 'rtsp://192.168.1.21/' } })).toEqual(['onvifAddressInvalid'])
+    expect(codes({ videoConfig: source, onvif: { address, events: true } })).toEqual(['onvifEventsWithoutTrigger'])
+    expect(checkCamera({ doorbell: true, videoConfig: source, onvif: { address, events: true, motion: { end: 'later', hold: 0 }, doorbell: { topics: [{}] } } })).toEqual([
+      { code: 'onvifMotionEndUnknown', skipsCamera: false, detail: 'later' },
+      { code: 'onvifMotionHoldInvalid', skipsCamera: false, detail: '0' },
+      { code: 'onvifTopicsInvalid', skipsCamera: false, detail: 'onvif.doorbell.topics' },
+    ])
+    expect(codes({ videoConfig: source, onvif: { address, motion: { topics: 'Motion' } } })).toEqual(['onvifTopicsInvalid'])
+    expect(checkCameras([{ name: 'A', videoConfig: source, onvif: 7 }])[0]!.issues.every(issue => !issue.skipsCamera)).toBe(true)
+  })
+
   it('does not throw on settings of the wrong type', () => {
-    for (const camera of [undefined, null, 'camera', 7, [], { videoConfig: 'x' }, { videoConfig: [] }, { videoConfig: { source: 554 } }, { videoConfig: { source: ['-i'], stillImageSource: 5, acodec: {}, videoFilter: 1 } }]) {
+    for (const camera of [undefined, null, 'camera', 7, [], { videoConfig: 'x' }, { videoConfig: [] }, { videoConfig: { source: 554 } }, { videoConfig: { source: ['-i'], stillImageSource: 5, acodec: {}, videoFilter: 1 } }, { videoConfig: {}, onvif: { motion: 'x', doorbell: [null] } }, { videoConfig: {}, onvif: { motion: { topics: [null, 5] } } }]) {
       expect(() => checkCameras([camera])).not.toThrow()
     }
     expect(codes({ videoConfig: { source: 554 } })).toEqual(['sourceMissing'])

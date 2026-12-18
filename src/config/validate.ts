@@ -17,6 +17,12 @@ export type CameraIssueCode
     | 'recordingWithoutTrigger'
     | 'prebufferWithoutRecording'
     | 'nameDuplicate'
+    | 'onvifNotObject'
+    | 'onvifAddressInvalid'
+    | 'onvifEventsWithoutTrigger'
+    | 'onvifMotionEndUnknown'
+    | 'onvifMotionHoldInvalid'
+    | 'onvifTopicsInvalid'
 
 export interface CameraIssue {
   code: CameraIssueCode
@@ -36,6 +42,9 @@ export interface CheckedCamera {
 export const LIVE_AUDIO_CODECS = ['libfdk_aac', 'libopus', 'opus']
 
 const PLAIN_HTTP_ADDRESS = /^https?:\/\/\S+$/
+
+/** What ends ONVIF motion. */
+export const ONVIF_MOTION_ENDS = ['auto', 'camera', 'timer']
 
 function section(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
@@ -79,6 +88,53 @@ export function checkCamera(camera: unknown): Array<CameraIssue> {
   }
   if (video.prebuffer && !video.recording) {
     warn('prebufferWithoutRecording')
+  }
+  issues.push(...checkOnvif(camera))
+  return issues
+}
+
+function isTopicList(value: unknown): boolean {
+  return Array.isArray(value) && value.every(rule => typeof rule === 'object' && rule !== null && typeof (rule as Record<string, unknown>).topic === 'string' && (rule as Record<string, unknown>).topic !== '')
+}
+
+/**
+ * Checks a camera's ONVIF link. None of it keeps the camera from streaming, which needs only
+ * videoConfig: a link that cannot work leaves the camera as it would be without one.
+ */
+function checkOnvif(camera: unknown): Array<CameraIssue> {
+  const { onvif, motion, doorbell } = section(camera)
+  if (onvif === undefined) {
+    return []
+  }
+  if (typeof onvif !== 'object' || onvif === null || Array.isArray(onvif)) {
+    return [{ code: 'onvifNotObject', skipsCamera: false }]
+  }
+  const issues: Array<CameraIssue> = []
+  const link = onvif as Record<string, unknown>
+  // The Homebridge UI's classic form writes `events: false` into the block of every camera. A
+  // block without an address that asks for no events links nothing, and is nothing to warn about.
+  if (link.address === undefined || link.address === '') {
+    if (link.events === true) {
+      issues.push({ code: 'onvifAddressInvalid', skipsCamera: false })
+    }
+  } else if (typeof link.address !== 'string' || !PLAIN_HTTP_ADDRESS.test(link.address.trim())) {
+    issues.push({ code: 'onvifAddressInvalid', skipsCamera: false })
+  }
+  if (link.events === true && !motion && !doorbell) {
+    issues.push({ code: 'onvifEventsWithoutTrigger', skipsCamera: false })
+  }
+  const onvifMotion = section(link.motion)
+  if (onvifMotion.end !== undefined && !ONVIF_MOTION_ENDS.includes(onvifMotion.end as string)) {
+    issues.push({ code: 'onvifMotionEndUnknown', skipsCamera: false, detail: String(onvifMotion.end) })
+  }
+  if (onvifMotion.hold !== undefined && !(typeof onvifMotion.hold === 'number' && Number.isFinite(onvifMotion.hold) && onvifMotion.hold > 0)) {
+    issues.push({ code: 'onvifMotionHoldInvalid', skipsCamera: false, detail: String(onvifMotion.hold) })
+  }
+  for (const kind of ['motion', 'doorbell']) {
+    const topics = section(link[kind]).topics
+    if (topics !== undefined && !isTopicList(topics)) {
+      issues.push({ code: 'onvifTopicsInvalid', skipsCamera: false, detail: `onvif.${kind}.topics` })
+    }
   }
   return issues
 }
