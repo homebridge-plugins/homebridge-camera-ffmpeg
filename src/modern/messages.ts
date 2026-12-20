@@ -54,14 +54,19 @@ export function refusedByHapMessage(error: unknown): string {
 }
 
 /** That the camera is in HomeKit's newer form, what that asks of the home, and how it talks back. */
-export function inUseMessage(tiers: number, talkback: TalkbackRoute): string {
-  const speaker = talkback.way === 'ffmpeg'
-    ? 'Viewers talk through returnAudioTarget, one at a time.'
-    : talkback.way === 'built-in'
-      ? `Viewers talk through the camera's speaker (${talkback.target.type}), one at a time.`
-      : 'The camera has no speaker in HomeKit, as it has no way to talk back.'
+export function inUseMessage(tiers: number, talkback: TalkbackRoute, talkbackNeedsNewerFfmpeg = false): string {
+  const speaker = talkbackNeedsNewerFfmpeg
+    ? 'The camera has no speaker in HomeKit, as talking back needs FFmpeg 5.0 or later.'
+    : talkback.way === 'ffmpeg'
+      ? 'Viewers talk through returnAudioTarget, one at a time.'
+      : talkback.way === 'built-in'
+        ? `Viewers talk through the camera's speaker (${talkback.target.type}), one at a time.`
+        : 'The camera has no speaker in HomeKit, as it has no way to talk back.'
   return `In HomeKit's newer camera form, with ${tiers} ${tiers === 1 ? 'tier' : 'tiers'}. Every Apple device and home hub in the home must be on version 27 or later to use this camera. ${speaker}`
 }
+
+/** Why a camera that has a way to talk back has no speaker in HomeKit: the FFmpeg in use is too old. */
+export const TALKBACK_NEEDS_FFMPEG_5 = 'The FFmpeg in use has no -localaddr for an SDP input, which came with FFmpeg 5.0, so it would take a viewer\'s voice from every network of this computer, not from Homebridge alone. Talking back is off. Set videoProcessor to FFmpeg 5.0 or later, or leave it out to use the FFmpeg that comes with the plugin.'
 
 /** What a tier the camera offers is, for the start-up log: every tier passes a stream through. */
 export function tierInUseMessage(tier: PlannedTier): string {

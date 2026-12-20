@@ -26,7 +26,7 @@ import { FfmpegRun, killFfmpegAtExit, stopAllFfmpeg } from './ffmpegRunner.js'
 import { Logger } from './logger.js'
 import { ModernCamera } from './modern/camera.js'
 import { missingForModernCamera, modernHap } from './modern/gate.js'
-import { inUseMessage, refusalMessage, refusedByHapMessage, tierInUseMessage, tierProblemMessage, unsupportedMessage, VIDEO_FILTER_SNAPSHOTS_ONLY } from './modern/messages.js'
+import { inUseMessage, refusalMessage, refusedByHapMessage, TALKBACK_NEEDS_FFMPEG_5, tierInUseMessage, tierProblemMessage, unsupportedMessage, VIDEO_FILTER_SNAPSHOTS_ONLY } from './modern/messages.js'
 import { mqttConnection } from './mqttConnection.js'
 import { mayCarryImage, postedJpeg, readBody } from './postedImage.js'
 import { RUNTIME_FACTS_SCHEMA, runtimeFactsPath, writeRuntimeFacts } from './runtimeFacts.js'
@@ -445,7 +445,10 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     }
     const modern = camera
     this.api.on(APIEvent.SHUTDOWN, () => modern.stop())
-    this.log.info(inUseMessage(plan.tiers.length, modern.talkback), name)
+    this.log.info(inUseMessage(plan.tiers.length, modern.talkback, modern.talkbackNeedsNewerFfmpeg), name)
+    if (modern.talkbackNeedsNewerFfmpeg) {
+      this.log.warn(TALKBACK_NEEDS_FFMPEG_5, name)
+    }
     for (const tier of plan.tiers) {
       this.log.info(tierInUseMessage(tier), name)
     }

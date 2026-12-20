@@ -3,8 +3,11 @@ import type { HAP, PlatformAccessory } from 'homebridge'
 import type { CameraConfig } from './settings.js'
 
 import { Buffer } from 'node:buffer'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { execPath } from 'node:process'
 import { pathToFileURL } from 'node:url'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -70,10 +73,10 @@ afterEach(() => {
   }
 })
 
-function setUp(hap: HAP, cameraConfig: CameraConfig, accessory?: PlatformAccessory): SetUp {
+function setUp(hap: HAP, cameraConfig: CameraConfig, accessory?: PlatformAccessory, videoProcessor?: string): SetUp {
   const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), success: vi.fn() }
   const api = { hap, on: vi.fn(), user: { storagePath: () => undefined } }
-  const platform = new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras: [cameraConfig] } as any, api as any)
+  const platform = new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', videoProcessor, cameras: [cameraConfig] } as any, api as any)
   accessory ??= new (hap as any).Accessory(cameraConfig.name, hap.uuid.generate(cameraConfig.name!)) as PlatformAccessory
   platform.setupAccessory(accessory, cameraConfig)
   const result = { platform, accessory, log }
@@ -141,6 +144,30 @@ describe('a camera that asks for HomeKit\'s newer form', () => {
     // A talkback block the plugin cannot use talks back to nothing, as in the standard form.
     const unknown = setUp(hap, camera({ name: 'Shed' }, { talkback: { type: 'reolink' } }))
     expect(unknown.accessory.getService(hap.Service.Speaker)).toBeUndefined()
+  })
+
+  it('has no speaker in HomeKit with an FFmpeg older than 5.0, which would take a voice from the whole network, saying so', async () => {
+    const { hap } = await hap24()
+    const home = mkdtempSync(join(tmpdir(), 'camera-ffmpeg-old-'))
+    try {
+      // FFmpeg 4.4's answers, from ffmpeg-for-homebridge 0.0.10: its SDP input has no -localaddr.
+      const ffmpeg = join(home, 'ffmpeg')
+      const fixture = (name: string): string => JSON.stringify(readFileSync(new URL(`./ffmpeg/fixtures/${name}`, import.meta.url), 'utf8'))
+      writeFileSync(ffmpeg, `#!${execPath}\nprocess.stdout.write(process.argv.includes('long') ? ${fixture('help-long-4.4.txt')} : process.argv.includes('demuxer=sdp') ? ${fixture('help-sdp-4.4.txt')} : '')\n`)
+      chmodSync(ffmpeg, 0o755)
+      for (const settings of [{ returnAudioTarget: '-f rtp rtp://192.0.2.10:5656' }, { talkback: { type: 'tplink' } }]) {
+        const old = setUp(hap, camera({}, settings), undefined, ffmpeg)
+        expect(old.accessory.getService(hap.Service.Speaker)).toBeUndefined()
+        expect(serviceNames(hap, old.accessory)).not.toContain(LEGACY)
+        expect(old.log.info).toHaveBeenCalledWith(expect.stringMatching(/^\[Porch\] In HomeKit's newer camera form, with 2 tiers\. .* The camera has no speaker in HomeKit, as talking back needs FFmpeg 5\.0 or later\.$/))
+        expect(old.log.warn.mock.calls.flat()).toEqual(['[Porch] The FFmpeg in use has no -localaddr for an SDP input, which came with FFmpeg 5.0, so it would take a viewer\'s voice from every network of this computer, not from Homebridge alone. Talking back is off. Set videoProcessor to FFmpeg 5.0 or later, or leave it out to use the FFmpeg that comes with the plugin.'])
+      }
+      // A camera that does not talk back is not told.
+      const quiet = setUp(hap, camera(), undefined, ffmpeg)
+      expect(quiet.log.warn).not.toHaveBeenCalled()
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
   })
 
   it('stays in the standard form with the HAP-NodeJS Homebridge 2.5 brings, saying why', async () => {

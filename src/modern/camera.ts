@@ -5,6 +5,7 @@ import type { PlatformAccessory, Service } from 'homebridge'
 
 import type { PlannedTier, TierQuality } from '../config/modernForm.js'
 import type { TalkbackRoute } from '../config/talkback.js'
+import type { FfmpegCapabilities } from '../ffmpeg/capabilities.js'
 import type { Logger } from '../logger.js'
 import type { CameraConfig, VideoConfig } from '../settings.js'
 import type { SnapshotKeyframe } from '../snapshotService.js'
@@ -14,6 +15,7 @@ import type { TierSource } from './tierSource.js'
 
 import { talkbackRoute } from '../config/talkback.js'
 import { TIER_SOUND_KBPS } from '../ffmpeg/args.js'
+import { capabilitiesNow } from '../ffmpeg/capabilities.js'
 import { RUNNING_VIDEO_MAX_AGE, SnapshotService } from '../snapshotService.js'
 import { FfmpegVoiceRoute, ModernSpeaker } from './speaker.js'
 import { copyTierCommand, FfmpegTierSource } from './tierSource.js'
@@ -35,6 +37,8 @@ export interface ModernCameraOptions {
   tierSource?: (tier: PlannedTier) => TierSource
   /** What plays a viewer's voice; FFmpeg by the camera's talk-back route without it. */
   voiceRoute?: OpenVoiceRoute
+  /** What the FFmpeg in use can do, for a camera that talks back; asked of `videoProcessor` without it. */
+  ffmpeg?: FfmpegCapabilities
 }
 
 /** How long a hub's snapshot waits for a picture from the camera before the last one sent answers it. */
@@ -55,7 +59,8 @@ export function sensorUUID(hap: ModernHap, accessoryUUID: string): string {
  *
  * A camera with a talk-back route, `returnAudioTarget` or `talkback`, has a Speaker in HomeKit:
  * its streaming delegate takes each viewer who talks ({@link ModernSpeaker}). Without one, the
- * delegate has no `talkbackStarted`, whose presence alone would publish a Speaker.
+ * delegate has no `talkbackStarted`, whose presence alone would publish a Speaker. Nor has it one
+ * with an FFmpeg older than 5.0, which would take the voice from every network of the computer.
  */
 export class ModernCamera {
   readonly controller: CameraController
@@ -63,6 +68,11 @@ export class ModernCamera {
   readonly snapshots: SnapshotService
   /** How the camera talks back, if it does: the Speaker is published for `ffmpeg` and `built-in`. */
   readonly talkback: TalkbackRoute
+  /**
+   * That the camera has a talk-back route but no Speaker, as the FFmpeg in use has no `-localaddr`
+   * for an SDP input (FFmpeg 5.0 and later) and would take a viewer's voice from anyone on the network.
+   */
+  readonly talkbackNeedsNewerFfmpeg: boolean
   /** Called when HomeKit starts or stops watching or recording the camera. */
   onStreamingChange?: (streaming: boolean) => void
 
@@ -126,7 +136,12 @@ export class ModernCamera {
     }
     this.talkback = talkbackRoute(cameraConfig)
     const route = this.talkback
-    if (route.way === 'ffmpeg' || route.way === 'built-in') {
+    // FFmpeg takes the voice HAP-NodeJS sends to 127.0.0.1 with -localaddr only; FFmpeg 4.4 would
+    // listen on every address, where anyone on the network could speak through the camera. An
+    // FFmpeg that does not say is taken to have it, as the one that comes with the plugin does.
+    this.talkbackNeedsNewerFfmpeg = (route.way === 'ffmpeg' || route.way === 'built-in')
+      && (options.ffmpeg ?? capabilitiesNow(videoProcessor)).sdpLocalAddress === false
+    if ((route.way === 'ffmpeg' || route.way === 'built-in') && !this.talkbackNeedsNewerFfmpeg) {
       const open = options.voiceRoute ?? ((after: Promise<void>): VoiceRoute => new FfmpegVoiceRoute({ cameraName: this.cameraName, log, videoProcessor, videoConfig: this.videoConfig, route, after }))
       const speaker = new ModernSpeaker({ cameraName: this.cameraName, log, debug: this.videoConfig.debugReturn, open })
       this.speaker = speaker

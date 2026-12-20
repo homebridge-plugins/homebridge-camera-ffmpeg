@@ -92,20 +92,25 @@ export function knownCapabilities(path: string): FfmpegCapabilities | undefined 
 /**
  * What the FFmpeg at `path` can do, waiting for its answer: for what Homebridge must know while it
  * sets up a camera, such as whether the camera has a speaker in HomeKit. Asks FFmpeg only when it
- * has not answered yet, which takes a few milliseconds.
+ * has not answered yet, which takes a few milliseconds; a program that does not answer the first
+ * question in `timeout` is not asked the second.
  */
-export function capabilitiesNow(path: string, timeout = 5000): FfmpegCapabilities {
+export function capabilitiesNow(path: string, timeout = 3000): FfmpegCapabilities {
   let capabilities = known.get(path)
   if (!capabilities) {
-    const answers = CAPABILITY_QUESTIONS.map((args) => {
+    const answers: Array<string> = []
+    for (const args of CAPABILITY_QUESTIONS) {
+      let answer = ''
       try {
         const result = spawnSync(path, [...args], { timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true, encoding: 'utf8' })
-        return result.status === 0 ? result.stdout : ''
-      } catch {
-        return ''
+        answer = result.status === 0 ? result.stdout : ''
+      } catch {}
+      if (!answer) {
+        break
       }
-    })
-    capabilities = parseCapabilities(answers[0]!, answers[1]!)
+      answers.push(answer)
+    }
+    capabilities = parseCapabilities(answers[0] ?? '', answers[1] ?? '')
     known.set(path, capabilities)
     if (!probes.has(path)) {
       probes.set(path, Promise.resolve(capabilities))
