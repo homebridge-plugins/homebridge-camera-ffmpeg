@@ -8,6 +8,8 @@ All notable changes to this project will be documented in this file. This projec
 
 * When the FFmpeg that comes with the plugin is not installed, and no other FFmpeg is set up, the log says so once at start-up, with why and what to do: npm 12 and later skip the install script that downloads it unless it is allowed.
 
+* Live video is sent in packets no larger than the MTU the viewer asks for, such as 1200 bytes for the Homebridge UI's live view and, conventionally, 1228 for the Home app over IPv6. It used 1316 bytes, or `packetSize`, whatever was asked; a smaller `packetSize` still applies. The debug log names the MTU asked for.
+
 ### Bug Fixes
 
 * no FFmpeg outlives Homebridge or the plugin's child bridge: one still running when the process exits, such as one that was still connecting to the camera when it was asked to stop, is killed

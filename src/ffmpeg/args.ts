@@ -234,6 +234,18 @@ export interface SrtpTarget {
   packetSize: number
 }
 
+/** The largest packet of a live view's video when the camera sets none (`packetSize`). */
+export const DEFAULT_VIDEO_PACKET_SIZE = 1316
+
+/**
+ * The largest packet of a live view's video: the camera's packetSize, or 1316, but never larger
+ * than the MTU HomeKit asked for, such as 1228 over IPv6 or 1200 for the Homebridge UI's live view.
+ */
+export function videoPacketSize(packetSize: number | undefined, mtu: number | undefined): number {
+  const size = packetSize || DEFAULT_VIDEO_PACKET_SIZE
+  return typeof mtu === 'number' && Number.isFinite(mtu) && mtu > 0 ? Math.min(size, Math.floor(mtu)) : size
+}
+
 /** The output for one of a live view's streams, placed after its encoder. */
 export function srtpOutput(target: SrtpTarget): Array<string> {
   return [

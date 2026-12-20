@@ -22,4 +22,19 @@ describe('ffmpeg/args', () => {
     expect(video).toMatchObject({ width: 0, height: 0, fps: 0, bitrate: 0 })
     expect(video.args).not.toContain('-filter:v')
   })
+
+  it('keeps video packets within the MTU HomeKit asks for', async () => {
+    const args = await import('./args.js')
+    // The Home app over IPv4, over IPv6, and the Homebridge UI's live view.
+    expect(args.videoPacketSize(undefined, 1378)).toBe(1316)
+    expect(args.videoPacketSize(undefined, 1228)).toBe(1228)
+    expect(args.videoPacketSize(undefined, 1200)).toBe(1200)
+    expect(args.videoPacketSize(564, 1378)).toBe(564)
+    expect(args.videoPacketSize(1504, 1378)).toBe(1378)
+    // A request without a usable MTU keeps the camera's packet size.
+    for (const mtu of [undefined, 0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(args.videoPacketSize(undefined, mtu)).toBe(1316)
+      expect(args.videoPacketSize(940, mtu)).toBe(940)
+    }
+  })
 })

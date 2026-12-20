@@ -423,7 +423,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
         maxBitrate: request.video.max_bit_rate,
       })
 
-      this.log.debug(`Video stream requested: ${request.video.width} x ${request.video.height}, ${request.video.fps} fps, ${request.video.max_bit_rate} kbps`, this.cameraName, this.videoConfig.debug)
+      this.log.debug(`Video stream requested: ${request.video.width} x ${request.video.height}, ${request.video.fps} fps, ${request.video.max_bit_rate} kbps, MTU ${request.video.mtu}`, this.cameraName, this.videoConfig.debug)
       this.log.info(`Starting video stream: ${video.width > 0 ? video.width : 'native'} x ${video.height > 0 ? video.height : 'native'}, ${video.fps > 0 ? video.fps : 'native'
       } fps, ${video.bitrate > 0 ? video.bitrate : '???'} kbps${this.videoConfig.audio ? (` (${request.audio.codec})`) : ''}`, this.cameraName)
 
@@ -435,7 +435,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
           srtpParams: sessionInfo.videoSRTP.toString('base64'),
           address: sessionInfo.address,
           port: sessionInfo.videoPort,
-          packetSize: this.videoConfig.packetSize || 1316, // request.video.mtu is not used
+          packetSize: args.videoPacketSize(this.videoConfig.packetSize, request.video.mtu),
         }),
       ]
 

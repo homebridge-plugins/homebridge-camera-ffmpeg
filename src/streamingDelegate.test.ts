@@ -373,6 +373,28 @@ describe('streamingDelegate requests', () => {
     expect(vi.mocked(log.error).mock.calls.at(-1)![0]).toContain('the video goes on')
   })
 
+  it('sends video packets no larger than the MTU HomeKit asks for', async () => {
+    const packetSize = async (mtu: number, videoConfig: Record<string, unknown> = {}): Promise<string | undefined> => {
+      spawned.splice(0)
+      const delegate = new StreamingDelegate(log, { name: 'Test Camera', videoConfig: { source: '-i rtsp://camera/stream', ...videoConfig } }, api, hap, {} as any)
+      await delegate.prepareStream(prepareRequest('192.168.1.20'), vi.fn())
+      delegate.handleStreamRequest({
+        type: 0,
+        sessionID: 'session-1',
+        video: { codec: 0, profile: 0, level: 0, packetizationMode: 0, width: 1280, height: 720, fps: 30, pt: 99, ssrc: 1, max_bit_rate: 1500, rtcp_interval: 0.5, mtu },
+        audio: { codec: 3, channel: 1, bit_rate: 0, sample_rate: 16, packet_time: 20, pt: 110, ssrc: 2, max_bit_rate: 24, rtcp_interval: 5, comfort_pt: 13, comfortNoiseEnabled: false },
+      } as any, vi.fn())
+      delegate.stopStream('session-1')
+      return spawned[0]!.args.find(arg => arg.startsWith('srtp://'))?.match(/pkt_size=(\d+)/)?.[1]
+    }
+    expect(await packetSize(1378)).toBe('1316')
+    expect(await packetSize(1228)).toBe('1228')
+    // The Homebridge UI's live view.
+    expect(await packetSize(1200)).toBe('1200')
+    expect(await packetSize(1378, { packetSize: 564 })).toBe('564')
+    expect(await packetSize(1200, { packetSize: 1316 })).toBe('1200')
+  })
+
   it('passes a filter with spaces to FFmpeg as one argument', async () => {
     const args = await streamArgs({ videoFilter: 'drawtext=text=\'Front door\':x=10:y=10' })
     expect(option(args, '-filter:v')).toMatch(/^drawtext=text='Front door':x=10:y=10,scale=/)
