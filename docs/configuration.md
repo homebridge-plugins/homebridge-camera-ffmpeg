@@ -289,15 +289,15 @@ iOS 27 brings a newer form of HomeKit camera, which HAP-NodeJS 2.4 and Homebridg
 What a camera needs:
 
 - Homebridge 2.6 or later, with HAP-NodeJS 2.4. With an older Homebridge, the camera stays in the standard form, and the log says so.
-- H.265 from the camera: this version passes the camera's own H.265 through and encodes nothing. A camera that sends only H.264 stays in the standard form.
+- H.265 from the camera, which is passed through as it is. The plugin converts no video for this form, which would load the computer for as long as a tier runs: a camera that sends only H.264 stays in the standard form, and the log says so.
 - A motion sensor (`motion`) or a doorbell (`doorbell`): HomeKit starts its recordings at their events. Recording services are always published in this form, because without them HomeKit offers no view from away; with `recording` off, the camera declines each recording.
 - `tiers` in `videoConfig`, which the settings page fills in from the camera's streams.
 
 Each entry of `tiers`:
 
 - `stream`: `source` or `subSource`, the stream the tier comes from. Each stream gives one tier.
-- `codec`: what the camera sends on it: `hevc` (H.265), the only one passed through, or `h264`.
-- `width`, `height`, `fps`: the stream's size and frame rate.
+- `codec`: what the camera sends on it: `hevc` (H.265). A tier of `h264` is left out, with why in the log.
+- `width`, `height`, `fps`: the stream's own size and frame rate, as the camera sends it. The tier is the stream passed through: the plugin changes neither its size nor its rate, and does not check them against the camera, so write what the camera sends.
 - `bitrate`: the average bitrate HomeKit is told, in kbit/s. Apple's highest are 5000 for 4K, 3000 for 2K, 1800 for 1080p, 800 for 720p and 190 for 640x360; a stream well above what its tier states can start rough. An Apple Watch viewing from away plays only a camera whose lowest tier states 225 or less.
 - `peakBitrate`: the highest bitrate HomeKit is told, in kbit/s; Apple's highest for the size without it.
 - `use`: `view` for live view, `record` for HomeKit Secure Video, or `both`. Without it a tier is for live view; when no tier records, the best one records as well, since this form always records from one.

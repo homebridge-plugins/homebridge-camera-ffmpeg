@@ -16,9 +16,8 @@ import { redactCredentials } from '../logger.js'
  * calls start for each demand of the tier, and ends the demand itself, releasing what the start
  * registered on the stream: a source registers its own stop with `stream.defer`.
  *
- * This version passes the camera's H.265 through ({@link FfmpegTierSource} with {@link copyTierCommand}).
- * A source that encodes, or reads a hardware encoder, is another command for the same class, or
- * another class of this interface, chosen by the tier's `production`.
+ * Every tier passes the camera's H.265 through ({@link FfmpegTierSource} with {@link copyTierCommand}):
+ * the plugin converts no video for this form. Tests hand the camera sources of their own.
  */
 export interface TierSource {
   /**

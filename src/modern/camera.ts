@@ -68,6 +68,8 @@ export class ModernCamera {
   private streaming = false
   private problems?: Disposable
   private keyframeHolder?: { movie: Buffer, key: object }
+  /** The tiers whose stream HAP-NodeJS refused, told of once until the tier gives a picture again. */
+  private readonly refusedTiers = new Set<number>()
   /** The last picture sent at each size, as `widthxheight`, for a snapshot that comes too late. */
   private readonly lastSnapshots = new Map<string, { image: Buffer, time: number }>()
 
@@ -271,13 +273,30 @@ export class ModernCamera {
   }
 
   private problem(problem: CameraProblem): void {
+    // HAP-NodeJS names the camera only in what it prints itself.
+    const { sentence } = problem
+    if (problem.kind === 'stream-failed' && problem.cause === 'refused') {
+      // FFmpeg runs on and the tier source sees no failure: HAP-NodeJS could not read what it passed
+      // through, such as H.264 from a stream the config says is H.265. HAP-NodeJS asks for the tier
+      // again at growing waits, each refused again: told once, until the tier gives a picture.
+      if (this.refusedTiers.has(problem.tierId)) {
+        this.log.debug(sentence, this.cameraName, this.videoConfig.debug)
+      } else {
+        this.refusedTiers.add(problem.tierId)
+        this.log.warn(`${sentence} A tier passes the camera's stream through, which must be H.265: check the stream's codec in the camera's settings.`, this.cameraName)
+      }
+      return
+    }
+    if (problem.kind === 'tier-resumed') {
+      this.refusedTiers.delete(problem.tierId)
+    }
     // The tier source logs its own failures, and a declined recording is the plugin's own answer.
     if (problem.kind === 'stream-failed' || problem.kind === 'recording-declined') {
-      this.log.debug(problem.sentence, undefined, this.videoConfig.debug)
+      this.log.debug(sentence, this.cameraName, this.videoConfig.debug)
     } else if (problem.level === 'error') {
-      this.log.error(problem.sentence)
+      this.log.error(sentence, this.cameraName)
     } else {
-      this.log.warn(problem.sentence)
+      this.log.warn(sentence, this.cameraName)
     }
   }
 

@@ -1,7 +1,9 @@
 /**
  * HomeKit's newer camera form, for iOS 27 and later, as a camera's config asks for it: which form
- * the camera takes (`homekitForm`), and the tiers it offers HomeKit (`videoConfig.tiers`), each an
- * encoding of the camera's picture that one FFmpeg produces while HomeKit wants it.
+ * the camera takes (`homekitForm`), and the tiers it offers HomeKit (`videoConfig.tiers`), each one of
+ * the camera's H.265 streams, which one FFmpeg passes through while HomeKit wants it. The form takes
+ * H.265 only, and the plugin converts no video for it: converting would load the computer all day,
+ * so a camera that sends only H.264 stays in the standard form.
  *
  * What the config alone decides lives here, so the plugin at start-up and the settings page judge a
  * camera alike: which tiers the plugin can produce, and why a camera that asks for the newer form
@@ -18,7 +20,7 @@ export type HomekitForm = typeof HOMEKIT_FORMS[number]
 export const TIER_STREAMS = ['source', 'subSource'] as const
 export type TierStreamKey = typeof TIER_STREAMS[number]
 
-/** What a camera's stream carries, as the settings page's probe found it. */
+/** What a camera's stream carries, as the settings page's probe found it: only `hevc` makes a tier. */
 export const TIER_CODECS = ['hevc', 'h264'] as const
 export type TierCodec = typeof TIER_CODECS[number]
 
@@ -36,17 +38,16 @@ export const MAX_TIERS = 3
 export interface TierSettings {
   /** The stream the tier comes from. */
   stream?: TierStreamKey
-  /** What that stream carries: only H.265 (`hevc`) can be passed through. */
+  /** What that stream carries: a tier is H.265 (`hevc`), passed through; one of `h264` is left out. */
   codec?: TierCodec
   /**
-   * The H.265 encoder that makes the tier, such as libx265 or hevc_videotoolbox. Without it the
-   * stream is passed through. Encoded tiers come with a later version of the plugin.
+   * The stream's own size, in pixels, as the settings page's probe found it: the tier passes the
+   * stream through, and the plugin changes neither its size nor its rate. The plugin does not probe
+   * the camera at start-up, so it takes these as written.
    */
-  encoder?: string
-  /** The picture's size, in pixels: the stream's own when it is passed through. */
   width?: number
   height?: number
-  /** Frames a second. */
+  /** The stream's own frames a second. */
   fps?: number
   /** The average bitrate HomeKit is told, in kbit/s. */
   bitrate?: number
@@ -66,7 +67,7 @@ export interface PlannedTier {
   /** HomeKit's ID of the tier: its place in the config's list, from 1. */
   id: number
   stream: TierStreamKey
-  /** How the plugin makes it. Only `copy` in this version: the camera's H.265 passed through. */
+  /** How the plugin makes it: `copy`, the camera's H.265 passed through, as every tier is. */
   production: 'copy'
   width: number
   height: number
@@ -84,7 +85,7 @@ export type TierProblemCode
     | 'streamMissing'
     | 'streamTwice'
     | 'codecUnknown'
-    | 'needsEncoding'
+    | 'notHevc'
     | 'sizeInvalid'
     | 'fpsInvalid'
     | 'bitrateInvalid'
@@ -107,10 +108,11 @@ export interface TierProblem {
 
 /**
  * Why a camera that asks for the newer form stays in the standard one, as far as its config says:
- * it lists no tiers, none of them can be produced, or it has neither a motion sensor nor a
- * doorbell, one of which HomeKit's newer form needs to start a recording.
+ * it lists no tiers, its tiers are H.264 (`needsHevc`, which the settings page also uses to keep
+ * from offering the form), none of them can be produced otherwise, or it has neither a motion
+ * sensor nor a doorbell, one of which HomeKit's newer form needs to start a recording.
  */
-export type ModernRefusal = 'tiersMissing' | 'noUsableTier' | 'noTrigger'
+export type ModernRefusal = 'tiersMissing' | 'needsHevc' | 'noUsableTier' | 'noTrigger'
 
 export interface ModernPlan {
   /** The tiers the plugin can produce, in the config's order. */
@@ -153,7 +155,7 @@ const QUALITIES: Record<number, Array<TierQuality>> = {
 
 /**
  * The tiers of a camera's config the plugin can produce, and why it leaves the others out. A tier
- * the plugin cannot produce yet, one that needs encoding, is left out with the reason.
+ * of H.264 is left out, since the plugin converts no video for this form.
  */
 export function plannedTiers(camera: unknown): { tiers: Array<PlannedTier>, problems: Array<TierProblem> } {
   const videoConfig = isObject(camera) && isObject(camera.videoConfig) ? camera.videoConfig : {}
@@ -189,8 +191,8 @@ export function plannedTiers(camera: unknown): { tiers: Array<PlannedTier>, prob
       drop('codecUnknown', String(entry.codec))
       return
     }
-    if (entry.codec !== 'hevc' || (entry.encoder !== undefined && entry.encoder !== '')) {
-      drop('needsEncoding', String(entry.encoder || entry.codec))
+    if (entry.codec !== 'hevc') {
+      drop('notHevc', String(entry.codec))
       return
     }
     const width = positiveInteger(entry.width)
@@ -268,6 +270,8 @@ export function modernPlan(camera: unknown): ModernPlan {
   let refusal: ModernRefusal | undefined
   if (!listed) {
     refusal = 'tiersMissing'
+  } else if (tiers.length === 0 && problems.some(problem => problem.code === 'notHevc')) {
+    refusal = 'needsHevc'
   } else if (tiers.length === 0) {
     refusal = 'noUsableTier'
   } else if (!isObject(camera) || (camera.motion !== true && camera.doorbell !== true)) {

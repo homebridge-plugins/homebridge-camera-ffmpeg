@@ -178,20 +178,35 @@ describe('a camera in HomeKit\'s newer form', () => {
     expect(built.log.info).toHaveBeenCalledWith('[Porch] HomeKit Secure Video recording 1 ended: 4 segments.')
   })
 
-  it('logs the problems HAP-NodeJS reports, a tier\'s failure with debug, as the tier source has logged it', async () => {
+  it('logs the problems HAP-NodeJS reports under the camera\'s name, a tier\'s failure with debug, as the tier source has logged it', async () => {
     const built = build(config())
     const report = (uuid: string, problem: Record<string, unknown>): void => channel(hap24.cameraProblemsChannel(uuid)).publish({ accessoryUUID: uuid, ...problem })
-    report(built.accessory.UUID, { kind: 'store-full', level: 'warning', sentence: '[Porch] The camera buffer is full.' })
-    report(built.accessory.UUID, { kind: 'stream-failed', level: 'error', sentence: '[Porch] Tier 1 failed.', sensorUUID: 'x', tierId: 1 })
-    report(built.accessory.UUID, { kind: 'library-failure', level: 'error', sentence: '[Porch] Something broke.' })
-    report(hap24.uuid.generate('another camera'), { kind: 'store-full', level: 'warning', sentence: '[Shed] The camera buffer is full.' })
+    report(built.accessory.UUID, { kind: 'store-full', level: 'warning', sentence: 'The camera buffer is full.' })
+    report(built.accessory.UUID, { kind: 'stream-failed', cause: 'plugin', level: 'warning', sentence: 'Tier 1 failed.', sensorUUID: 'x', tierId: 1 })
+    report(built.accessory.UUID, { kind: 'library-failure', level: 'error', sentence: 'Something broke.' })
+    report(hap24.uuid.generate('another camera'), { kind: 'store-full', level: 'warning', sentence: 'The camera buffer is full.' })
     await vi.waitFor(() => expect(built.log.error).toHaveBeenCalled())
     expect(built.log.warn.mock.calls).toEqual([['[Porch] The camera buffer is full.']])
     expect(built.log.error.mock.calls).toEqual([['[Porch] Something broke.']])
     built.camera.stop()
-    report(built.accessory.UUID, { kind: 'store-full', level: 'warning', sentence: '[Porch] Again.' })
+    report(built.accessory.UUID, { kind: 'store-full', level: 'warning', sentence: 'Again.' })
     await new Promise(resolve => setTimeout(resolve, 10))
     expect(built.log.warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('warns once when HAP-NodeJS refuses what a tier passes through, until the tier gives a picture again', async () => {
+    const built = build(config())
+    const report = (problem: Record<string, unknown>): void => channel(hap24.cameraProblemsChannel(built.accessory.UUID)).publish({ accessoryUUID: built.accessory.UUID, sensorUUID: 'x', ...problem })
+    const refused = { kind: 'stream-failed', cause: 'refused', level: 'warning', tierId: 1, sentence: 'HAP-NodeJS refused the stream of the video tier 1 (The stream\'s video track\'s sample entry is avc1, which is neither hev1 nor hvc1.), and HAP-NodeJS asks for it again.' }
+    report(refused)
+    report(refused)
+    report({ ...refused, tierId: 2 })
+    await vi.waitFor(() => expect(built.log.warn).toHaveBeenCalledTimes(2))
+    expect(built.log.warn.mock.calls[0]).toEqual([expect.stringMatching(/^\[Porch\] HAP-NodeJS refused the stream of the video tier 1 .* A tier passes the camera's stream through, which must be H\.265: check the stream's codec in the camera's settings\.$/)])
+    report({ kind: 'tier-resumed', level: 'warning', tierId: 1, sentence: 'Tier 1 is back.' })
+    report(refused)
+    await vi.waitFor(() => expect(built.log.warn).toHaveBeenCalledTimes(4))
+    expect(built.log.warn.mock.calls[3]![0]).toMatch(/video tier 1 .* must be H\.265/)
   })
 
   it('is a doorbell with the doorbell it is given, without a motion sensor', () => {

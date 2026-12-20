@@ -10,7 +10,7 @@ const TIER_PROBLEMS: Record<TierProblemCode, (tier: string, detail?: string) => 
   streamMissing: (tier, detail) => `${tier} comes from ${detail}, which this camera does not have. ${LEFT_OUT}`,
   streamTwice: (tier, detail) => `${tier}: ${detail} already gives a tier, and a stream passed through gives one. ${LEFT_OUT}`,
   codecUnknown: (tier, detail) => `${tier}: codec "${detail}" is not hevc or h264. ${LEFT_OUT}`,
-  needsEncoding: (tier, detail) => `${tier} needs encoding (${detail}), which comes in a later version of the plugin; this one passes the camera's H.265 through. ${LEFT_OUT}`,
+  notHevc: tier => `${tier}: its stream is H.264, and HomeKit's newer form takes H.265 only. The plugin does not convert it, which would load this computer. ${LEFT_OUT}`,
   sizeInvalid: (tier, detail) => `${tier}: ${detail} is not a width and a height in pixels. ${LEFT_OUT}`,
   fpsInvalid: (tier, detail) => `${tier}: fps "${detail}" is not a frame rate above 0 and up to 60. ${LEFT_OUT}`,
   bitrateInvalid: (tier, detail) => `${tier}: bitrate "${detail}" is not a whole number of kbit/s. ${LEFT_OUT}`,
@@ -30,6 +30,7 @@ const STANDARD = 'The camera stays in the standard form.'
 
 const REFUSALS: Record<ModernRefusal, string> = {
   tiersMissing: 'homekitForm is modern, but videoConfig.tiers lists no tiers; the settings page fills them in from the camera\'s streams.',
+  needsHevc: 'homekitForm is modern, but HomeKit\'s iOS 27 form needs H.265, and converting this camera\'s H.264 would load this computer.',
   noUsableTier: 'homekitForm is modern, but none of the tiers in videoConfig.tiers can be used.',
   noTrigger: 'homekitForm is modern, which starts recordings at a motion sensor or a doorbell: turn on motion or doorbell for this camera.',
 }

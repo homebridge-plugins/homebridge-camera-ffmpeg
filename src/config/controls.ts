@@ -362,9 +362,10 @@ function urlControls(key: SourceKey, prefix: string): Record<string, Control<str
 export const HARDWARE_ENCODERS = ['h264_videotoolbox', 'h264_vaapi', 'h264_qsv', 'h264_v4l2m2m', 'h264_omx']
 
 /**
- * The H.265 encoders the page names, graphics chips first and then libx265, in software. HomeKit's
- * newer camera form takes H.265 only, so they say what converting to it would cost here. The
- * graphics chips are the families the plugin uses for H.264. hevc_v4l2m2m is left out: FFmpeg's
+ * The H.265 encoders the page names, graphics chips first and then libx265, in software, among
+ * what the FFmpeg in use can do. The plugin converts no video to H.265: HomeKit's newer camera form
+ * takes a camera's own H.265, passed through. The graphics chips are the families the plugin uses
+ * for H.264. hevc_v4l2m2m is left out: FFmpeg's
  * Linux builds include it, but no Raspberry Pi has an H.265 encoder behind it.
  */
 export const HEVC_ENCODERS = ['hevc_videotoolbox', 'hevc_vaapi', 'hevc_qsv', 'libx265']

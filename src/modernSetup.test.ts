@@ -133,14 +133,17 @@ describe('a camera that asks for HomeKit\'s newer form', () => {
     expect(log.warn).toHaveBeenCalledWith(expect.stringMatching(/^\[Porch\] homekitForm is modern, but the HAP-NodeJS of this Homebridge, 2\.\d+\.\d+, has no newer camera form \(it lacks CameraSensorIntent, CameraVideoQuality, onCameraProblem, CameraController\.latestKeyframe\)\. It needs Homebridge 2\.6 or later\. The camera stays in the standard form\.$/))
   })
 
-  it('stays in the standard form without a tier it can make, or without a motion sensor or doorbell, saying why', async () => {
+  it('stays in the standard form for a camera that sends H.264, without a tier it can make, or without a motion sensor or doorbell, saying why', async () => {
     const { hap } = await hap24()
-    const h264 = setUp(hap, camera({}, { tiers: [{ ...MAIN, codec: 'h264' }] }))
+    const h264 = setUp(hap, camera({}, { tiers: [{ ...MAIN, codec: 'h264' }, { ...SMALL, codec: 'h264' }] }))
     expect(serviceNames(hap, h264.accessory)).toContain(LEGACY)
     expect(h264.log.warn.mock.calls.flat()).toEqual([
-      '[Porch] Tier 1 of videoConfig.tiers needs encoding (h264), which comes in a later version of the plugin; this one passes the camera\'s H.265 through. It is left out.',
-      '[Porch] homekitForm is modern, but none of the tiers in videoConfig.tiers can be used. The camera stays in the standard form.',
+      '[Porch] Tier 1 of videoConfig.tiers: its stream is H.264, and HomeKit\'s newer form takes H.265 only. The plugin does not convert it, which would load this computer. It is left out.',
+      '[Porch] Tier 2 of videoConfig.tiers: its stream is H.264, and HomeKit\'s newer form takes H.265 only. The plugin does not convert it, which would load this computer. It is left out.',
+      '[Porch] homekitForm is modern, but HomeKit\'s iOS 27 form needs H.265, and converting this camera\'s H.264 would load this computer. The camera stays in the standard form.',
     ])
+    const unusable = setUp(hap, camera({ name: 'Yard' }, { tiers: [{ ...MAIN, fps: 0 }] }))
+    expect(unusable.log.warn).toHaveBeenLastCalledWith('[Yard] homekitForm is modern, but none of the tiers in videoConfig.tiers can be used. The camera stays in the standard form.')
     const none = setUp(hap, camera({ name: 'Garage' }, { tiers: undefined }))
     expect(none.log.warn).toHaveBeenCalledWith(expect.stringContaining('videoConfig.tiers lists no tiers'))
     const noTrigger = setUp(hap, camera({ name: 'Shed', motion: false }))

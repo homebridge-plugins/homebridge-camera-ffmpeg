@@ -59,7 +59,7 @@ describe('the tiers of a camera', () => {
       'main',
       { ...MAIN, stream: 'stillImageSource' },
       { ...MAIN, codec: 'h264' },
-      { ...MAIN, encoder: 'libx265' },
+      { ...SMALL, codec: 'h264' },
       { ...MAIN, codec: undefined },
       { ...MAIN, width: 0 },
       { ...MAIN, height: 'tall' },
@@ -74,8 +74,8 @@ describe('the tiers of a camera', () => {
     expect(problems.map(problem => [problem.index, problem.code, problem.detail, problem.dropped])).toEqual([
       [0, 'notObject', undefined, true],
       [1, 'streamUnknown', 'stillImageSource', true],
-      [2, 'needsEncoding', 'h264', true],
-      [3, 'needsEncoding', 'libx265', true],
+      [2, 'notHevc', 'h264', true],
+      [3, 'notHevc', 'h264', true],
       [4, 'codecUnknown', 'undefined', true],
       [5, 'sizeInvalid', '0x1080', true],
       [6, 'sizeInvalid', '1920xtall', true],
@@ -118,10 +118,14 @@ describe('whether a camera can take the newer form, by its config', () => {
     expect(modernPlan(camera([MAIN], { motion: false, doorbell: true })).refusal).toBeUndefined()
   })
 
-  it('cannot without tiers, without one it can produce, or without a motion sensor or a doorbell', () => {
+  it('cannot without tiers, with only H.264, without one it can produce, or without a motion sensor or a doorbell', () => {
     expect(modernPlan(camera(undefined)).refusal).toBe('tiersMissing')
     expect(modernPlan(camera([])).refusal).toBe('tiersMissing')
-    expect(modernPlan(camera([{ ...MAIN, codec: 'h264' }])).refusal).toBe('noUsableTier')
+    expect(modernPlan(camera([{ ...MAIN, codec: 'h264' }, { ...SMALL, codec: 'h264' }])).refusal).toBe('needsHevc')
+    expect(modernPlan(camera([{ ...MAIN, codec: 'h264' }, { ...SMALL, fps: 0 }])).refusal).toBe('needsHevc')
+    expect(modernPlan(camera([{ ...MAIN, width: 0 }])).refusal).toBe('noUsableTier')
+    // A camera that sends H.265 on one stream offers that stream alone.
+    expect(modernPlan(camera([MAIN, { ...SMALL, codec: 'h264' }])).tiers.map(tier => tier.stream)).toEqual(['source'])
     expect(modernPlan(camera([MAIN], { motion: false })).refusal).toBe('noTrigger')
   })
 })

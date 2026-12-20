@@ -407,21 +407,21 @@
                           ]
                         }
                       ],
-                      "description": "What the camera sends on that stream. Only H.265 is passed through; a tier of H.264 video needs encoding, which a later version of the plugin brings."
+                      "description": "What the camera sends on that stream. A tier is the camera's H.265, passed through; one of H.264 is left out, since converting it would load this computer."
                     },
                     "width": {
                       "title": "Width",
                       "type": "integer",
                       "required": true,
                       "minimum": 1,
-                      "description": "The stream's width in pixels."
+                      "description": "The stream's own width in pixels: the tier is the stream as the camera sends it."
                     },
                     "height": {
                       "title": "Height",
                       "type": "integer",
                       "required": true,
                       "minimum": 1,
-                      "description": "The stream's height in pixels."
+                      "description": "The stream's own height in pixels."
                     },
                     "fps": {
                       "title": "Frames per Second",
@@ -811,7 +811,7 @@
               "items": [
                 {
                   "type": "help",
-                  "helpvalue": "Modern needs every Apple device and home hub in the home on iOS, iPadOS, tvOS or HomePod software 27 or later: Homebridge cannot see their versions, and devices on older versions cannot use the camera. Plugin Settings lists the H.265 encoders of this computer; this version passes the camera's own H.265 through and encodes nothing."
+                  "helpvalue": "Modern needs every Apple device and home hub in the home on iOS, iPadOS, tvOS or HomePod software 27 or later: Homebridge cannot see their versions, and devices on older versions cannot use the camera. The camera must send H.265, which is passed through as it is; a camera that sends only H.264 stays Standard, since converting its video would load this computer."
                 },
                 "cameras[].homekitForm",
                 {
