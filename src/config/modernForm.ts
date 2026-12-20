@@ -108,8 +108,8 @@ export interface TierProblem {
 
 /**
  * Why a camera that asks for the newer form stays in the standard one, as far as its config says:
- * it lists no tiers, its tiers are H.264 (`needsHevc`, which the settings page also uses to keep
- * from offering the form), none of them can be produced otherwise, or it has neither a motion
+ * it lists no tiers, its tiers are all H.264 (`needsHevc`, which the settings page also uses to
+ * keep from offering the form), none of them can be produced otherwise, or it has neither a motion
  * sensor nor a doorbell, one of which HomeKit's newer form needs to start a recording.
  */
 export type ModernRefusal = 'tiersMissing' | 'needsHevc' | 'noUsableTier' | 'noTrigger'
@@ -266,11 +266,13 @@ export function plannedTiers(camera: unknown): { tiers: Array<PlannedTier>, prob
  */
 export function modernPlan(camera: unknown): ModernPlan {
   const { tiers, problems } = plannedTiers(camera)
-  const listed = isObject(camera) && isObject(camera.videoConfig) && Array.isArray(camera.videoConfig.tiers) && camera.videoConfig.tiers.length > 0
+  const list = isObject(camera) && isObject(camera.videoConfig) && Array.isArray(camera.videoConfig.tiers) ? camera.videoConfig.tiers as Array<unknown> : []
   let refusal: ModernRefusal | undefined
-  if (!listed) {
+  if (list.length === 0) {
     refusal = 'tiersMissing'
-  } else if (tiers.length === 0 && problems.some(problem => problem.code === 'notHevc')) {
+  } else if (tiers.length === 0 && problems.some(problem => problem.code === 'notHevc') && !list.some(entry => isObject(entry) && entry.codec === 'hevc')) {
+    // The camera sends H.264 alone, as far as its tiers say; one with an H.265 tier written wrong
+    // is told of that tier's problem instead.
     refusal = 'needsHevc'
   } else if (tiers.length === 0) {
     refusal = 'noUsableTier'

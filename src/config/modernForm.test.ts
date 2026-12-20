@@ -122,7 +122,9 @@ describe('whether a camera can take the newer form, by its config', () => {
     expect(modernPlan(camera(undefined)).refusal).toBe('tiersMissing')
     expect(modernPlan(camera([])).refusal).toBe('tiersMissing')
     expect(modernPlan(camera([{ ...MAIN, codec: 'h264' }, { ...SMALL, codec: 'h264' }])).refusal).toBe('needsHevc')
-    expect(modernPlan(camera([{ ...MAIN, codec: 'h264' }, { ...SMALL, fps: 0 }])).refusal).toBe('needsHevc')
+    expect(modernPlan(camera([{ ...MAIN, codec: 'h264' }, { ...SMALL, codec: 'h264', fps: 0 }])).refusal).toBe('needsHevc')
+    // An H.265 tier written wrong is its own problem, not the H.264 beside it.
+    expect(modernPlan(camera([{ ...MAIN, fps: 0 }, { ...SMALL, codec: 'h264' }])).refusal).toBe('noUsableTier')
     expect(modernPlan(camera([{ ...MAIN, width: 0 }])).refusal).toBe('noUsableTier')
     // A camera that sends H.265 on one stream offers that stream alone.
     expect(modernPlan(camera([MAIN, { ...SMALL, codec: 'h264' }])).tiers.map(tier => tier.stream)).toEqual(['source'])
