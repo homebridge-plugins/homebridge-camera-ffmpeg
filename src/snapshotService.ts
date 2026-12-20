@@ -25,7 +25,7 @@ import type { SnapshotRequest } from 'homebridge'
 
 import type { Logger } from './logger.js'
 import type { PrebufferKeyframe } from './prebuffer.js'
-import type { MP4Atom, ResolutionInfo, VideoConfig } from './settings.js'
+import type { ResolutionInfo, VideoConfig } from './settings.js'
 
 import { Buffer } from 'node:buffer'
 
@@ -60,14 +60,24 @@ export const SLOW_SNAPSHOT_WARNING_INTERVAL = 5 * 60 * 1000
 // How long an image posted with a motion or doorbell event stays the camera's snapshot.
 export const POSTED_SNAPSHOT_LIFETIME = 30 * 1000
 
+/**
+ * A keyframe a snapshot can be decoded from, such as the prebuffer's newest. `fragment` is the same
+ * object for as long as the keyframe is the newest, so that it is decoded once for each size.
+ */
+export type SnapshotKeyframe = Pick<PrebufferKeyframe, 'time' | 'mp4'> & { fragment: object }
+
 export interface SnapshotServiceOptions {
   log: Logger
   cameraName: string
   videoConfig: VideoConfig
   /** The FFmpeg to run. */
   videoProcessor: string
-  /** The newest keyframe of the camera's prebuffer, while it runs. */
-  keyframe?: () => PrebufferKeyframe | undefined
+  /** The newest keyframe of the camera's video, while something keeps it coming, such as the prebuffer. */
+  keyframe?: () => SnapshotKeyframe | undefined
+  /** How old that keyframe may be for any request, in milliseconds; the Homebridge UI's alone take one up to RUNNING_VIDEO_MAX_AGE without it. */
+  keyframeMaxAge?: number
+  /** Where the keyframe comes from, for the log. */
+  keyframeFrom?: string
 }
 
 /** A snapshot request's picture, and where it came from, for the log. */
@@ -98,7 +108,9 @@ export class SnapshotService {
   private readonly cameraName: string
   private readonly videoConfig: VideoConfig
   private readonly videoProcessor: string
-  private readonly keyframe?: () => PrebufferKeyframe | undefined
+  private readonly keyframe?: () => SnapshotKeyframe | undefined
+  private readonly keyframeMaxAge?: number
+  private readonly keyframeFrom: string
   /** Where the snapshot feed reads the camera, if it can run for this camera. */
   private feedInput?: string
   private feeder?: SnapshotFeeder
@@ -113,7 +125,7 @@ export class SnapshotService {
   /** An image posted with a motion or doorbell event, while it is the camera's snapshot. */
   private posted?: { image: Buffer }
   /** The prebuffer's keyframes as JPEGs, by filter. They go away with their fragment. */
-  private readonly keyframeSnapshots = new WeakMap<MP4Atom, Map<string, Promise<Buffer>>>()
+  private readonly keyframeSnapshots = new WeakMap<object, Map<string, Promise<Buffer>>>()
   /** When the log last warned about a slow snapshot. */
   private slowSnapshotWarned?: number
   // The resized copies of a snapshot, by filter. They go away with the snapshot they came from.
@@ -125,6 +137,8 @@ export class SnapshotService {
     this.videoConfig = options.videoConfig
     this.videoProcessor = options.videoProcessor
     this.keyframe = options.keyframe
+    this.keyframeMaxAge = options.keyframeMaxAge
+    this.keyframeFrom = options.keyframeFrom ?? 'the prebuffer\'s newest keyframe'
     this.feedInput = args.snapshotFeedInput(this.videoConfig)
   }
 
@@ -164,7 +178,7 @@ export class SnapshotService {
     }
 
     const maxAge = ui ? RUNNING_VIDEO_MAX_AGE : FETCHED_SNAPSHOT_KEEP
-    const fromPrebuffer = await this.fromPrebuffer(resolution, maxAge)
+    const fromPrebuffer = await this.fromPrebuffer(resolution, this.keyframeMaxAge ?? maxAge)
     if (fromPrebuffer) {
       return fromPrebuffer
     }
@@ -295,9 +309,9 @@ export class SnapshotService {
       sizes.set(filter, decoded)
     }
     try {
-      return { image: await decoded, from: ` (the prebuffer's newest keyframe, ${(age / 1000).toFixed(1)} seconds old)` }
+      return { image: await decoded, from: ` (${this.keyframeFrom}, ${(age / 1000).toFixed(1)} seconds old)` }
     } catch (error) {
-      this.log.debug(`Could not take the snapshot from the prebuffer (${(error as Error).message}). Fetching one.`, this.cameraName, this.videoConfig.debug)
+      this.log.debug(`Could not take the snapshot from ${this.keyframeFrom} (${(error as Error).message}). Fetching one.`, this.cameraName, this.videoConfig.debug)
       return undefined
     }
   }

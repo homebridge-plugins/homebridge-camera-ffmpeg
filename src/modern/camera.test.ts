@@ -1,0 +1,259 @@
+import type { CameraControllerCapabilitiesOptions, TierStream } from '@homebridge/hap-nodejs'
+import type { PlatformAccessory } from 'homebridge'
+
+import type { CameraConfig } from '../settings.js'
+import type { ModernHap } from './gate.js'
+import type { TierSource } from './tierSource.js'
+
+import { Buffer } from 'node:buffer'
+import { spawnSync } from 'node:child_process'
+import { channel } from 'node:diagnostics_channel'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import * as hap24 from '@homebridge/hap-nodejs'
+import ffmpegForHomebridge from 'ffmpeg-for-homebridge'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+
+import { modernPlan } from '../config/modernForm.js'
+import { Logger } from '../logger.js'
+import { ModernCamera, sensorUUID } from './camera.js'
+import { modernHap } from './gate.js'
+
+// A camera in HomeKit's newer form on HAP-NodeJS 2.4's own camera controller, driven through its API.
+
+const ffmpeg = ffmpegForHomebridge && existsSync(ffmpegForHomebridge) ? ffmpegForHomebridge : undefined
+const home = mkdtempSync(join(tmpdir(), 'camera-ffmpeg-modern-'))
+
+const MAIN = { stream: 'source', codec: 'hevc', width: 1920, height: 1080, fps: 20, bitrate: 1800 }
+const SMALL = { stream: 'subSource', codec: 'hevc', width: 640, height: 360, fps: 15, bitrate: 180 }
+
+interface Built {
+  camera: ModernCamera
+  accessory: PlatformAccessory
+  options: CameraControllerCapabilitiesOptions
+  starts: Array<TierStream>
+  log: Record<'debug' | 'info' | 'warn' | 'error', ReturnType<typeof vi.fn>>
+  api: { on: ReturnType<typeof vi.fn> }
+}
+
+const cameras: Array<Built> = []
+afterEach(() => {
+  for (const { camera, accessory } of cameras.splice(0)) {
+    camera.stop()
+    ;(accessory as any).removeController(camera.controller)
+  }
+})
+afterAll(() => rmSync(home, { recursive: true, force: true }))
+
+function config(settings: Record<string, unknown> = {}, videoConfig: Record<string, unknown> = {}): CameraConfig {
+  return {
+    name: 'Porch',
+    motion: true,
+    homekitForm: 'modern',
+    ...settings,
+    videoConfig: { source: '-i rtsp://192.0.2.10/main', subSource: '-i rtsp://192.0.2.10/sub', recording: true, prebuffer: true, tiers: [MAIN, SMALL], ...videoConfig },
+  } as CameraConfig
+}
+
+/** The camera on a new accessory, as the platform sets it up, with HAP-NodeJS's options to it kept. */
+function build(cameraConfig: CameraConfig, extra: { tierSource?: (tier: any) => TierSource, videoProcessor?: string } = {}): Built {
+  let options: CameraControllerCapabilitiesOptions | undefined
+  const hap = { ...modernHap(hap24 as any)! } as ModernHap
+  hap.CameraController = class extends hap24.CameraController {
+    constructor(given: any) {
+      options = given
+      super(given)
+    }
+  } as any
+  hap.DoorbellController = class extends hap24.DoorbellController {
+    constructor(given: any) {
+      options = given
+      super(given)
+    }
+  } as any
+  const accessory = new hap24.Accessory(cameraConfig.name!, hap24.uuid.generate(cameraConfig.name!)) as unknown as PlatformAccessory
+  const motionSensor = cameraConfig.motion ? accessory.addService(new hap24.Service.MotionSensor(cameraConfig.name) as any) : undefined
+  const doorbell = cameraConfig.doorbell ? accessory.addService(new hap24.Service.Doorbell(`${cameraConfig.name} Doorbell`) as any) : undefined
+  const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), success: vi.fn() }
+  const api = { on: vi.fn() }
+  const starts: Array<TierStream> = []
+  const camera = new ModernCamera({
+    log: new Logger(log as any),
+    cameraConfig,
+    hap,
+    api: api as any,
+    accessory,
+    videoProcessor: extra.videoProcessor ?? '/usr/bin/false',
+    tiers: modernPlan(cameraConfig).tiers,
+    motionSensor,
+    doorbell,
+    // The FFmpeg given makes the tiers; without it, the test sees each start.
+    tierSource: extra.tierSource ?? (extra.videoProcessor ? undefined : () => ({ start: stream => void starts.push(stream) })),
+  })
+  camera.start(api as any)
+  accessory.configureController(camera.controller as any)
+  const built = { camera, accessory, options: options!, starts, log, api }
+  cameras.push(built)
+  return built
+}
+
+/** Hands the controller the published accessory, as Homebridge's publish does: tiers can run from then on. */
+function publish({ camera, accessory }: Built): void {
+  camera.controller.handleAccessoryContext({ accessoryInformation: accessory.getService(hap24.Service.AccessoryInformation as any) as any, accessoryUUID: accessory.UUID, published: true } as any)
+}
+
+function turnRecordingOn({ accessory }: Built): void {
+  accessory.getService(hap24.Service.CameraRecordingManagement as any)!.getCharacteristic(hap24.Characteristic.Active as any).setValue(1)
+}
+
+describe('a camera in HomeKit\'s newer form', () => {
+  it('offers its tiers on one video sensor, with sound, the recording services and no speaker', () => {
+    const built = build(config())
+    const sensor = built.options.cameraCapabilities.videoSensors[0]!
+    expect(sensor.uuid).toBe(sensorUUID(hap24 as any, built.accessory.UUID))
+    expect(sensor.uuid).toBe(hap24.uuid.generate(`${built.accessory.UUID}:main`))
+    expect(sensor).toMatchObject({ dimensions: { width: 1920, height: 1080 }, intent: hap24.CameraSensorIntent.MAIN, audio: { bitrate: 24 } })
+    expect(sensor.tiers).toEqual([
+      { id: 1, width: 1920, height: 1080, frameRate: 20, bitrate: 1800, quality: hap24.CameraVideoQuality.HIGH, use: 'both', keepRunning: false },
+      { id: 2, width: 640, height: 360, frameRate: 15, bitrate: 180, quality: hap24.CameraVideoQuality.LOW, use: 'view', keepRunning: false },
+    ])
+    expect('talkbackStarted' in built.options.cameraCapabilities.streaming.delegate).toBe(false)
+
+    const services = built.accessory.services.map(service => service.UUID)
+    for (const service of [hap24.Service.CameraMultiTierRTPStreamManagement, hap24.Service.CameraWebRTCStreamManagement, hap24.Service.CameraRecordingManagement, hap24.Service.Microphone, hap24.Service.MotionSensor]) {
+      expect(services).toContain(service.UUID)
+    }
+    expect(services).not.toContain(hap24.Service.Speaker.UUID)
+    expect(services).not.toContain(hap24.Service.CameraRTPStreamManagement.UUID)
+    const motion = built.accessory.getService(hap24.Service.MotionSensor as any)!
+    expect(built.accessory.getService(hap24.Service.CameraRecordingManagement as any)!.linkedServices).toContain(motion)
+    expect(built.api.on).toHaveBeenCalledWith('shutdown', expect.any(Function))
+  })
+
+  it('records from a prebuffer while recording is on, and declines every recording while it is off', () => {
+    const on = build(config())
+    expect(on.options.cameraCapabilities.recording).toMatchObject({ prebuffer: true })
+    expect((on.options.cameraCapabilities.recording as any).shouldRecord({})).toBe(true)
+    const onDemand = build(config({ name: 'Garage' }, { prebuffer: false }))
+    expect(onDemand.options.cameraCapabilities.recording).toMatchObject({ prebuffer: false })
+    const off = build(config({ name: 'Shed' }, { recording: false, prebuffer: true }))
+    expect(off.options.cameraCapabilities.recording).toMatchObject({ prebuffer: false })
+    expect((off.options.cameraCapabilities.recording as any).shouldRecord({})).toBe(false)
+    expect(off.accessory.getService(hap24.Service.CameraRecordingManagement as any)).toBeDefined()
+  })
+
+  it('starts a tier HomeKit keeps running once the camera is published, through the tier source', () => {
+    const built = build(config({}, { tiers: [MAIN, { ...SMALL, keepRunning: true }] }))
+    expect(built.starts).toEqual([])
+    publish(built)
+    expect(built.starts.map(stream => [stream.tier.id, stream.reason, stream.tier.sound])).toEqual([[2, 'keepRunning', true]])
+  })
+
+  it('starts the recorded tier for the prebuffer when recording is turned on in the Home app, and none while recording is off', async () => {
+    const on = build(config())
+    publish(on)
+    expect(on.starts).toEqual([])
+    turnRecordingOn(on)
+    await vi.waitFor(() => expect(on.starts.map(stream => [stream.tier.id, stream.reason])).toEqual([[1, 'keepRunning']]))
+
+    const off = build(config({ name: 'Shed' }, { recording: false }))
+    publish(off)
+    turnRecordingOn(off)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(off.accessory.getService(hap24.Service.CameraRecordingManagement as any)!.getCharacteristic(hap24.Characteristic.Active as any).value).toBe(1)
+    expect(off.starts).toEqual([])
+  })
+
+  it('tells when HomeKit starts and stops watching or recording', () => {
+    const built = build(config())
+    const changes: Array<boolean> = []
+    built.camera.onStreamingChange = streaming => changes.push(streaming)
+    const controller = built.camera.controller as any
+    controller.emit('live-view-started', { sensorUUID: 'x', sessionIdentifier: 'a', where: 'home', tierId: 2 })
+    controller.emit('live-view-started', { sensorUUID: 'x', sessionIdentifier: 'b', where: 'away' })
+    controller.emit('recording-started', { sensorUUID: 'x', tierIds: [1], streamId: 1 })
+    controller.emit('live-view-ended', { sensorUUID: 'x', sessionIdentifier: 'a', where: 'home', tierId: 2 })
+    controller.emit('live-view-ended', { sensorUUID: 'x', sessionIdentifier: 'b', where: 'away' })
+    expect(changes).toEqual([true])
+    controller.emit('recording-ended', { sensorUUID: 'x', tierIds: [1], streamId: 1, outcome: 'ended', segments: 4 })
+    expect(changes).toEqual([true, false])
+    expect(built.log.info).toHaveBeenCalledWith('[Porch] HomeKit Secure Video recording 1 ended: 4 segments.')
+  })
+
+  it('logs the problems HAP-NodeJS reports, a tier\'s failure with debug, as the tier source has logged it', async () => {
+    const built = build(config())
+    const report = (uuid: string, problem: Record<string, unknown>): void => channel(hap24.cameraProblemsChannel(uuid)).publish({ accessoryUUID: uuid, ...problem })
+    report(built.accessory.UUID, { kind: 'store-full', level: 'warning', sentence: '[Porch] The camera buffer is full.' })
+    report(built.accessory.UUID, { kind: 'stream-failed', level: 'error', sentence: '[Porch] Tier 1 failed.', sensorUUID: 'x', tierId: 1 })
+    report(built.accessory.UUID, { kind: 'library-failure', level: 'error', sentence: '[Porch] Something broke.' })
+    report(hap24.uuid.generate('another camera'), { kind: 'store-full', level: 'warning', sentence: '[Shed] The camera buffer is full.' })
+    await vi.waitFor(() => expect(built.log.error).toHaveBeenCalled())
+    expect(built.log.warn.mock.calls).toEqual([['[Porch] The camera buffer is full.']])
+    expect(built.log.error.mock.calls).toEqual([['[Porch] Something broke.']])
+    built.camera.stop()
+    report(built.accessory.UUID, { kind: 'store-full', level: 'warning', sentence: '[Porch] Again.' })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(built.log.warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('is a doorbell with the doorbell it is given, without a motion sensor', () => {
+    const built = build(config({ motion: false, doorbell: true }))
+    expect(built.camera.controller).toBeInstanceOf(hap24.DoorbellController)
+    const doorbell = built.accessory.getService(hap24.Service.Doorbell as any)!
+    expect(built.accessory.services.filter(service => service.UUID === hap24.Service.Doorbell.UUID)).toEqual([doorbell])
+    expect(doorbell.isPrimaryService).toBe(true)
+    ;(built.camera.controller as any).ringDoorbell()
+    expect(doorbell.getCharacteristic(hap24.Characteristic.ProgrammableSwitchEvent as any).value).toBe(hap24.Characteristic.ProgrammableSwitchEvent.SINGLE_PRESS)
+  })
+
+  it('leaves nothing behind when HAP-NodeJS refuses it', () => {
+    const subscribe = vi.fn(hap24.onCameraProblem)
+    const api = { on: vi.fn() }
+    const accessory = new hap24.Accessory('Bare', hap24.uuid.generate('Bare'))
+    const before = accessory.services.length
+    const cameraConfig = config({ name: 'Bare', motion: false })
+    expect(() => new ModernCamera({
+      log: new Logger({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), success: vi.fn() } as any),
+      cameraConfig,
+      hap: { ...modernHap(hap24 as any)!, onCameraProblem: subscribe },
+      api: api as any,
+      accessory: accessory as any,
+      videoProcessor: '/usr/bin/false',
+      tiers: modernPlan({ ...cameraConfig, motion: true }).tiers,
+    })).toThrow(TypeError)
+    expect(subscribe).not.toHaveBeenCalled()
+    expect(api.on).not.toHaveBeenCalled()
+    expect(accessory.services).toHaveLength(before)
+  })
+})
+
+describe('the snapshots of a camera in HomeKit\'s newer form', () => {
+  it('are an image posted with an event while it lasts', async () => {
+    const built = build(config())
+    const posted = Buffer.from([0xFF, 0xD8, 0xFF, 0xD9])
+    built.camera.useSnapshot(posted)
+    expect(await built.options.cameraCapabilities.snapshot({ width: 1920, height: 1080, sensorUUID: 'x' }, new AbortController().signal)).toBe(posted)
+  })
+
+  // A camera's stream as the camera sends it, played in real time: 640x360 H.265 at 15 frames a
+  // second, a keyframe each second, for four seconds.
+  it.skipIf(!ffmpeg)('come from the newest keyframe of a running tier, decoded at the size asked, end to end', async () => {
+    const camera = join(home, 'camera.mkv')
+    const made = spawnSync(ffmpeg!, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=15:d=4', '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'keyint=15:min-keyint=15:scenecut=0:log-level=error', '-y', camera])
+    expect(made.status, made.stderr.toString()).toBe(0)
+    const built = build(config({}, { source: `-re -i ${camera}`, tiers: [{ ...SMALL, stream: 'source', keepRunning: true }], prebuffer: false, audio: false, debug: true }), { videoProcessor: ffmpeg })
+    publish(built)
+    await vi.waitFor(() => expect(built.camera.controller.latestKeyframe()).toBeDefined(), { timeout: 10_000 })
+    expect(built.camera.controller.latestKeyframe()).toMatchObject({ width: 640, height: 360 })
+
+    const image = await built.options.cameraCapabilities.snapshot({ width: 320, height: 180, sensorUUID: built.options.cameraCapabilities.videoSensors[0]!.uuid }, new AbortController().signal)
+    expect([...image.subarray(0, 3)]).toEqual([0xFF, 0xD8, 0xFF])
+    const probe = spawnSync(ffmpeg!, ['-hide_banner', '-i', 'pipe:', '-f', 'null', '-'], { input: image })
+    expect(probe.stderr.toString()).toMatch(/mjpeg.*320x180/)
+    // With debug for the camera, the plugin's debug lines go to the log as information.
+    expect(built.log.info.mock.calls.flat().join('\n')).toMatch(/Sending snapshot: 320 x 180 \(the newest keyframe HomeKit holds, \d\.\d seconds old\)/)
+    // HAP-NodeJS ends the tier with the camera, which stops FFmpeg.
+  }, 20_000)
+})

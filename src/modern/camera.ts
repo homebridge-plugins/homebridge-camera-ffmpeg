@@ -1,0 +1,250 @@
+import type { Buffer } from 'node:buffer'
+
+import type { CameraController, CameraControllerCapabilitiesOptions, CameraKeyframe, CameraProblem, CameraVideoTier, Service as Hap24Service, MultiTierStreamingDelegate, TierStream } from '@homebridge/hap-nodejs'
+import type { API, PlatformAccessory, Service } from 'homebridge'
+
+import type { PlannedTier, TierQuality } from '../config/modernForm.js'
+import type { Logger } from '../logger.js'
+import type { CameraConfig, VideoConfig } from '../settings.js'
+import type { SnapshotKeyframe } from '../snapshotService.js'
+import type { ModernHap } from './gate.js'
+import type { TierSource } from './tierSource.js'
+
+import { APIEvent } from 'homebridge'
+
+import { TIER_SOUND_KBPS } from '../ffmpeg/args.js'
+import { RUNNING_VIDEO_MAX_AGE, SnapshotService } from '../snapshotService.js'
+import { copyTierCommand, FfmpegTierSource } from './tierSource.js'
+
+export interface ModernCameraOptions {
+  log: Logger
+  cameraConfig: CameraConfig
+  /** The running HAP-NodeJS, as the gate gave it. */
+  hap: ModernHap
+  api: API
+  accessory: PlatformAccessory
+  videoProcessor: string
+  /** The tiers the camera offers, as config/modernForm.ts planned them. */
+  tiers: Array<PlannedTier>
+  /** The camera's motion sensor, already on the accessory. */
+  motionSensor?: Service
+  /** The camera's doorbell, already on the accessory: the camera is then a doorbell. */
+  doorbell?: Service
+  /** What makes each tier; FFmpeg passing the camera's H.265 through without it. */
+  tierSource?: (tier: PlannedTier) => TierSource
+}
+
+/** The video sensor's UUID: from the accessory's, so it stays the same across restarts. */
+export function sensorUUID(hap: ModernHap, accessoryUUID: string): string {
+  return hap.uuid.generate(`${accessoryUUID}:main`)
+}
+
+/**
+ * A camera in HomeKit's newer form, for iOS 27: HAP-NodeJS's camera controller with the camera
+ * capabilities block, one video sensor with the camera's tiers, and HomeKit Secure Video recorded by
+ * HAP-NodeJS from those tiers.
+ *
+ * The camera takes no talking back yet: its streaming delegate has no `talkbackStarted`, so
+ * HAP-NodeJS publishes no Speaker. The constructor marks where it goes.
+ */
+export class ModernCamera {
+  readonly controller: CameraController
+  /** The camera's snapshots: a posted image, the newest keyframe of a running tier, or one from the camera. */
+  readonly snapshots: SnapshotService
+  /** Called when HomeKit starts or stops watching or recording the camera. */
+  onStreamingChange?: (streaming: boolean) => void
+
+  private readonly log: Logger
+  private readonly cameraName: string
+  private readonly videoConfig: VideoConfig
+  private readonly hap: ModernHap
+  private readonly accessoryUUID: string
+  private readonly sources = new Map<number, TierSource>()
+  private readonly views = new Set<string>()
+  private recordings = 0
+  private streaming = false
+  private problems?: Disposable
+  private keyframeHolder?: { movie: Buffer, key: object }
+
+  /**
+   * Builds the camera's controller. It throws as HAP-NodeJS's constructor does, for a camera it
+   * refuses; nothing is left behind then.
+   */
+  constructor(private readonly options: ModernCameraOptions) {
+    const { log, cameraConfig, hap, accessory, videoProcessor, tiers, motionSensor, doorbell } = options
+    this.log = log
+    this.hap = hap
+    this.cameraName = cameraConfig.name!
+    this.videoConfig = cameraConfig.videoConfig ?? {}
+    this.accessoryUUID = accessory.UUID
+    const debug = this.videoConfig.debug
+
+    const tierSource = options.tierSource ?? ((tier: PlannedTier): TierSource => new FfmpegTierSource({
+      cameraName: this.cameraName,
+      log,
+      videoProcessor,
+      tier,
+      command: copyTierCommand(this.videoConfig, tier),
+      debug,
+    }))
+    for (const tier of tiers) {
+      this.sources.set(tier.id, tierSource(tier))
+    }
+
+    this.snapshots = new SnapshotService({
+      log,
+      cameraName: this.cameraName,
+      videoConfig: this.videoConfig,
+      videoProcessor,
+      keyframe: () => this.keyframe(),
+      // A running tier's keyframe costs the camera nothing, where a fetch opens a connection to it and
+      // takes seconds of the hub's five.
+      keyframeMaxAge: RUNNING_VIDEO_MAX_AGE,
+      keyframeFrom: 'the newest keyframe HomeKit holds',
+    })
+
+    const recording = this.videoConfig.recording === true
+    const delegate: MultiTierStreamingDelegate = {
+      tierDemandStarted: (stream, signal) => this.tierDemandStarted(stream, signal),
+      // Talking back goes here, in a later version of the plugin: a `talkbackStarted(talker)` that
+      // answers a sink whose `write(packet)` takes the viewer's Opus in RTP and plays it through the
+      // camera's speaker, as talkback/ does for the standard form. Until then there is none, and so
+      // no Speaker in HomeKit: its presence alone would publish one.
+    }
+    const best = tiers.reduce((a, b) => (b.width * b.height > a.width * a.height ? b : a))
+    const capabilities: CameraControllerCapabilitiesOptions = {
+      cameraCapabilities: {
+        snapshot: async request => await this.snapshots.handleRequest(request),
+        streaming: { delegate },
+        videoSensors: [{
+          uuid: sensorUUID(hap, accessory.UUID),
+          dimensions: { width: best.width, height: best.height },
+          intent: hap.CameraSensorIntent.MAIN,
+          tiers: tiers.map(tier => this.tierOptions(tier)),
+          audio: { bitrate: TIER_SOUND_KBPS },
+        }],
+        // HomeKit offers a camera in this form no view from away without its recording services, so
+        // the camera always has them, and declines each recording while recording is off.
+        recording: {
+          prebuffer: recording && this.videoConfig.prebuffer === true,
+          shouldRecord: () => this.videoConfig.recording === true,
+        },
+      },
+      // Homebridge's types are those of the HAP-NodeJS it brings; the services are the running one's.
+      sensors: motionSensor ? { motion: motionSensor as unknown as Hap24Service } : undefined,
+    }
+    this.controller = doorbell
+      ? new hap.DoorbellController({ ...capabilities, externalDoorbellService: doorbell as unknown as Hap24Service })
+      : new hap.CameraController(capabilities)
+
+    this.controller.on('live-view-started', (view) => {
+      this.log.info(`Live view started, ${view.where === 'home' ? `at home, of tier ${view.tierId}` : 'from away'}.`, this.cameraName)
+      this.views.add(view.sessionIdentifier)
+      this.updateStreaming()
+    })
+    this.controller.on('live-view-ended', (view) => {
+      this.log.info('Live view ended.', this.cameraName)
+      this.views.delete(view.sessionIdentifier)
+      this.updateStreaming()
+    })
+    this.controller.on('recording-started', (start) => {
+      this.log.info(`HomeKit Secure Video recording ${start.streamId} started.`, this.cameraName)
+      this.recordings++
+      this.updateStreaming()
+    })
+    this.controller.on('recording-ended', (end) => {
+      const outcome = end.outcome === 'ended' ? '' : ` (${end.outcome}${end.reason !== undefined ? `, reason ${end.reason}` : ''})`
+      this.log.info(`HomeKit Secure Video recording ${end.streamId} ended${outcome}: ${end.segments} segments.`, this.cameraName)
+      this.recordings = Math.max(0, this.recordings - 1)
+      this.updateStreaming()
+    })
+    this.controller.on('snapshot-refused', (refusal) => {
+      this.log.debug(`HomeKit refused a snapshot before asking the plugin: ${refusal.cause}.`, this.cameraName, debug)
+    })
+  }
+
+  /**
+   * Listens to the camera's problems that HAP-NodeJS reports, for the log; until something listens,
+   * HAP-NodeJS prints them itself. Call it before configuring the accessory with the controller, and
+   * once the controller is built: a camera HAP-NodeJS refuses leaves no listener behind.
+   */
+  start(api: API): void {
+    this.problems = this.hap.onCameraProblem(this.accessoryUUID, problem => this.problem(problem))
+    api.on(APIEvent.SHUTDOWN, () => this.stop())
+  }
+
+  /** Stops listening and the snapshot feed. The tiers' FFmpeg end with their demands, or with Homebridge. */
+  stop(): void {
+    this.problems?.[Symbol.dispose]()
+    this.problems = undefined
+    this.snapshots.stop()
+  }
+
+  /**
+   * Answers snapshot requests with an image sent to the plugin, such as the picture an AI detector
+   * posts with its motion event, for a short while instead of a fresh one from the camera.
+   */
+  useSnapshot(image: Buffer, lifetime?: number): void {
+    this.snapshots.useSnapshot(image, lifetime)
+  }
+
+  private tierOptions(tier: PlannedTier): CameraVideoTier {
+    const qualities: Record<TierQuality, CameraVideoTier['quality']> = {
+      high: this.hap.CameraVideoQuality.HIGH,
+      medium: this.hap.CameraVideoQuality.MEDIUM,
+      low: this.hap.CameraVideoQuality.LOW,
+    }
+    const options = {
+      id: tier.id,
+      width: tier.width,
+      height: tier.height,
+      frameRate: tier.fps,
+      bitrate: tier.bitrate,
+      ...(tier.peakBitrate !== undefined ? { peakBitrate: tier.peakBitrate } : {}),
+      quality: qualities[tier.quality],
+    }
+    // A tier only recorded takes no keepRunning: the prebuffer keeps it running.
+    return tier.use === 'record' ? { ...options, use: 'record' } : { ...options, use: tier.use, keepRunning: tier.keepRunning }
+  }
+
+  private async tierDemandStarted(stream: TierStream, signal: AbortSignal): Promise<void> {
+    const source = this.sources.get(stream.tier.id)
+    if (!source) {
+      stream.fail(`The plugin has no tier ${stream.tier.id}.`)
+      return
+    }
+    await source.start(stream, signal)
+  }
+
+  /** HomeKit's newest keyframe of the camera, as the snapshot service reads one. */
+  private keyframe(): SnapshotKeyframe | undefined {
+    const keyframe: CameraKeyframe | undefined = this.controller.latestKeyframe()
+    if (!keyframe) {
+      return undefined
+    }
+    // HAP-NodeJS hands the same movie while the keyframe is the newest: one key for each.
+    if (this.keyframeHolder?.movie !== keyframe.movie) {
+      this.keyframeHolder = { movie: keyframe.movie, key: {} }
+    }
+    return { time: Date.now() - keyframe.age, fragment: this.keyframeHolder.key, mp4: () => keyframe.movie }
+  }
+
+  private problem(problem: CameraProblem): void {
+    // The tier source logs its own failures, and a declined recording is the plugin's own answer.
+    if (problem.kind === 'stream-failed' || problem.kind === 'recording-declined') {
+      this.log.debug(problem.sentence, undefined, this.videoConfig.debug)
+    } else if (problem.level === 'error') {
+      this.log.error(problem.sentence)
+    } else {
+      this.log.warn(problem.sentence)
+    }
+  }
+
+  private updateStreaming(): void {
+    const streaming = this.views.size > 0 || this.recordings > 0
+    if (streaming !== this.streaming) {
+      this.streaming = streaming
+      this.onStreamingChange?.(streaming)
+    }
+  }
+}

@@ -164,6 +164,18 @@ describe('snapshots from the prebuffer', () => {
     expect(spawned[0]!.args).toContain('rtsp://camera/stream')
   })
 
+  it('answers every request from a keyframe up to the age the camera allows, such as one HomeKit holds', async () => {
+    const snapshots = new SnapshotService({ log, cameraName: 'Cam', videoConfig: { source: '-i rtsp://camera/stream', debug: true }, videoProcessor: 'ffmpeg', keyframe: () => keyframe, keyframeMaxAge: RUNNING_VIDEO_MAX_AGE, keyframeFrom: 'the newest keyframe HomeKit holds' })
+    keyframe = keyframeOf(RUNNING_VIDEO_MAX_AGE - 1000)
+    expect(await ask(snapshots, { reason: PERIODIC })).toBe(`keyframe ${scale}`)
+    expect(log.debug).toHaveBeenLastCalledWith(expect.stringContaining('(the newest keyframe HomeKit holds, 9.0 seconds old)'), 'Cam', true)
+
+    spawned.splice(0)
+    keyframe = keyframeOf(RUNNING_VIDEO_MAX_AGE + 1000)
+    expect(await ask(snapshots, { reason: PERIODIC })).toBe(`resize ${scale}`)
+    expect(spawned.map(process => kind(process.args))).toEqual(['fetch', 'resize'])
+  })
+
   it('fetches a snapshot when the newest keyframe is older than a snapshot the Homebridge UI keeps', async () => {
     keyframe = keyframeOf(RUNNING_VIDEO_MAX_AGE + 1000)
 
