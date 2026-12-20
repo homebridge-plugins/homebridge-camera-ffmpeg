@@ -65,8 +65,10 @@ export function CheckStep({ store, host, playerOptions, target, signedIn, stream
     videoConfig: {
       source: streamSource(addresses.main.uri, username, password),
       ...(addresses.small && { subSource: streamSource(addresses.small.uri, username, password) }),
-      ...(addresses.snapshot && { stillImageSource: snapshotSource(addresses.snapshot, username, password) }),
+      ...(addresses.snapshot && { stillImageSource: snapshotSource(addresses.snapshot) }),
     },
+    // Test Snapshot signs in to the snapshot address with these, as the plugin does.
+    onvif: { address: target.address, ...(username && { username, password }), profile: streams.main },
   }
 
   const add = (): void => {

@@ -124,6 +124,7 @@ export const zhTW: Translation = {
     fillFromCamera: '從攝影機填入',
     useCameraAddress: '使用攝影機提供的位址',
     noSnapshot: '攝影機沒有快照網址，靜態影像會從視訊串流擷取。',
+    snapshotSignIn: '網址寫入時不含使用者名稱與密碼：攝影機要求登入時，外掛會用攝影機的 ONVIF 帳號密碼登入。需要外掛 4.5.0 或更新版本。',
     changed: label => `${label}：`,
     empty: '（空白）',
     fields: {
@@ -545,6 +546,14 @@ export const zhTW: Translation = {
     customLabel: '靜態影像的 FFmpeg 輸入',
     customMissing: '請輸入 FFmpeg 輸入選項，例如 -i http://192.168.1.20/snapshot.cgi。',
     posted: '透過 HTTP 送出的事件可以附上自己的影像，該影像會顯示 30 秒。',
+    fromAddress: '快照來自攝影機自己的影像網址，由外掛直接下載，不經過 FFmpeg，並依攝影機的要求登入。網址失敗時，快照改從視訊擷取。',
+    fromAddressSignIn: '登入時使用網址中的使用者名稱與密碼；網址中沒有時，因為網址就在攝影機的 ONVIF 主機上，改用攝影機的 ONVIF 帳號密碼。',
+    fromOnvif: '快照來自攝影機透過 ONVIF 提供的影像網址：外掛在啟動時詢問，並用攝影機的 ONVIF 帳號密碼登入。在取得第一張影像之前，快照從視訊擷取。',
+    fromVideo: '快照來自視訊的一格畫面：錄影緩衝執行時取其最新的關鍵畫面，否則由 FFmpeg 從串流擷取。',
+    fromCustom: '快照來自這個 FFmpeg 輸入，每次快照都由 FFmpeg 開啟。',
+    fromCustomAddress: '快照來自這個網址，每次快照都由 FFmpeg 取得。改用「攝影機上的影像網址」時，外掛會直接下載，速度較快，也不必啟動 FFmpeg。',
+    useOnvif: '使用攝影機透過 ONVIF 提供的影像網址',
+    useOnvifHint: '如果攝影機在那裡提供的影像不對，例如過舊或太小，請關閉這項設定：快照會改從視訊擷取。',
   },
 
   advancedTabText: {
@@ -938,12 +947,17 @@ export const zhTW: Translation = {
       switch (how) {
         case 'address':
           return host ? `直接從 ${host} 取得` : '直接取得'
+        case 'onvif':
+          return host ? `直接從 ${host} 取得，這是攝影機透過 ONVIF 提供的網址` : '直接從攝影機透過 ONVIF 提供的網址取得'
         case 'ffmpeg':
           return host ? `由 FFmpeg 從 ${host} 取得` : '由 FFmpeg 取得'
         case 'stream':
           return '從視訊串流擷取的一格畫面'
       }
     },
+    signedIn: scheme => `以 ${scheme === 'digest' ? 'Digest' : 'Basic'} 登入`,
+    handedOver: '這不是攝影機自己的快照，因此由 FFmpeg 取得，外掛之後也會這樣做：',
+    fellBack: '改用視訊的一格畫面，外掛在攝影機的影像網址可用之前也是如此：',
   },
 
   previewText: {

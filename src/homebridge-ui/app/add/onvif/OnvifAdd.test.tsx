@@ -155,7 +155,7 @@ describe('adding a camera through ONVIF', () => {
         videoConfig: {
           source: `-rtsp_transport tcp -i rtsp://admin:${PASSWORD}@192.168.1.24:554/h264Preview_01_main`,
           subSource: `-rtsp_transport tcp -i rtsp://admin:${PASSWORD}@192.168.1.24:554/h264Preview_01_sub`,
-          stillImageSource: `-i http://admin:${PASSWORD}@192.168.1.24/cgi-bin/api.cgi?cmd=Snap&channel=0`,
+          stillImageSource: 'http://192.168.1.24/cgi-bin/api.cgi?cmd=Snap&channel=0',
           audio: true,
         },
         onvif: { address: FOUND.address, username: 'admin', password: PASSWORD, deviceId: FOUND.id, profile: 'Profile_1', subProfile: 'Profile_2', events: true },

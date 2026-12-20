@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { killAllFfmpeg, runningFfmpegCount } from '../../ffmpegRunner.js'
+import { onvifClient } from '../../onvif/adapter.js'
+import { startFakeDevice } from '../../onvif/fakeDevice.test.helper.js'
 import { JPEG, startSnapshotCamera } from '../../snapshotServer.test.helper.js'
 import { jpegSize, SnapshotRequestError, SnapshotTester } from './snapshot.js'
 
@@ -140,6 +142,60 @@ describe('test Snapshot', () => {
     const answer = await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `http://${address}/login` } })
     expect(answer).toMatchObject({ ok: false, how: 'ffmpeg', host: address, handedOver: 'The snapshot address answers with a web page (Content-Type: text/html), not a JPEG.' })
     expect(JSON.parse(readFileSync(argsFile, 'utf8')).slice(0, 4)).toEqual(['-threads', '1', '-i', `http://${address}/login`])
+  })
+
+  it('gives FFmpeg the camera\'s ONVIF sign-in for an address on its host that is not the camera\'s snapshot', async () => {
+    const onvif = { address: `http://127.0.0.1/onvif/device_service`, username: 'onvif', password: 'S3ntinel' }
+    const answer = await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `http://${address}/login` }, onvif })
+    expect(answer).toMatchObject({ ok: false, how: 'ffmpeg', host: address })
+    expect(JSON.stringify(answer)).not.toContain('S3ntinel')
+    expect(JSON.parse(readFileSync(argsFile, 'utf8')).slice(2, 4)).toEqual(['-i', `http://onvif:S3ntinel@${address}/login`])
+  })
+
+  describe('of a camera linked to ONVIF without a stillImageSource', () => {
+    const PASSWORD = 'S3ntinel-pw'
+
+    it('takes the picture address the camera gives through ONVIF, signed in as the plugin signs in', async () => {
+      const camera = await startSnapshotCamera({ auth: { scheme: 'digest' }, username: 'admin', password: PASSWORD })
+      camera.respond = (request, response) => {
+        if (!request.url?.startsWith('/onvif/snapshot')) {
+          return false
+        }
+        response.writeHead(200, { 'Content-Type': 'image/jpeg' })
+        response.end(JPEG)
+      }
+      const device = await startFakeDevice({ password: PASSWORD, snapshot: true, snapshotPort: camera.port })
+      try {
+        const withOnvif = new SnapshotTester({ ffmpegPath: async () => ffmpeg, client: onvifClient })
+        const onvif = { address: device.address, username: 'admin', password: PASSWORD }
+        const answer = await withOnvif.test({ videoConfig: { source: '-i fake://picture' }, onvif })
+        expect(answer).toMatchObject({ ok: true, how: 'onvif', host: `127.0.0.1:${camera.port}`, auth: 'digest', bytes: JPEG.length })
+        expect(camera.requests.some(request => request.path.startsWith('/onvif/snapshot'))).toBe(true)
+        // Turned off: a frame of the video, and the camera is not asked.
+        const asked = device.requests.length
+        const ignored = await withOnvif.test({ videoConfig: { source: '-i fake://picture' }, onvif: { ...onvif, ignoreSnapshot: true } })
+        expect(ignored).toMatchObject({ ok: true, how: 'stream' })
+        expect(ignored).not.toHaveProperty('fellBack')
+        expect(device.requests).toHaveLength(asked)
+      } finally {
+        await device.close()
+        await camera.close()
+      }
+    })
+
+    it('takes a frame of the video when the camera gives none, or it cannot be asked, and says why', async () => {
+      const device = await startFakeDevice({ password: PASSWORD, snapshot: false })
+      try {
+        const withOnvif = new SnapshotTester({ ffmpegPath: async () => ffmpeg, client: onvifClient })
+        const none = await withOnvif.test({ videoConfig: { source: '-i fake://picture' }, onvif: { address: device.address, username: 'admin', password: PASSWORD } })
+        expect(none).toMatchObject({ ok: true, how: 'stream', fellBack: 'The camera gives no picture address through ONVIF.' })
+        const refused = await withOnvif.test({ videoConfig: { source: '-i fake://picture' }, onvif: { address: device.address, username: 'admin', password: 'wrong-pw' } })
+        expect(refused).toMatchObject({ ok: true, how: 'stream', fellBack: expect.stringContaining('The camera could not be asked for its picture address through ONVIF') })
+        expect(JSON.stringify(refused)).not.toContain('wrong-pw')
+      } finally {
+        await device.close()
+      }
+    })
   })
 
   it('answers a second click with the test that runs, and leaves no FFmpeg behind', async () => {

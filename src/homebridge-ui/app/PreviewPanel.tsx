@@ -23,6 +23,8 @@ const OUTPUT_LINES = 20
 export interface PreviewCamera {
   name: string
   videoConfig: Record<string, unknown> | undefined
+  /** The camera's onvif block, for Test Snapshot to sign in and ask for the snapshot address. */
+  onvif?: unknown
 }
 
 /** The camera's stream a preview reads: the main one, `source`, or the small one, `subSource`. */

@@ -35,7 +35,7 @@ import type { ResolutionInfo, VideoConfig } from './settings.js'
 
 import { Buffer } from 'node:buffer'
 
-import { CameraSnapshot } from './cameraSnapshot.js'
+import { CameraSnapshot, ffmpegAddress } from './cameraSnapshot.js'
 import * as args from './ffmpeg/args.js'
 import { FfmpegRun } from './ffmpegRunner.js'
 import { SnapshotFeeder } from './snapshotFeeder.js'
@@ -130,6 +130,7 @@ export class SnapshotService {
   /** The camera's own snapshot. */
   readonly camera: CameraSnapshot
   private readonly cameraWait: number
+  private readonly onvif: unknown
   /** That the snapshot feed's source turned out to be a still image: no feed runs from then on. */
   private feedGaveStill = false
   private feeder?: SnapshotFeeder
@@ -168,6 +169,7 @@ export class SnapshotService {
       debug: this.videoConfig.debug,
     })
     this.cameraWait = options.cameraWait ?? CAMERA_SNAPSHOT_WAIT
+    this.onvif = options.onvif
   }
 
   /** Stops the snapshot feed and the camera's own snapshot for good, when Homebridge shuts down. */
@@ -205,7 +207,7 @@ export class SnapshotService {
   fetchInput(): string {
     const still = this.videoConfig.stillImageSource?.trim()
     if (still && this.stillForFfmpeg()) {
-      return args.stillImageAddress(this.videoConfig) ? `-i ${still}` : still
+      return args.stillImageAddress(this.videoConfig) ? `-i ${ffmpegAddress(still, this.onvif)}` : still
     }
     return this.videoConfig.source!.trim()
   }

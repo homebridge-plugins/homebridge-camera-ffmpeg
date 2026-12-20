@@ -155,6 +155,7 @@ export const onvifPanelText = {
   fillFromCamera: 'Fill from Camera',
   useCameraAddress: 'Use the Camera\'s Address',
   noSnapshot: 'The camera has no snapshot address. Still pictures come from the video stream.',
+  snapshotSignIn: 'The address is written without the user name and password: the plugin signs in with the camera\'s ONVIF ones when the camera asks. This needs plugin version 4.5.0 or later.',
   changed: (label: string) => `${label}:`,
   empty: '(empty)',
   fields: {
@@ -585,6 +586,14 @@ export const snapshotsTabText = {
   customLabel: 'FFmpeg input for still pictures',
   customMissing: 'Enter FFmpeg input options, such as -i http://192.168.1.20/snapshot.cgi.',
   posted: 'Events sent over HTTP can carry their own picture, which is shown for 30 seconds.',
+  fromAddress: 'Snapshots come from the camera\'s own picture address, which the plugin downloads itself, without FFmpeg, signing in as the camera asks. While it fails, snapshots come from the video.',
+  fromAddressSignIn: 'It signs in with the user name and password in the address, or else with the camera\'s ONVIF ones, as the address is on the camera\'s ONVIF host.',
+  fromOnvif: 'Snapshots come from the picture address the camera gives through ONVIF, which the plugin asks for at start-up and signs in to with the camera\'s ONVIF user name and password. Until a picture came from it, snapshots come from the video.',
+  fromVideo: 'Snapshots come from a frame of the video: the newest keyframe of the recording buffer while it runs, or else a frame FFmpeg takes from the stream.',
+  fromCustom: 'Snapshots come from this FFmpeg input, which FFmpeg opens for every snapshot.',
+  fromCustomAddress: 'Snapshots come from this address, which FFmpeg fetches for every snapshot. As "A picture address on the camera", the plugin downloads it itself, which is faster and does not start FFmpeg.',
+  useOnvif: 'Use the picture address the camera gives through ONVIF',
+  useOnvifHint: 'Turn this off for a camera whose picture there is wrong, such as old or too small: snapshots then come from the video.',
 } as const
 
 /** The Advanced tab. */
@@ -1001,12 +1010,17 @@ export const snapshotText = {
     switch (how) {
       case 'address':
         return host ? `fetched directly from ${host}` : 'fetched directly'
+      case 'onvif':
+        return host ? `fetched directly from ${host}, the address the camera gives through ONVIF` : 'fetched directly from the address the camera gives through ONVIF'
       case 'ffmpeg':
         return host ? `fetched by FFmpeg from ${host}` : 'fetched by FFmpeg'
       case 'stream':
         return 'a frame from the video stream'
     }
   },
+  signedIn: (scheme: 'basic' | 'digest') => `signed in with ${scheme === 'digest' ? 'Digest' : 'Basic'}`,
+  handedOver: 'Not the camera\'s own snapshot, so FFmpeg fetched it, as the plugin then does:',
+  fellBack: 'A frame of the video, as the plugin takes until the camera\'s picture address works:',
 }
 
 export const previewText = {

@@ -131,7 +131,7 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
       <PreviewPanel
         key={index}
         host={host}
-        camera={{ name: row.name, videoConfig }}
+        camera={{ name: row.name, videoConfig, onvif: camera.onvif }}
         playerOptions={playerOptions}
         chooseStream
         onReport={(report, address) => rememberReport(address, report)}

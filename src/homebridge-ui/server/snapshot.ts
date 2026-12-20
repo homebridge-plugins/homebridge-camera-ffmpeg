@@ -1,17 +1,20 @@
 /**
  * Test Snapshot: the camera's snapshot, fetched as the plugin fetches it for HomeKit (the camera's
- * own address downloaded and signed in to, or FFmpeg; the same limits), at full size. It says how
+ * own address downloaded and signed in to, the one a camera linked to ONVIF gives, or FFmpeg; the
+ * same limits), at full size. It says how
  * long that took, how big the picture is and how it came, which is what to look at when HomeKit
  * shows an old or no picture.
  */
+import type { OnvifClient } from '../../onvif/client.js'
 import type { VideoConfig } from '../../settings.js'
 import type { SnapshotFetchedBy, SnapshotTestAnswer } from '../protocol.js'
 
 import { Buffer } from 'node:buffer'
 
-import { addressSignIn } from '../../cameraSnapshot.js'
+import { addressSignIn, ffmpegAddress, onvifSignIn } from '../../cameraSnapshot.js'
 import { snapshotSource, softwareVideoFilters } from '../../ffmpeg/args.js'
 import { redactCredentials } from '../../logger.js'
+import { findOnvifSnapshot, wantsOnvifSnapshot } from '../../onvif/snapshotLookup.js'
 import { downloadSnapshot, SnapshotDownloadError } from '../../snapshotDownload.js'
 import { fetchFfmpegSnapshot, filterSnapshot } from '../../snapshotFetch.js'
 import { sourceHost } from './failures.js'
@@ -75,6 +78,8 @@ function readBody(body: unknown): { videoConfig: VideoConfig, onvif?: unknown } 
 
 export interface SnapshotTestOptions {
   ffmpegPath: () => Promise<string>
+  /** Asks a camera linked to ONVIF for its snapshot address, as the plugin does. */
+  client?: OnvifClient
   now?: () => number
 }
 
@@ -113,6 +118,30 @@ export class SnapshotTester {
     })
     let input: string
     let handedOver: string | undefined
+    let fellBack: string | undefined
+    if (!videoConfig.stillImageSource?.trim() && this.options.client && wantsOnvifSnapshot({ videoConfig, onvif })) {
+      // The picture address the camera gives through ONVIF, as the plugin takes it once it works.
+      const password = onvifSignIn(onvif)?.password
+      const hide = (message: string): string => redactCredentials(password ? message.split(password).join('***') : message)
+      let found: string | undefined
+      try {
+        found = await findOnvifSnapshot(this.options.client, onvif)
+      } catch (error) {
+        fellBack = hide(`The camera could not be asked for its picture address through ONVIF: ${(error as Error).message}`)
+      }
+      if (found) {
+        try {
+          const sign = onvifSignIn(onvif)
+          const downloaded = await downloadSnapshot(found, { ...(sign && { signIn: { username: sign.username, password: sign.password } }) })
+          const image = snapFilter ? await filterSnapshot({ path: await this.options.ffmpegPath(), image: downloaded.image, filter: snapFilter }) : downloaded.image
+          return this.answer(image, now() - started, 'onvif', sourceHost(found), downloaded.auth)
+        } catch (error) {
+          fellBack = hide(`The picture address the camera gives through ONVIF, at ${sourceHost(found) ?? 'the camera'}, did not give a picture: ${(error as Error).message}`)
+        }
+      } else if (!fellBack) {
+        fellBack = 'The camera gives no picture address through ONVIF.'
+      }
+    }
     if ('address' in source) {
       // The camera's own snapshot, as the plugin takes it: downloaded, then through videoFilter.
       const host = sourceHost(source.address)
@@ -126,7 +155,7 @@ export class SnapshotTester {
         }
         // Not the camera's snapshot: FFmpeg fetches the address, as the plugin then does.
         handedOver = redactCredentials(error.message)
-        input = `-i ${source.address}`
+        input = `-i ${ffmpegAddress(source.address, onvif)}`
       }
     } else {
       input = source.ffmpegInput
@@ -141,9 +170,9 @@ export class SnapshotTester {
         snapFilter,
         onStderrLine: line => line.trim() && lines.push(line),
       })
-      return { ...this.answer(image, now() - started, how, host), ...(handedOver && { handedOver }) }
+      return { ...this.answer(image, now() - started, how, host), ...(handedOver && { handedOver }), ...(fellBack && { fellBack }) }
     } catch (error) {
-      return { ...failed(how, host, error, lines.at(-1)), ...(handedOver && { handedOver }) }
+      return { ...failed(how, host, error, lines.at(-1)), ...(handedOver && { handedOver }), ...(fellBack && { fellBack }) }
     }
   }
 

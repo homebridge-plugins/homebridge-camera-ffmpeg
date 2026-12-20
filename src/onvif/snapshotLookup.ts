@@ -50,6 +50,39 @@ export function wantsOnvifSnapshot(camera: OnvifSnapshotCamera): boolean {
   return address !== undefined && /^https?:\/\/\S+$/i.test(address) && onvif.ignoreSnapshot !== true && text(camera.videoConfig?.stillImageSource) === undefined
 }
 
+/** A message without the camera's password, whether in an address or on its own. */
+function withoutPassword(message: string, password: string | undefined): string {
+  return hidePasswords(password ? message.split(password).join('\u2022\u2022\u2022\u2022\u2022\u2022') : message, '\u2022\u2022\u2022\u2022\u2022\u2022')
+}
+
+/**
+ * The snapshot address a camera linked to ONVIF gives, for the profile its `onvif` block names or
+ * its main stream, at the host the camera was reached at and without user info; undefined when it
+ * gives none. Throws when the camera cannot be asked.
+ */
+export async function findOnvifSnapshot(client: OnvifClient, onvif: unknown): Promise<string | undefined> {
+  const link = section(onvif)
+  const address = text(link.address)
+  if (!address) {
+    return undefined
+  }
+  const connection = await client.connect({
+    address,
+    username: text(link.username),
+    password: typeof link.password === 'string' ? link.password : undefined,
+    timeout: LOOKUP_CALL_TIMEOUT,
+  })
+  try {
+    const { profiles } = connection.session
+    const named = text(link.profile)
+    const profile = named && profiles.some(entry => entry.token === named) ? named : pickMain(profiles)
+    const uri = profile ? await connection.snapshotUri(profile) : undefined
+    return uri ? withoutUserInfo(atReachedHost(uri, address).uri) : undefined
+  } finally {
+    await connection.close().catch(() => {})
+  }
+}
+
 function minutes(milliseconds: number): string {
   const count = Math.round(milliseconds / 60000)
   return count === 1 ? '1 minute' : `${count} minutes`
@@ -113,40 +146,24 @@ export class OnvifSnapshotLookup {
 
   private async lookUp(): Promise<void> {
     const onvif = section(this.options.camera.onvif)
-    const address = text(onvif.address)!
     const password = typeof onvif.password === 'string' ? onvif.password : undefined
-    const hide = (message: string): string => hidePasswords(password ? message.split(password).join('••••••') : message, '••••••')
-    let uri: string | undefined
+    let found: string | undefined
     try {
-      const connection = await this.options.client.connect({
-        address,
-        username: text(onvif.username),
-        password,
-        timeout: LOOKUP_CALL_TIMEOUT,
-      })
-      try {
-        const { profiles } = connection.session
-        const named = text(onvif.profile)
-        const profile = named && profiles.some(entry => entry.token === named) ? named : pickMain(profiles)
-        uri = profile ? await connection.snapshotUri(profile) : undefined
-      } finally {
-        await connection.close().catch(() => {})
-      }
+      found = await findOnvifSnapshot(this.options.client, onvif)
     } catch (error) {
-      this.again(hide((error as Error).message.replace(/\.$/, '')))
+      this.again(withoutPassword((error as Error).message.replace(/\.$/, ''), password))
       return
     }
     if (this.stopped) {
       return
     }
-    if (!uri) {
+    if (!found) {
       this.debug('The camera gives no snapshot address through ONVIF: snapshots come from the video.')
       return
     }
-    const found = withoutUserInfo(atReachedHost(uri, address).uri)
     const tried = await this.options.snapshot.tryOnvif(found)
     if (tried.result === 'failed') {
-      this.again(hide(tried.why ?? 'no picture'))
+      this.again(withoutPassword(tried.why ?? 'no picture', password))
     }
   }
 }

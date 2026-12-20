@@ -24,6 +24,7 @@ import type { Buffer } from 'node:buffer'
 import type { Logger } from './logger.js'
 import type { AuthSession, Downloaded, DownloadOptions, NotJpeg, SignIn } from './snapshotDownload.js'
 
+import { withCredentials } from './onvif/streams.js'
 import { downloadSnapshot, SnapshotDownloadError, splitAddress } from './snapshotDownload.js'
 
 // How many failures in a row stop the camera's snapshot for a while.
@@ -79,6 +80,16 @@ export function addressSignIn(address: string, onvif: unknown): SignIn | undefin
   return !split.signIn && split.url.hostname.replace(/^\[|\]$/g, '').toLowerCase() === camera.host
     ? { username: camera.username, password: camera.password }
     : undefined
+}
+
+/**
+ * A snapshot address as FFmpeg fetches it once it is not the camera's snapshot: with the camera's
+ * ONVIF sign-in put in when the plugin would have signed in with it, as FFmpeg signs in only with
+ * user info in the address.
+ */
+export function ffmpegAddress(address: string, onvif: unknown): string {
+  const signIn = addressSignIn(address, onvif)
+  return signIn ? withCredentials(address, signIn.username, signIn.password) : address
 }
 
 const NOT_JPEG: Record<NotJpeg, string> = {

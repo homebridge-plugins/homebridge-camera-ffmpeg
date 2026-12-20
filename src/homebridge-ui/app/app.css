@@ -1348,6 +1348,11 @@ video.cf-preview-canvas {
   color: var(--cf-attention);
 }
 
+.cf-snapshot-from > .cf-info-line {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .cf-good-line {
   color: var(--cf-good);
 }

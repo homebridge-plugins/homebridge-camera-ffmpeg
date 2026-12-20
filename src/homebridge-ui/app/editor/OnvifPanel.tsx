@@ -473,8 +473,11 @@ export function UseCameraAddress({ store, host, index }: { store: Store, host: H
       setNote(t.noSnapshot)
       return
     }
-    const address = snapshotSource(atReachedHost(answer.snapshot, link.address).uri, link.username, link.password)
+    const address = snapshotSource(atReachedHost(answer.snapshot, link.address).uri)
     store.edit(next => CONTROLS['snapshots.still'].write(next, index, address))
+    if (link.username) {
+      setNote(t.snapshotSignIn)
+    }
   }
   return (
     <div class="cf-actions">

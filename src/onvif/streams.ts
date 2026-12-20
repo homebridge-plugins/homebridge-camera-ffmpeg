@@ -97,12 +97,12 @@ export function streamSource(uri: string, username?: string, password?: string):
 }
 
 /**
- * The camera's snapshot address as stillImageSource. One that needs a password goes through
- * FFmpeg, which answers HTTP Digest as most cameras ask; the plugin's own download sends Basic
- * only. One without a password is downloaded directly, which is faster.
+ * The camera's snapshot address as stillImageSource: plain, without a user name or password. The
+ * plugin downloads it itself and, from 4.5.0, signs in with the camera's ONVIF user name and
+ * password when the camera asks, with Digest or Basic, since the address is on the camera's host.
  */
-export function snapshotSource(uri: string, username?: string, password?: string): string {
-  return username ? `-i ${withCredentials(uri, username, password)}` : uri
+export function snapshotSource(uri: string): string {
+  return withoutUserInfo(uri)
 }
 
 /** An address without the user name and password a camera may have put in it. */
@@ -156,7 +156,7 @@ export function onvifCamera(choice: OnvifChoice): Record<string, unknown> {
     videoConfig: {
       source: streamSource(choice.main.uri, choice.username, choice.password),
       ...(choice.small && { subSource: streamSource(choice.small.uri, choice.username, choice.password) }),
-      ...(choice.snapshot && { stillImageSource: snapshotSource(choice.snapshot, choice.username, choice.password) }),
+      ...(choice.snapshot && { stillImageSource: snapshotSource(choice.snapshot) }),
       ...(choice.sound && { audio: true }),
       ...(choice.recording && { recording: true }),
     },

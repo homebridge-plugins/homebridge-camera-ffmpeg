@@ -46,9 +46,9 @@ describe('addresses', () => {
     expect(withCredentials('http://192.168.1.21/snap.jpg')).toBe('http://192.168.1.21/snap.jpg')
   })
 
-  it('fetches a snapshot that needs a password through FFmpeg, which answers Digest', () => {
-    expect(snapshotSource('http://192.168.1.21/onvif-http/snapshot?Profile_1', 'admin', 'pw')).toBe('-i http://admin:pw@192.168.1.21/onvif-http/snapshot?Profile_1')
-    expect(snapshotSource('http://192.168.1.21/snap.jpg')).toBe('http://192.168.1.21/snap.jpg')
+  it('writes the snapshot address plain, for the plugin to sign in with the camera\'s ONVIF user name and password', () => {
+    expect(snapshotSource('http://192.168.1.21/onvif-http/snapshot?Profile_1')).toBe('http://192.168.1.21/onvif-http/snapshot?Profile_1')
+    expect(snapshotSource('http://admin:pw@192.168.1.21/snap.jpg')).toBe('http://192.168.1.21/snap.jpg')
   })
 
   it('makes an RTSP source over TCP, as the manual route does', () => {
@@ -91,7 +91,7 @@ describe('the camera the add flow puts into the draft', () => {
       videoConfig: {
         source: '-rtsp_transport tcp -i rtsp://admin:pw@192.168.1.21:554/main',
         subSource: '-rtsp_transport tcp -i rtsp://admin:pw@192.168.1.21:554/sub',
-        stillImageSource: '-i http://admin:pw@192.168.1.21/snap.jpg',
+        stillImageSource: 'http://192.168.1.21/snap.jpg',
         audio: true,
       },
       onvif: { address: 'http://192.168.1.21/onvif/device_service', username: 'admin', password: 'pw', deviceId: 'urn:uuid:1', profile: 'Profile_1', subProfile: 'Profile_2', events: true },

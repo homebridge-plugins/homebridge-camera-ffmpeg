@@ -160,7 +160,7 @@ export type TestToneAnswer
  * How the snapshot came: downloaded from a picture address (`address`), by FFmpeg from
  * stillImageSource (`ffmpeg`), or as a frame of the video stream (`stream`).
  */
-export type SnapshotFetchedBy = 'address' | 'ffmpeg' | 'stream'
+export type SnapshotFetchedBy = 'address' | 'onvif' | 'ffmpeg' | 'stream'
 
 interface SnapshotTestCommon {
   /** From the start of the request to the last byte. */
@@ -170,6 +170,8 @@ interface SnapshotTestCommon {
   host?: string
   /** Why FFmpeg fetched a plain picture address: it is not the camera's snapshot, as the plugin then finds too. */
   handedOver?: string
+  /** Why the picture address the camera gives through ONVIF was not used, for a frame of the video. */
+  fellBack?: string
 }
 
 export type SnapshotTestAnswer

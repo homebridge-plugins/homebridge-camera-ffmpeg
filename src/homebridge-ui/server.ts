@@ -33,6 +33,7 @@ class PluginUiServer extends HomebridgePluginUiServer {
 
   private readonly snapshots = new SnapshotTester({
     ffmpegPath: () => configuredFfmpeg(this.homebridgeConfigPath, ffmpegPathString),
+    client: onvifClient,
   })
 
   private readonly tones = new TestToneService({

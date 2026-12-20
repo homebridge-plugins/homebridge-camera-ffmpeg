@@ -635,7 +635,7 @@ describe('the camera\'s own snapshot', () => {
     await camera.close()
   })
 
-  function service(videoConfig: VideoConfig = {}, cameraWait?: number): SnapshotService {
+  function service(videoConfig: VideoConfig = {}, cameraWait?: number, onvif?: unknown): SnapshotService {
     const snapshots = new SnapshotService({
       log,
       cameraName: 'Cam',
@@ -643,6 +643,7 @@ describe('the camera\'s own snapshot', () => {
       videoProcessor: 'ffmpeg',
       keyframe: () => keyframe,
       cameraWait,
+      onvif,
     })
     services.push(snapshots)
     return snapshots
@@ -785,6 +786,21 @@ describe('the camera\'s own snapshot', () => {
     expect(spawned[0]!.args.slice(0, 4)).toEqual(['-threads', '1', '-i', `${camera.base}/snap.jpg`])
     expect(log.info).toHaveBeenCalledWith('Still Image Source answers with an MJPEG video stream, not a JPEG: FFmpeg fetches it from now on.', 'Cam')
     expect(snapshots.camera.available()).toBe(false)
+  })
+
+  it('hands FFmpeg the camera\'s ONVIF sign-in with an address on its host that is not a JPEG', async () => {
+    camera.respond = (request, response) => {
+      if (request.url !== '/snap.jpg') {
+        return false
+      }
+      response.writeHead(200, { 'Content-Type': 'text/html' })
+      response.end('<html>Sign in</html>')
+    }
+    const snapshots = service({}, undefined, { address: 'http://127.0.0.1/onvif/device_service', username: 'admin', password: 'S3ntinel' })
+    await ask(snapshots)
+    expect(snapshots.camera.handedToFfmpeg).toBe(true)
+    expect(snapshots.fetchInput()).toBe(`-i ${camera.base.replace('http://', 'http://admin:S3ntinel@')}/snap.jpg`)
+    expect(JSON.stringify(vi.mocked(log.info).mock.calls)).not.toContain('S3ntinel')
   })
 
   it('waits CAMERA_SNAPSHOT_WAIT for the camera by default', () => {

@@ -81,6 +81,28 @@ describe('test Snapshot', () => {
     expect(status()).toBe('')
   })
 
+  it('sends the camera\'s onvif block, and says how the camera was signed in to', async () => {
+    const onvif = { address: 'http://192.168.1.21/onvif/device_service', username: 'admin', password: 'secret' }
+    answer = async () => ({ ok: true, ms: 80, how: 'onvif', host: '192.168.1.21:80', auth: 'digest', image: '/9j/', type: 'image/jpeg', bytes: 2048, width: 640, height: 360 })
+    const shown = { name: 'Front Door', videoConfig: { source: '-i rtsp://cam/live' }, onvif }
+    await show(shown)
+    await act(async () => button().click())
+    expect(requests).toEqual([[SNAPSHOT_TEST_PATH, { videoConfig: shown.videoConfig, onvif }]])
+    await vi.waitFor(() => expect(status()).not.toBe(''))
+    expect(status()).toBe('Took 80 ms \u00B7 640 \u00D7 360 \u00B7 2 kB \u00B7 fetched directly from 192.168.1.21:80, the address the camera gives through ONVIF \u00B7 signed in with Digest')
+  })
+
+  it('says why the camera\'s own picture address was not used', async () => {
+    answer = async () => ({ ok: true, ms: 900, how: 'ffmpeg', host: '192.168.1.21:80', handedOver: 'The snapshot address answers with a web page (Content-Type: text/html), not a JPEG.', image: '/9j/', type: 'image/jpeg', bytes: 2048 })
+    await show()
+    await act(async () => button().click())
+    await vi.waitFor(() => expect(status()).not.toBe(''))
+    expect(status()).toContain('Not the camera\'s own snapshot, so FFmpeg fetched it, as the plugin then does: The snapshot address answers with a web page')
+    answer = async () => ({ ok: true, ms: 900, how: 'stream', fellBack: 'The camera gives no picture address through ONVIF.', image: '/9j/', type: 'image/jpeg', bytes: 2048 })
+    await act(async () => button().click())
+    await vi.waitFor(() => expect(status()).toContain('A frame of the video, as the plugin takes until the camera\'s picture address works: The camera gives no picture address through ONVIF.'))
+  })
+
   it('writes sizes as people read them', () => {
     const base = { ok: true, ms: 50, how: 'stream', image: '', type: 'image/jpeg' } as const
     expect(resultLine({ ...base, bytes: 300 })).toBe('Took 50 ms \u00B7 1 kB \u00B7 a frame from the video stream')

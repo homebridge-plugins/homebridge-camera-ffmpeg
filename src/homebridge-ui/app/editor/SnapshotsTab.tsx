@@ -5,16 +5,17 @@ import type { Store } from '../store.js'
 
 import { useEffect, useId, useState } from 'preact/hooks'
 
-import { cameraAt, CONTROLS, valueIn } from '../../../config/controls.js'
+import { cameraAt, CONTROLS, isLinked, valueIn } from '../../../config/controls.js'
 import { hidePasswords } from '../../../config/secrets.js'
 import { SnapshotTest } from '../SnapshotTest.js'
 import { snapshotsTabText as t } from '../strings.js'
 import { automationUrls } from './MotionTab.js'
 import { UseCameraAddress } from './OnvifPanel.js'
-import { ChoiceCard, TextField } from './rows.js'
+import { ChoiceCard, SwitchRow, TextField } from './rows.js'
 
 const MASK = '\u2022\u2022\u2022\u2022\u2022\u2022'
 const PICTURE_ADDRESS = /^https?:\/\/\S+$/i
+const FFMPEG_ADDRESS = /^-i\s+https?:\/\/\S+$/i
 
 export type StillSource = 'frame' | 'address' | 'custom'
 
@@ -24,6 +25,30 @@ export function stillSourceOf(value: unknown): StillSource {
     return 'frame'
   }
   return PICTURE_ADDRESS.test(value.trim()) ? 'address' : 'custom'
+}
+
+function hostOf(address: unknown): string | undefined {
+  try {
+    return typeof address === 'string' ? new URL(address.trim()).hostname.toLowerCase() : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Where the plugin takes this camera's snapshots from, as the saved config would have it. */
+function whereFrom(camera: unknown, value: string, source: StillSource, ignoresOnvif: boolean): Array<string> {
+  switch (source) {
+    case 'address': {
+      // The camera's own sign-in, or its ONVIF one on the same host: said only when it is there.
+      const own = /^https?:\/\/[^/?#]*@/i.test(value.trim())
+      const onvifHost = isLinked(camera) && hostOf(value) !== undefined && hostOf(value) === hostOf(valueIn(camera, ['onvif', 'address']))
+      return own || onvifHost ? [t.fromAddress, t.fromAddressSignIn] : [t.fromAddress]
+    }
+    case 'custom':
+      return [FFMPEG_ADDRESS.test(value.trim()) ? t.fromCustomAddress : t.fromCustom]
+    case 'frame':
+      return [isLinked(camera) && !ignoresOnvif ? t.fromOnvif : t.fromVideo]
+  }
 }
 
 /** The Snapshots tab: where still pictures come from, and a test of them. */
@@ -66,6 +91,9 @@ export function SnapshotsTab({ store, host, index }: { store: Store, host: Host,
   }
   const name = typeof camera.name === 'string' ? camera.name : ''
   const videoConfig = valueIn(camera, ['videoConfig'])
+  const ignoreOnvif = CONTROLS['snapshots.ignoreOnvif']
+  const ignoresOnvif = ignoreOnvif.read(camera)
+  const from = whereFrom(camera, value, derived, ignoresOnvif)
 
   return (
     <div class="cf-rows">
@@ -112,9 +140,20 @@ export function SnapshotsTab({ store, host, index }: { store: Store, host: Host,
           />
         </ChoiceCard>
       </div>
+      <div class="cf-snapshot-from">
+        {from.map(line => <p key={line} class="cf-info-line">{line}</p>)}
+      </div>
+      {derived === 'frame' && ignoreOnvif.usable(camera) && (
+        <SwitchRow
+          label={t.useOnvif}
+          hint={t.useOnvifHint}
+          checked={!ignoresOnvif}
+          onChange={use => store.edit(next => ignoreOnvif.write(next, index, !use))}
+        />
+      )}
       {usable && <UseCameraAddress store={store} host={host} index={index} />}
       <div class="cf-snapshot-test">
-        <SnapshotTest host={host} camera={{ name, videoConfig: typeof videoConfig === 'object' && videoConfig !== null ? videoConfig as Record<string, unknown> : undefined }} />
+        <SnapshotTest host={host} camera={{ name, videoConfig: typeof videoConfig === 'object' && videoConfig !== null ? videoConfig as Record<string, unknown> : undefined, onvif: valueIn(camera, ['onvif']) }} />
       </div>
       {automationUrls(draft.blocks[0], name, 'localhost') && <div class="cf-info-line">{t.posted}</div>}
     </div>

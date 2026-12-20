@@ -188,7 +188,8 @@ describe('the ONVIF panel', () => {
     await page.click(page.button(t.useCameraAddress)!)
     await settle()
     expect(requests.at(-1)![1]).toMatchObject({ profiles: ['Profile_1'], snapshot: 'Profile_1' })
-    // Through FFmpeg, which answers the camera's Digest.
-    expect(page.videoConfig().stillImageSource).toBe('-i http://admin:old-pw@192.168.1.21/ISAPI/Streaming/channels/101/picture')
+    // Plain: the plugin signs in with the camera's ONVIF user name and password, as the note says.
+    expect(page.videoConfig().stillImageSource).toBe('http://192.168.1.21/ISAPI/Streaming/channels/101/picture')
+    expect(page.root.querySelector('.cf-actions [role="status"]')!.textContent).toBe(t.snapshotSignIn)
   })
 })

@@ -852,6 +852,7 @@ export const CONTROLS = {
   'recording.homekitForm': homekitForm(),
   'recording.tiers': tiers(),
   'snapshots.still': sourceText('stillImageSource'),
+  'snapshots.ignoreOnvif': linkedOnly(flag(['onvif', 'ignoreSnapshot'])),
   'advanced.debug': flag(['videoConfig', 'debug']),
   'advanced.debugReturn': flag(['videoConfig', 'debugReturn']),
   'advanced.source': sourceText('source'),
