@@ -826,7 +826,12 @@
                     "cameras[].videoConfig.tiers[].bitrate",
                     "cameras[].videoConfig.tiers[].peakBitrate",
                     "cameras[].videoConfig.tiers[].use",
-                    "cameras[].videoConfig.tiers[].keepRunning"
+                    {
+                      "key": "cameras[].videoConfig.tiers[].keepRunning",
+                      "condition": {
+                        "functionBody": "const tiers = (((model.cameras || [])[arrayIndices[0]] || {}).videoConfig || {}).tiers; return !!(tiers && tiers[arrayIndices[1]] && tiers[arrayIndices[1]].stream);"
+                      }
+                    }
                   ]
                 }
               ]

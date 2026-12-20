@@ -156,6 +156,21 @@ describe('the classic form', () => {
       expect(property(key)!.description, key).toBeTruthy()
     }
   })
+
+  it('draws Keep Running only for a tier with a stream, so the empty tier it shows a camera without tiers is not saved', () => {
+    // The form shows every camera an empty tier, and writes false for each checkbox it draws: a
+    // camera without tiers would get "tiers": [{ "keepRunning": false }] at each save.
+    const entry = JSON.stringify(layout).match(/\{"key":"cameras\[\]\.videoConfig\.tiers\[\]\.keepRunning","condition":\{"functionBody":("(?:[^"\\]|\\.)*")\}\}/)
+    expect(entry).not.toBeNull()
+    // The Homebridge UI runs a condition as a function of the platform's config and the item's indexes.
+    // eslint-disable-next-line no-new-func
+    const shown = new Function('model', 'arrayIndices', JSON.parse(entry![1]!)) as (model: unknown, arrayIndices: Array<number>) => boolean
+    const model = { cameras: [{ name: 'A', videoConfig: { source: '-i x' } }, { name: 'B', videoConfig: { source: '-i x', tiers: [{ stream: 'source' }, {}] } }] }
+    expect(shown(model, [0, 0])).toBe(false)
+    expect(shown(model, [1, 0])).toBe(true)
+    expect(shown(model, [1, 1])).toBe(false)
+    expect(shown({}, [0, 0])).toBe(false)
+  })
 })
 
 describe('every control, over every camera shared in docs/_configs and a few more (RT-6)', () => {
