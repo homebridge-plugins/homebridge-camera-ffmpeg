@@ -270,6 +270,13 @@ describe('snapshots', () => {
     expect(await snapshot({ videoFilter: 'none' })).toMatchSnapshot()
   })
 
+  it('from the prebuffer\'s newest keyframe, with a filter', async () => {
+    const delegate = new StreamingDelegate(log, { name: 'Cam', videoConfig: { source: '-i rtsp://camera/stream', videoFilter: 'transpose=1' } }, api, hap, {} as any, '/usr/bin/ffmpeg')
+    ;(delegate.snapshots as any).keyframe = () => ({ time: Date.now(), fragment: {}, mp4: () => Buffer.from('fragmented mp4') })
+    await new Promise(resolve => delegate.handleSnapshotRequest({ width: 640, height: 360 } as any, resolve))
+    expect(spawned.map(process => ({ ...process, stdin: `${process.stdin.length} bytes` }))).toMatchSnapshot()
+  })
+
   // A videoProcessor script, as in the Raspberry Pi libcamera example, picks its source by its first argument.
   it('keeps the source first, for a videoProcessor script', async () => {
     expect((await snapshot({ stillImageSource: 'still' }))[0].args.slice(0, 2)).toEqual(['still', '-frames:v'])

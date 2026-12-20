@@ -1924,6 +1924,34 @@ exports[`snapshots > from a still image source, with a filter 1`] = `
 ]
 `;
 
+exports[`snapshots > from the prebuffer's newest keyframe, with a filter 1`] = `
+[
+  {
+    "args": [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-threads",
+      "1",
+      "-f",
+      "mp4",
+      "-i",
+      "pipe:",
+      "-an",
+      "-frames:v",
+      "1",
+      "-filter:v",
+      "transpose=1,scale='min(640,iw)':'min(360,ih)':force_original_aspect_ratio=decrease",
+      "-f",
+      "image2",
+      "-",
+    ],
+    "command": "/usr/bin/ffmpeg",
+    "stdin": "14 bytes",
+  },
+]
+`;
+
 exports[`snapshots > from the video source 1`] = `
 [
   {

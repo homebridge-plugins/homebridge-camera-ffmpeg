@@ -429,6 +429,37 @@ export function snapshot(input: string, snapFilter?: string): Array<string> {
   ]
 }
 
+/**
+ * The filters for a snapshot taken from video the plugin already has, in one pass: the user's
+ * software filters, then the size HomeKit asked for.
+ */
+export function snapshotFilters(resolution: ResolutionInfo): string | undefined {
+  return [resolution.snapFilter, resolution.resizeFilter].filter(filter => !!filter).join(',') || undefined
+}
+
+/** The first picture of an MP4 on stdin, such as the prebuffer's newest keyframe, as a JPEG on stdout. */
+export function keyframeSnapshot(filter?: string): Array<string> {
+  // One decoder thread: FFmpeg would otherwise decode several frames to deliver one.
+  return [
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-threads',
+    '1',
+    '-f',
+    'mp4',
+    '-i',
+    'pipe:',
+    '-an',
+    '-frames:v',
+    '1',
+    ...(filter ? ['-filter:v', filter] : []),
+    '-f',
+    'image2',
+    '-',
+  ]
+}
+
 /** A snapshot on stdin resized to stdout. */
 export function resizeSnapshot(resizeFilter?: string): Array<string> {
   return ['-i', 'pipe:', '-frames:v', '1', ...(resizeFilter ? ['-filter:v', resizeFilter] : []), '-f', 'image2', '-']

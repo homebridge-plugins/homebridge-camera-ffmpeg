@@ -1,11 +1,22 @@
 /**
  * A camera's snapshots for HomeKit: what each snapshot request is answered with, and where the
  * picture comes from. One per camera, held by its streaming delegate.
+ *
+ * An image posted with a motion or doorbell event answers every request while it lasts. Otherwise
+ * a picture comes from video the plugin already has, when there is a recent enough one:
+ *  1. the newest keyframe of the HomeKit Secure Video prebuffer, while it runs;
+ *  2. failing that, a fresh snapshot fetched from the camera, as before.
+ *
+ * The Home app says why it asks (a reason: periodic or event); the Homebridge UI's camera tiles
+ * do not. A request with a reason gets a picture from running video only when it is no older than
+ * a fetched snapshot can be when it is sent again: the Home app keeps the freshness it had. A
+ * request without one takes a picture from running video when it is at most 10 seconds old.
  */
 import type { SnapshotRequest } from 'homebridge'
 
 import type { Logger } from './logger.js'
-import type { ResolutionInfo, VideoConfig } from './settings.js'
+import type { PrebufferKeyframe } from './prebuffer.js'
+import type { MP4Atom, ResolutionInfo, VideoConfig } from './settings.js'
 
 import { Buffer } from 'node:buffer'
 
@@ -14,6 +25,16 @@ import { FfmpegRun } from './ffmpegRunner.js'
 import { fetchFfmpegSnapshot, fetchHttpSnapshot } from './snapshotFetch.js'
 
 const RESIZE_TIMEOUT = 10 * 1000
+// Decoding one keyframe the plugin already has takes a fraction of a second.
+export const KEYFRAME_SNAPSHOT_TIMEOUT = 5 * 1000
+// How long a fetched snapshot answers the requests that follow it, such as HomeKit asking for
+// several sizes at once. Also the oldest picture from running video that a request with a reason
+// gets: a fetched snapshot can be that old when it is sent again.
+export const FETCHED_SNAPSHOT_KEEP = 3 * 1000
+// The oldest picture from running video that a request without a reason gets: as old as a
+// snapshot the Homebridge UI keeps for itself. Apple's devices may also ask without a reason, for a
+// camera without HomeKit Secure Video, so this is kept short.
+export const RUNNING_VIDEO_MAX_AGE = 10 * 1000
 // How often the log warns about slow snapshots. The Homebridge UI asks for one every 15 seconds
 // while the camera's tile is on screen, which would repeat the warning all day.
 export const SLOW_SNAPSHOT_WARNING_INTERVAL = 5 * 60 * 1000
@@ -26,6 +47,19 @@ export interface SnapshotServiceOptions {
   videoConfig: VideoConfig
   /** The FFmpeg to run. */
   videoProcessor: string
+  /** The newest keyframe of the camera's prebuffer, while it runs. */
+  keyframe?: () => PrebufferKeyframe | undefined
+}
+
+/** A snapshot request's picture, and where it came from, for the log. */
+interface Answer {
+  image: Buffer
+  from: string
+}
+
+/** Whether a request comes with a reason, as the Home app's do; the Homebridge UI's come without. */
+export function hasReason(request: SnapshotRequest): boolean {
+  return request.reason !== undefined && request.reason !== null
 }
 
 export class SnapshotService {
@@ -33,7 +67,12 @@ export class SnapshotService {
   private readonly cameraName: string
   private readonly videoConfig: VideoConfig
   private readonly videoProcessor: string
+  private readonly keyframe?: () => PrebufferKeyframe | undefined
   private snapshotPromise?: Promise<Buffer>
+  /** An image posted with a motion or doorbell event, while it is the camera's snapshot. */
+  private posted?: { image: Buffer }
+  /** The prebuffer's keyframes as JPEGs, by filter. They go away with their fragment. */
+  private readonly keyframeSnapshots = new WeakMap<MP4Atom, Map<string, Promise<Buffer>>>()
   /** When the log last warned about a slow snapshot. */
   private slowSnapshotWarned?: number
   // The resized copies of a snapshot, by filter. They go away with the snapshot they came from.
@@ -44,6 +83,7 @@ export class SnapshotService {
     this.cameraName = options.cameraName
     this.videoConfig = options.videoConfig
     this.videoProcessor = options.videoProcessor
+    this.keyframe = options.keyframe
   }
 
   private resolution(request: SnapshotRequest): ResolutionInfo {
@@ -58,16 +98,101 @@ export class SnapshotService {
   /** The picture for a snapshot request, at the size it asks for. */
   async handleRequest(request: SnapshotRequest): Promise<Buffer> {
     const resolution = this.resolution(request)
-    const cachedSnapshot = !!this.snapshotPromise
+    const reason = hasReason(request)
 
-    this.log.debug(`Snapshot requested: ${request.width} x ${request.height}`, this.cameraName, this.videoConfig.debug)
+    this.log.debug(`Snapshot requested: ${request.width} x ${request.height}${reason ? '' : ' (no reason given)'}`, this.cameraName, this.videoConfig.debug)
 
-    const snapshot = await (this.snapshotPromise || this.fetchSnapshot(resolution.snapFilter))
+    const answer = await this.answer(resolution, reason)
 
     this.log.debug(`Sending snapshot: ${resolution.width > 0 ? resolution.width : 'native'} x ${resolution.height > 0 ? resolution.height : 'native'
-    }${cachedSnapshot ? ' (cached)' : ''}`, this.cameraName, this.videoConfig.debug)
+    }${answer.from}`, this.cameraName, this.videoConfig.debug)
+    return answer.image
+  }
 
-    return resolution.resizeFilter ? await this.cachedResize(snapshot, resolution.resizeFilter) : snapshot
+  private async answer(resolution: ResolutionInfo, reason: boolean): Promise<Answer> {
+    const resize = async (snapshot: Buffer): Promise<Buffer> => resolution.resizeFilter ? await this.cachedResize(snapshot, resolution.resizeFilter) : snapshot
+    if (this.posted) {
+      return { image: await resize(this.posted.image), from: ' (posted image)' }
+    }
+
+    const maxAge = reason ? FETCHED_SNAPSHOT_KEEP : RUNNING_VIDEO_MAX_AGE
+    const fromPrebuffer = await this.fromPrebuffer(resolution, maxAge)
+    if (fromPrebuffer) {
+      return fromPrebuffer
+    }
+
+    const cachedSnapshot = !!this.snapshotPromise
+    const snapshot = await (this.snapshotPromise || this.fetchSnapshot(resolution.snapFilter))
+    return { image: await resize(snapshot), from: cachedSnapshot ? ' (cached)' : '' }
+  }
+
+  /**
+   * The prebuffer's newest keyframe at the size asked, decoded once per size, when the prebuffer
+   * runs and the keyframe is no older than `maxAge`. Not for a camera with a stillImageSource: its
+   * snapshots come from there. Anything that goes wrong leaves the request to a fetch.
+   */
+  private async fromPrebuffer(resolution: ResolutionInfo, maxAge: number): Promise<Answer | undefined> {
+    const keyframe = this.videoConfig.stillImageSource ? undefined : this.keyframe?.()
+    const age = keyframe ? Date.now() - keyframe.time : Number.POSITIVE_INFINITY
+    if (!keyframe || age > maxAge) {
+      return undefined
+    }
+    const filter = args.snapshotFilters(resolution) ?? ''
+    let sizes = this.keyframeSnapshots.get(keyframe.fragment)
+    if (!sizes) {
+      sizes = new Map()
+      this.keyframeSnapshots.set(keyframe.fragment, sizes)
+    }
+    let decoded = sizes.get(filter)
+    if (!decoded) {
+      decoded = this.decodeKeyframe(keyframe.mp4(), filter)
+      sizes.set(filter, decoded)
+    }
+    try {
+      return { image: await decoded, from: ` (the prebuffer's newest keyframe, ${(age / 1000).toFixed(1)} seconds old)` }
+    } catch (error) {
+      this.log.debug(`Could not take the snapshot from the prebuffer (${(error as Error).message}). Fetching one.`, this.cameraName, this.videoConfig.debug)
+      return undefined
+    }
+  }
+
+  private decodeKeyframe(mp4: Buffer, filter?: string): Promise<Buffer> {
+    return new Promise<Buffer>((resolve, reject) => {
+      const ffmpegArgs = args.keyframeSnapshot(filter || undefined)
+      this.log.debug(`Keyframe snapshot command: ${this.videoProcessor} ${ffmpegArgs.join(' ')}`, this.cameraName, this.videoConfig.debug)
+      let lastLine: string | undefined
+      // The MP4 is on stdin, where a "q" to stop would land in the video.
+      const run = new FfmpegRun({
+        path: this.videoProcessor,
+        args: ffmpegArgs,
+        quitOnStdin: false,
+        onStderrLine: (line: string) => {
+          if (line.trim().length > 0) {
+            lastLine = line.trim()
+          }
+        },
+      })
+      let failure: string | undefined
+      const deadline = setTimeout(() => {
+        failure = 'timed out'
+        run.kill()
+      }, KEYFRAME_SNAPSHOT_TIMEOUT)
+      const chunks: Array<Buffer> = []
+      run.process.stdout!.on('data', (data: Buffer) => {
+        chunks.push(data)
+      })
+      run.exited.then(({ error }) => {
+        clearTimeout(deadline)
+        const image = Buffer.concat(chunks)
+        if (!error && !failure && image.length > 0) {
+          resolve(image)
+        } else {
+          reject(new Error(error ? `FFmpeg process creation failed: ${error.message}` : failure ?? lastLine ?? 'no output'))
+        }
+      })
+      // FFmpeg exits after the first picture, before it reads the rest; the runner keeps that EPIPE from crashing Homebridge.
+      run.process.stdin!.end(mp4)
+    })
   }
 
   fetchSnapshot(snapFilter?: string): Promise<Buffer> {
@@ -104,7 +229,7 @@ export class SnapshotService {
       }
     }
     snapshotPromise.then(() => {
-      setTimeout(forget, 3 * 1000) // Expire cached snapshot after 3 seconds
+      setTimeout(forget, FETCHED_SNAPSHOT_KEEP)
     }, forget)
     return snapshotPromise
   }
@@ -114,11 +239,11 @@ export class SnapshotService {
    * posts with its motion event, for a short while instead of a fresh one from the camera.
    */
   useSnapshot(image: Buffer, lifetime = POSTED_SNAPSHOT_LIFETIME): void {
-    const snapshotPromise = Promise.resolve(image)
-    this.snapshotPromise = snapshotPromise
+    const posted = { image }
+    this.posted = posted
     setTimeout(() => {
-      if (this.snapshotPromise === snapshotPromise) {
-        this.snapshotPromise = undefined
+      if (this.posted === posted) {
+        this.posted = undefined
       }
     }, lifetime).unref()
   }

@@ -5,6 +5,7 @@ import type { OperatingModeChange, OperatingModeField } from '@homebridge/hap-no
 import type { API, CameraController, CameraRecordingConfiguration, CameraRecordingDelegate, HAP, HDSProtocolSpecificErrorReason, RecordingPacket } from 'homebridge'
 
 import type { Logger } from './logger.js'
+import type { PrebufferKeyframe } from './prebuffer.js'
 import type { MP4Atom, VideoConfig } from './settings.js'
 
 import { Buffer } from 'node:buffer'
@@ -367,6 +368,11 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     if (this.recordingAllowed()) {
       await this.startPreBuffer()
     }
+  }
+
+  /** The newest keyframe of the prebuffer, while it runs, for snapshots. */
+  newestKeyframe(): PrebufferKeyframe | undefined {
+    return this.preBuffer?.newestKeyframe()
   }
 
   /**

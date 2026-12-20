@@ -278,6 +278,55 @@ describe('preBuffer', () => {
     })
   })
 
+  describe('newest keyframe, for snapshots', () => {
+    const atom = (type: string, data = '') => ({ type, header: Buffer.from(`[${type}]`), data: Buffer.from(data), length: data.length })
+    function running(preBuffer: PreBuffer): void {
+      ;(preBuffer as any).prebufferSession = { process: { kill: () => {} } }
+      preBuffer.ftyp = atom('ftyp')
+      preBuffer.moov = atom('moov')
+    }
+
+    it('is the newest whole fragment, behind the stream header', () => {
+      const preBuffer = create()
+      running(preBuffer)
+      const now = Date.now()
+      const newest = atom('moof', '2')
+      preBuffer.prebufferFmp4 = [
+        { atom: atom('moof', '1'), time: now - 2000 },
+        { atom: atom('mdat', 'a'), time: now - 2000 },
+        { atom: newest, time: now - 500 },
+        { atom: atom('mdat', 'b'), time: now - 500 },
+        // Its video has not arrived yet.
+        { atom: atom('moof', '3'), time: now },
+      ]
+      preBuffer.idrInterval = 1500
+
+      const keyframe = preBuffer.newestKeyframe()!
+      expect(keyframe.fragment).toBe(newest)
+      expect(keyframe.mp4().toString()).toBe('[ftyp][moov][moof]2[mdat]b')
+      // Written out when the next keyframe came, one keyframe interval after its own.
+      expect(keyframe.time).toBe(now - 2000)
+    })
+
+    it('is as old as the run while there is only one fragment', () => {
+      const preBuffer = create()
+      running(preBuffer)
+      ;(preBuffer as any).startTime = 1000
+      preBuffer.prebufferFmp4 = [{ atom: atom('moof'), time: 5000 }, { atom: atom('mdat'), time: 5000 }]
+
+      expect(preBuffer.newestKeyframe()!.time).toBe(1000)
+    })
+
+    it('is not there before the first fragment, or while the prebuffer is stopped', () => {
+      const preBuffer = create()
+      expect(preBuffer.newestKeyframe()).toBeUndefined()
+      running(preBuffer)
+      expect(preBuffer.newestKeyframe()).toBeUndefined()
+      preBuffer.prebufferFmp4 = [{ atom: atom('moof'), time: 5000 }]
+      expect(preBuffer.newestKeyframe()).toBeUndefined()
+    })
+  })
+
   it('ends a recording at once when it has no video to give', async () => {
     const preBuffer = create()
     await preBuffer.startPreBuffer()

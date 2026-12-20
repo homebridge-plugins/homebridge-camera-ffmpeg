@@ -88,7 +88,13 @@ export class StreamingDelegate implements CameraStreamingDelegate {
     this.recording = cameraConfig.videoConfig?.recording ?? false
     this.talkbackRoute = talkbackRoute(cameraConfig)
     this.prebuffer = this.recording && (cameraConfig.videoConfig?.prebuffer ?? false)
-    this.snapshots = new SnapshotService({ log, cameraName: this.cameraName, videoConfig: this.videoConfig, videoProcessor: this.videoProcessor })
+    this.snapshots = new SnapshotService({
+      log,
+      cameraName: this.cameraName,
+      videoConfig: this.videoConfig,
+      videoProcessor: this.videoProcessor,
+      keyframe: () => this.recordingDelegate?.newestKeyframe(),
+    })
 
     this.log.debug(this.recording ? 'Recording on' : 'recording off')
     this.log.debug(this.prebuffer ? 'Prebuffering on' : 'prebuffering off')
