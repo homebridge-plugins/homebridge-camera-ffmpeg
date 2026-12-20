@@ -198,6 +198,11 @@ export interface ReturnAudioOptions {
 export class ReturnAudioProcess {
   private readonly run: FfmpegRun
 
+  /** Settles once FFmpeg has exited. Never rejects. */
+  get exited(): Promise<unknown> {
+    return this.run.exited
+  }
+
   constructor(options: ReturnAudioOptions) {
     const { label, log, debug = false } = options
     log.debug(`Stream command: ${options.videoProcessor} ${options.args.join(' ')}`, label, debug)

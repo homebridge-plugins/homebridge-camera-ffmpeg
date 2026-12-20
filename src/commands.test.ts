@@ -6,8 +6,10 @@ import { AudioRecordingCodecType, AudioStreamingCodecType, H264Level, H264Profil
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { plannedTiers } from './config/modernForm.js'
+import { talkbackRoute } from './config/talkback.js'
 import { testTone, testToneG711 } from './ffmpeg/args.js'
 import { previewCommand, previewVideoOutput } from './ffmpeg/preview.js'
+import { FfmpegVoiceRoute } from './modern/speaker.js'
 import { copyTierCommand, FfmpegTierSource } from './modern/tierSource.js'
 import { FfmpegPlatform } from './platform.js'
 import { PreBuffer } from './prebuffer.js'
@@ -467,5 +469,22 @@ describe('tiers of HomeKit\'s newer camera form', () => {
 
   it('a camera without sound, with debug', () => {
     expect(started({ ...videoConfig, debug: true }, 0, true)).toMatchSnapshot()
+  })
+})
+
+describe('talking back to a camera in HomeKit\'s newer form', () => {
+  async function started(videoConfig: Record<string, unknown>): Promise<Spawned> {
+    const route = talkbackRoute({ videoConfig }) as any
+    void new FfmpegVoiceRoute({ cameraName: 'Cam', log, videoProcessor: '/usr/bin/ffmpeg', videoConfig, route, after: Promise.resolve() })
+    await vi.waitFor(() => expect(spawned).toHaveLength(1))
+    return spawned[0]!
+  }
+
+  it('through returnAudioTarget, the voice read as RTP on this machine', async () => {
+    expect(await started({ source: '-i rtsp://user:pass@192.0.2.10/stream', returnAudioTarget: '-codec:a pcm_mulaw -ar 8000 -ac 1 -f rtp rtp://192.0.2.10:5656' })).toMatchSnapshot()
+  })
+
+  it('through a camera the plugin talks to itself, with debugReturn', async () => {
+    expect(await started({ source: '-i rtsp://user:pass@192.0.2.10/stream', talkback: { type: 'tplink' }, debugReturn: true })).toMatchSnapshot()
   })
 })

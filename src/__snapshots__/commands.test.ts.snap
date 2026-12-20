@@ -2047,6 +2047,85 @@ exports[`snapshots > with the default filters turned off 1`] = `
 ]
 `;
 
+exports[`talking back to a camera in HomeKit's newer form > through a camera the plugin talks to itself, with debugReturn 1`] = `
+{
+  "args": [
+    "-hide_banner",
+    "-nostats",
+    "-loglevel",
+    "level+verbose",
+    "-protocol_whitelist",
+    "pipe,udp,rtp",
+    "-listen_timeout",
+    "-1",
+    "-f",
+    "sdp",
+    "-c:a",
+    "libopus",
+    "-i",
+    "pipe:",
+    "-c:a",
+    "pcm_alaw",
+    "-ar",
+    "8000",
+    "-ac",
+    "1",
+    "-f",
+    "alaw",
+    "-flush_packets",
+    "1",
+    "pipe:1",
+  ],
+  "command": "/usr/bin/ffmpeg",
+  "stdin": "v=0
+o=- 0 0 IN IP4 127.0.0.1
+s=Talk
+c=IN IP4 127.0.0.1
+t=0 0
+m=audio 40000 RTP/AVP 110
+a=rtpmap:110 opus/48000/1
+",
+}
+`;
+
+exports[`talking back to a camera in HomeKit's newer form > through returnAudioTarget, the voice read as RTP on this machine 1`] = `
+{
+  "args": [
+    "-hide_banner",
+    "-protocol_whitelist",
+    "pipe,udp,rtp",
+    "-listen_timeout",
+    "-1",
+    "-f",
+    "sdp",
+    "-c:a",
+    "libopus",
+    "-i",
+    "pipe:",
+    "-codec:a",
+    "pcm_mulaw",
+    "-ar",
+    "8000",
+    "-ac",
+    "1",
+    "-f",
+    "rtp",
+    "rtp://192.0.2.10:5656",
+    "-loglevel",
+    "level",
+  ],
+  "command": "/usr/bin/ffmpeg",
+  "stdin": "v=0
+o=- 0 0 IN IP4 127.0.0.1
+s=Talk
+c=IN IP4 127.0.0.1
+t=0 0
+m=audio 40000 RTP/AVP 110
+a=rtpmap:110 opus/48000/1
+",
+}
+`;
+
 exports[`tiers of HomeKit's newer camera form > a camera without sound, with debug 1`] = `
 [
   "-rtsp_transport",

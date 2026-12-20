@@ -283,11 +283,38 @@ function returnInput(opus: boolean): Array<string> {
   return ['-protocol_whitelist', 'pipe,udp,rtp,file,crypto', '-f', 'sdp', '-c:a', opus ? 'libopus' : 'libfdk_aac', '-i', 'pipe:']
 }
 
-/** Talking from the Home app: the audio comes in as SRTP described by an SDP on stdin. */
-export function returnAudio(videoConfig: VideoConfig, opus: boolean): Array<string> {
+/**
+ * The voice of a viewer of a camera in HomeKit's newer form, as FFmpeg reads it: plain RTP from
+ * this machine, Opus on payload type 110, described by {@link talkbackRtpSdp} on stdin. HAP-NodeJS
+ * hands the plugin each packet, and the plugin sends it on. FFmpeg waits for it however long the
+ * viewer is quiet, where it would otherwise end after 10 seconds: a viewer sends only while it talks.
+ */
+export function talkbackRtpInput(): Array<string> {
+  return ['-protocol_whitelist', 'pipe,udp,rtp', '-listen_timeout', '-1', '-f', 'sdp', '-c:a', 'libopus', '-i', 'pipe:']
+}
+
+/**
+ * The description of the voice for {@link talkbackRtpInput}: RTP to `port` on this machine, not
+ * encrypted. Opus counts time at 48 kHz; one channel, as HomeKit sends it.
+ */
+export function talkbackRtpSdp(port: number): string {
+  return 'v=0\r\n'
+    + 'o=- 0 0 IN IP4 127.0.0.1\r\n'
+    + 's=Talk\r\n'
+    + 'c=IN IP4 127.0.0.1\r\n'
+    + 't=0 0\r\n'
+    + `m=audio ${port} RTP/AVP 110\r\n`
+    + 'a=rtpmap:110 opus/48000/1\r\n'
+}
+
+/**
+ * Talking from the Home app: the audio comes in as SRTP described by an SDP on stdin, or as `input`
+ * says, such as {@link talkbackRtpInput}.
+ */
+export function returnAudio(videoConfig: VideoConfig, opus: boolean, input: Array<string> = returnInput(opus)): Array<string> {
   return [
     '-hide_banner',
-    ...returnInput(opus),
+    ...input,
     ...splitArgs(videoConfig.returnAudioTarget),
     '-loglevel',
     `level${videoConfig.debugReturn ? '+verbose' : ''}`,
@@ -306,14 +333,17 @@ export function g711Output(codec: G711): Array<string> {
   return ['-c:a', `pcm_${law}`, '-ar', '8000', '-ac', '1', '-f', law, '-flush_packets', '1', 'pipe:1']
 }
 
-/** Talking from the Home app through a camera the plugin talks to itself: see {@link g711Output}. */
-export function returnTalkback(opus: boolean, codec: G711, debug?: boolean): Array<string> {
+/**
+ * Talking from the Home app through a camera the plugin talks to itself: see {@link g711Output}.
+ * The audio comes in as for {@link returnAudio}.
+ */
+export function returnTalkback(opus: boolean, codec: G711, debug?: boolean, input: Array<string> = returnInput(opus)): Array<string> {
   return [
     '-hide_banner',
     '-nostats',
     '-loglevel',
     `level${debug ? '+verbose' : ''}`,
-    ...returnInput(opus),
+    ...input,
     ...g711Output(codec),
   ]
 }
