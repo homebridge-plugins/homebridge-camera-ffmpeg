@@ -149,6 +149,17 @@ describe('the HomeKit camera type', () => {
     }
     expect(control.usable(cameraList(draftOf({ name: 'A', homekitForm: 'legacy' }))[0]!)).toBe(true)
   })
+
+  it('writes the tiers as a whole, none as no key, and keeps a value that is no list as it was found', () => {
+    const tiers = CONTROLS['recording.tiers']
+    const plain = draftOf({ name: 'A', videoConfig: { source: '-i x' } })
+    const tier = { stream: 'source', codec: 'hevc', width: 1920, height: 1080, fps: 20, bitrate: 1800, use: 'both' } as const
+    const written = tiers.write(plain, 0, [tier])
+    expect(cameraList(written)[0]).toEqual({ name: 'A', videoConfig: { source: '-i x', tiers: [tier] } })
+    expect(cameraList(tiers.write(written, 0, []))[0]).toEqual({ name: 'A', videoConfig: { source: '-i x' } })
+    expect(cameraList(tiers.write(written, 0, undefined))[0]).toEqual({ name: 'A', videoConfig: { source: '-i x' } })
+    expect(tiers.usable(cameraList(draftOf({ name: 'A', videoConfig: { tiers: 'main' } }))[0]!)).toBe(false)
+  })
 })
 
 describe('settings the page does not show', () => {
@@ -243,6 +254,7 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
   { tab: 'Recording', control: 'Record with HomeKit Secure Video', keys: ['videoConfig.recording'], by: ['recording.recording'] },
   { tab: 'Recording', control: 'Start clips a few seconds before the event', keys: ['videoConfig.prebuffer'], by: ['recording.prebuffer'] },
   { tab: 'Recording', control: 'HomeKit camera type', keys: ['homekitForm'], by: ['recording.homekitForm'] },
+  { tab: 'Recording', control: 'Use the checked streams (HomeKit camera type, Modern)', keys: ['videoConfig.tiers'], by: ['recording.tiers'] },
   { tab: 'Snapshots', control: 'Where still pictures come from', keys: ['videoConfig.stillImageSource'], by: ['snapshots.still'] },
   { tab: 'Snapshots', control: 'Use the Camera\'s Address', keys: ['videoConfig.stillImageSource'], by: ['snapshots.still'] },
   { tab: 'Snapshots', control: 'Test Snapshot', keys: [], none: 'tests; writes no key' },
@@ -296,7 +308,7 @@ describe('the control map', () => {
     const left = MAP.filter(row => 'none' in row && row.keys.length > 0).map(row => row.control)
     // Controls with keys that no entry writes yet, each for a later milestone.
     expect(left).toEqual([])
-    expect(covered).toBe(66)
+    expect(covered).toBe(67)
   })
 })
 

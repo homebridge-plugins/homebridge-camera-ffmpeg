@@ -281,3 +281,126 @@ export function modernPlan(camera: unknown): ModernPlan {
   }
   return { tiers, problems, refusal }
 }
+
+// What the settings page makes of the camera's streams.
+
+/**
+ * Apple's highest average bitrate for each size it lists, in kbit/s, as HAP-NodeJS 2.4 tells HomeKit
+ * (its resolution classes). A size Apple does not list has none.
+ */
+const APPLE_MAXIMUMS: ReadonlyArray<{ kbps: number, sizes: string }> = [
+  { kbps: 5000, sizes: '3840x2160 2160x3840 2880x2160 2400x3200 2880x2880 3200x2400' },
+  { kbps: 3000, sizes: '2560x1440 1440x2560 2048x1536 1536x2048 1920x1920' },
+  { kbps: 1800, sizes: '1920x1080 1080x1920 1600x1200 1200x1600 1440x1440' },
+  { kbps: 800, sizes: '1280x720 720x1280 1440x1080 960x1280 1080x1080' },
+  { kbps: 190, sizes: '640x360 360x640 640x480 480x640 480x480 480x360 427x240 320x240' },
+]
+
+/** Apple's highest average bitrate for a size, in kbit/s; undefined for a size Apple does not list. */
+export function appleMaximumKbps(width: number, height: number): number | undefined {
+  const size = `${width}x${height}`
+  return APPLE_MAXIMUMS.find(entry => entry.sizes.split(' ').includes(size))?.kbps
+}
+
+/** An Apple Watch away from home plays a camera only when its lowest tier states this or less, in kbit/s. */
+export const WATCH_AWAY_KBPS = 225
+
+/** What the settings page's preview found in one of the camera's streams. */
+export interface CheckedStream {
+  /** FFmpeg's name for the video codec: `hevc`, `h264`… */
+  codec: string
+  width?: number
+  height?: number
+  fps?: number
+  /**
+   * In kbit/s: FFmpeg's own figure for the stream, or what the preview measured while it passed
+   * the stream through. Missing until one of them is known.
+   */
+  bitrate?: number
+}
+
+/** A tier the page makes from a checked stream: every value the plugin needs is there. */
+export type MadeTier = TierSettings & Required<Pick<TierSettings, 'stream' | 'codec' | 'width' | 'height' | 'fps' | 'bitrate'>>
+
+/**
+ * What a stream gives the newer form: a tier, or why not: it has not been checked, it is not H.265,
+ * or the preview has not found its size, a frame rate HomeKit takes, or its bitrate.
+ */
+export type StreamTier
+  = | { tier: MadeTier, skipped?: undefined }
+    | { tier?: undefined, skipped: 'unchecked' | 'notHevc' | 'sizeUnknown' | 'fpsUnknown' | 'bitrateUnknown' }
+
+function tierOf(stream: TierStreamKey, checked: CheckedStream | undefined): StreamTier {
+  if (!checked) {
+    return { skipped: 'unchecked' }
+  }
+  if (checked.codec !== 'hevc') {
+    return { skipped: 'notHevc' }
+  }
+  const width = positiveInteger(checked.width)
+  const height = positiveInteger(checked.height)
+  if (width === undefined || height === undefined) {
+    return { skipped: 'sizeUnknown' }
+  }
+  const fps = numberOf(checked.fps)
+  if (fps === undefined || fps <= 0 || fps > 60) {
+    return { skipped: 'fpsUnknown' }
+  }
+  const bitrate = numberOf(checked.bitrate)
+  if (bitrate === undefined || bitrate <= 0) {
+    return { skipped: 'bitrateUnknown' }
+  }
+  // A measured rate can have a fraction; the config takes whole kbit/s.
+  return { tier: { stream, codec: 'hevc', width, height, fps, bitrate: Math.ceil(bitrate) } }
+}
+
+/**
+ * The tiers the camera's checked streams make, best first, and what each stream gives. A tier is an
+ * H.265 stream with the size, frame rate and bitrate the preview found, as it found them: the
+ * plugin passes the stream through and does not check them. The best tier is recorded and viewed,
+ * the other one viewed. A setting the page does not show, `keepRunning` or a `peakBitrate` still at
+ * least the bitrate, is kept from the camera's tier of the same stream.
+ */
+export function tiersFromStreams(checked: Partial<Record<TierStreamKey, CheckedStream>>, current?: unknown): {
+  tiers: Array<MadeTier>
+  streams: Record<TierStreamKey, StreamTier>
+} {
+  const streams = Object.fromEntries(TIER_STREAMS.map(stream => [stream, tierOf(stream, checked[stream])])) as Record<TierStreamKey, StreamTier>
+  const made = TIER_STREAMS.flatMap(stream => streams[stream].tier ?? []).sort(better)
+  const before = Array.isArray(current) ? current.filter(isObject) : []
+  const tiers = made.map((tier, place): MadeTier => {
+    const kept = before.find(entry => entry.stream === tier.stream)
+    const peakBitrate = positiveInteger(kept?.peakBitrate)
+    return {
+      ...tier,
+      use: place === 0 ? 'both' : 'view',
+      ...(peakBitrate !== undefined && peakBitrate >= tier.bitrate ? { peakBitrate } : {}),
+      ...(kept?.keepRunning === true ? { keepRunning: true } : {}),
+    }
+  })
+  return { tiers, streams }
+}
+
+/** Something to know about a camera's tiers as written: it plays, but not as well as it could. */
+export type TierAdvice
+  /** The tier states more than Apple's highest for its size: the camera sends more than HomeKit expects. */
+  = | { code: 'aboveApple', id: number, stream: TierStreamKey, bitrate: number, maximum: number }
+  /** The lowest tier states more than an Apple Watch away from home plays. */
+    | { code: 'watchAway', id: number, stream: TierStreamKey, bitrate: number }
+
+/** What to know about the tiers a camera offers, as its config writes them. */
+export function tierAdvice(camera: unknown): Array<TierAdvice> {
+  const { tiers } = plannedTiers(camera)
+  const advice: Array<TierAdvice> = []
+  for (const tier of tiers) {
+    const maximum = appleMaximumKbps(tier.width, tier.height)
+    if (maximum !== undefined && tier.bitrate > maximum) {
+      advice.push({ code: 'aboveApple', id: tier.id, stream: tier.stream, bitrate: tier.bitrate, maximum })
+    }
+  }
+  const lowest = [...tiers].sort(better).at(-1)
+  if (lowest && lowest.bitrate > WATCH_AWAY_KBPS) {
+    advice.push({ code: 'watchAway', id: lowest.id, stream: lowest.stream, bitrate: lowest.bitrate })
+  }
+  return advice
+}

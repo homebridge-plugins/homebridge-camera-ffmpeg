@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { homekitFormOf, modernPlan, plannedTiers } from './modernForm.js'
+import { appleMaximumKbps, homekitFormOf, modernPlan, plannedTiers, tierAdvice, tiersFromStreams, WATCH_AWAY_KBPS } from './modernForm.js'
 
 // The settings page runs this module in the browser.
 vi.mock('homebridge', () => {
@@ -129,5 +129,92 @@ describe('whether a camera can take the newer form, by its config', () => {
     // A camera that sends H.265 on one stream offers that stream alone.
     expect(modernPlan(camera([MAIN, { ...SMALL, codec: 'h264' }])).tiers.map(tier => tier.stream)).toEqual(['source'])
     expect(modernPlan(camera([MAIN], { motion: false })).refusal).toBe('noTrigger')
+  })
+})
+
+describe('the tiers the settings page makes from the streams its preview checked', () => {
+  const MAIN_STREAM = { codec: 'hevc', width: 2560, height: 1440, fps: 20, bitrate: 2900 }
+  const SMALL_STREAM = { codec: 'hevc', width: 640, height: 360, fps: 15, bitrate: 180 }
+
+  it('passes each H.265 stream through as found, the best first, recorded, and the other viewed', () => {
+    const { tiers, streams } = tiersFromStreams({ subSource: { ...SMALL_STREAM, fps: 12.5 }, source: MAIN_STREAM })
+    expect(tiers).toEqual([
+      { stream: 'source', codec: 'hevc', width: 2560, height: 1440, fps: 20, bitrate: 2900, use: 'both' },
+      { stream: 'subSource', codec: 'hevc', width: 640, height: 360, fps: 12.5, bitrate: 180, use: 'view' },
+    ])
+    expect(streams.source.tier).toMatchObject({ stream: 'source', width: 2560, bitrate: 2900 })
+    // The plugin takes them as written: no tier left out, nothing changed, no encoder.
+    const planned = modernPlan(camera(tiers))
+    expect(planned.refusal).toBeUndefined()
+    expect(planned.problems).toEqual([])
+    expect(planned.tiers.map(({ stream, width, height, fps, bitrate, use }) => ({ stream, width, height, fps, bitrate, use })))
+      .toEqual(tiers.map(({ stream, width, height, fps, bitrate, use }) => ({ stream, width, height, fps, bitrate, use })))
+    for (const tier of tiers) {
+      expect(Object.keys(tier)).not.toContain('encoder')
+    }
+  })
+
+  it('makes no tier of H.264, nor of a stream not checked', () => {
+    const mixed = tiersFromStreams({ source: { ...MAIN_STREAM, codec: 'h264' }, subSource: SMALL_STREAM })
+    expect(mixed.tiers).toEqual([{ stream: 'subSource', codec: 'hevc', width: 640, height: 360, fps: 15, bitrate: 180, use: 'both' }])
+    expect(mixed.streams.source).toEqual({ skipped: 'notHevc' })
+    const h264 = tiersFromStreams({ source: { ...MAIN_STREAM, codec: 'h264' }, subSource: { ...SMALL_STREAM, codec: 'h264' } })
+    expect(h264.tiers).toEqual([])
+    expect(tiersFromStreams({ source: MAIN_STREAM }).streams.subSource).toEqual({ skipped: 'unchecked' })
+    expect(tiersFromStreams({}).tiers).toEqual([])
+  })
+
+  it('waits for the size, a frame rate HomeKit takes, and the bitrate', () => {
+    const skipped = (stream: Record<string, unknown>): unknown => tiersFromStreams({ source: { ...MAIN_STREAM, ...stream } }).streams.source.skipped
+    expect(skipped({ width: undefined })).toBe('sizeUnknown')
+    expect(skipped({ height: 0 })).toBe('sizeUnknown')
+    expect(skipped({ fps: undefined })).toBe('fpsUnknown')
+    expect(skipped({ fps: 0 })).toBe('fpsUnknown')
+    expect(skipped({ fps: 90 })).toBe('fpsUnknown')
+    expect(skipped({ bitrate: undefined })).toBe('bitrateUnknown')
+    expect(skipped({ bitrate: 0 })).toBe('bitrateUnknown')
+    // A measured rate goes up to whole kbit/s.
+    expect(tiersFromStreams({ source: { ...MAIN_STREAM, bitrate: 2899.2 } }).tiers[0]!.bitrate).toBe(2900)
+  })
+
+  it('keeps keepRunning and a peakBitrate still above the bitrate from the camera\'s tier of the same stream, and nothing else', () => {
+    const current = [
+      { stream: 'source', codec: 'hevc', width: 1920, height: 1080, fps: 30, bitrate: 1800, peakBitrate: 2500, use: 'record', encoder: 'libx265' },
+      { stream: 'subSource', codec: 'hevc', width: 640, height: 360, fps: 15, bitrate: 150, peakBitrate: 160, keepRunning: true },
+    ]
+    const { tiers } = tiersFromStreams({ source: MAIN_STREAM, subSource: SMALL_STREAM }, current)
+    expect(tiers).toEqual([
+      { stream: 'source', codec: 'hevc', width: 2560, height: 1440, fps: 20, bitrate: 2900, use: 'both' },
+      { stream: 'subSource', codec: 'hevc', width: 640, height: 360, fps: 15, bitrate: 180, use: 'view', keepRunning: true },
+    ])
+    expect(tiersFromStreams({ source: { ...MAIN_STREAM, bitrate: 2400 } }, current).tiers[0]!.peakBitrate).toBe(2500)
+  })
+})
+
+describe('what to know about a camera\'s tiers', () => {
+  it('has Apple\'s highest bitrate for the sizes Apple lists, and none for the others', () => {
+    expect(appleMaximumKbps(3840, 2160)).toBe(5000)
+    expect(appleMaximumKbps(2560, 1440)).toBe(3000)
+    expect(appleMaximumKbps(1920, 1080)).toBe(1800)
+    expect(appleMaximumKbps(1280, 720)).toBe(800)
+    expect(appleMaximumKbps(640, 360)).toBe(190)
+    expect(appleMaximumKbps(2304, 1296)).toBeUndefined()
+    expect(appleMaximumKbps(1080, 1920)).toBe(1800)
+  })
+
+  it('says when a tier states more than Apple\'s highest for its size, and when an Apple Watch away cannot play the lowest', () => {
+    const MAIN_2K = { stream: 'source', codec: 'hevc', width: 2560, height: 1440, fps: 20, bitrate: 5800, use: 'both' }
+    const SMALL_256 = { stream: 'subSource', codec: 'hevc', width: 640, height: 360, fps: 15, bitrate: 256, use: 'view' }
+    expect(tierAdvice(camera([MAIN_2K, SMALL_256]))).toEqual([
+      { code: 'aboveApple', id: 1, stream: 'source', bitrate: 5800, maximum: 3000 },
+      { code: 'aboveApple', id: 2, stream: 'subSource', bitrate: 256, maximum: 190 },
+      { code: 'watchAway', id: 2, stream: 'subSource', bitrate: 256 },
+    ])
+    expect(tierAdvice(camera([{ ...MAIN_2K, bitrate: 3000 }, { ...SMALL_256, bitrate: 190 }]))).toEqual([])
+    // Apple's highest for a size it does not list is unknown; the Apple Watch still plays the lowest tier up to 225.
+    expect(tierAdvice(camera([{ ...MAIN_2K, bitrate: 3000 }, { ...SMALL_256, width: 480, height: 272, bitrate: WATCH_AWAY_KBPS }]))).toEqual([])
+    // A size Apple does not list has no highest; a single tier is also the lowest.
+    expect(tierAdvice(camera([{ ...MAIN_2K, width: 2304, height: 1296 }]))).toEqual([{ code: 'watchAway', id: 1, stream: 'source', bitrate: 5800 }])
+    expect(tierAdvice(camera(undefined))).toEqual([])
   })
 })

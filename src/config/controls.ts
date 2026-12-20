@@ -12,7 +12,7 @@
  * Runs in the browser and in Node. Keep it free of Node and Homebridge imports.
  */
 import type { OnvifTopicRule } from '../onvif/topics.js'
-import type { HomekitForm } from './modernForm.js'
+import type { HomekitForm, TierSettings } from './modernForm.js'
 import type { ConfigDraft, ConfigPath } from './patch.js'
 import type { SourceFields, UrlSource } from './sourceParser.js'
 import type { TalkbackSettings, TalkbackType } from './talkback.js'
@@ -739,6 +739,25 @@ function homekitForm(): Control<HomekitForm> {
   })
 }
 
+/**
+ * The tiers of HomeKit's newer camera form, as a whole: the page writes them from the streams its
+ * preview checked, never one by one. None writes no key.
+ */
+function tiers(): Control<Array<TierSettings> | undefined> {
+  const path: ConfigPath = ['videoConfig', 'tiers']
+  const sample: Array<TierSettings> = [{ stream: 'source', codec: 'hevc', width: 2560, height: 1440, fps: 20, bitrate: 2900, use: 'both' }]
+  return owned<Array<TierSettings> | undefined>({
+    paths: [path],
+    read: (camera) => {
+      const value = valueIn(camera, path)
+      return Array.isArray(value) ? value as Array<TierSettings> : undefined
+    },
+    write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value === undefined || value.length === 0 ? undefined : value),
+    usable: camera => valueIn(camera, path) === undefined || Array.isArray(valueIn(camera, path)),
+    others: camera => valueIn(camera, path) === undefined ? [sample] : [undefined, sample].filter(value => !same(value, valueIn(camera, path))),
+  })
+}
+
 // Settings the page does not show.
 
 /** The keys of a camera the plugin reads, by section, as config.schema.json lists them. */
@@ -831,6 +850,7 @@ export const CONTROLS = {
   'recording.recording': flag(['videoConfig', 'recording']),
   'recording.prebuffer': flag(['videoConfig', 'prebuffer']),
   'recording.homekitForm': homekitForm(),
+  'recording.tiers': tiers(),
   'snapshots.still': sourceText('stillImageSource'),
   'advanced.debug': flag(['videoConfig', 'debug']),
   'advanced.debugReturn': flag(['videoConfig', 'debugReturn']),
@@ -838,7 +858,7 @@ export const CONTROLS = {
   'advanced.subSource': sourceText('subSource'),
   'advanced.videoFilter': text(['videoConfig', 'videoFilter'], 'hflip'),
   'advanced.vcodec': text(['videoConfig', 'vcodec'], 'libx264'),
-} satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize> | Control<SoundFormat> | Control<OnvifBlock> | Control<TopicRules> | Control<MotionEndChoice> | Control<Speaker> | Control<HomekitForm>>
+} satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize> | Control<SoundFormat> | Control<OnvifBlock> | Control<TopicRules> | Control<MotionEndChoice> | Control<Speaker> | Control<HomekitForm> | Control<Array<TierSettings> | undefined>>
 
 export type ControlId = keyof typeof CONTROLS
 
