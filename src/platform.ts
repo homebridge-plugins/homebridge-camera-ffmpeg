@@ -18,11 +18,14 @@ import { RE2JS } from 're2js'
 
 import { fileProvenStore } from './automation/motionEnd.js'
 import { OnvifEventSource, wantsOnvifEvents } from './automation/onvifEventSource.js'
+import { homekitFormOf, modernPlan } from './config/modernForm.js'
 import { checkCameras } from './config/validate.js'
 import { probeFfmpeg } from './ffmpeg/probe.js'
 import { FfmpegRun, killFfmpegAtExit, stopAllFfmpeg } from './ffmpegRunner.js'
 import { Logger } from './logger.js'
-import { modernHap } from './modern/gate.js'
+import { ModernCamera } from './modern/camera.js'
+import { missingForModernCamera, modernHap } from './modern/gate.js'
+import { inUseMessage, refusalMessage, refusedByHapMessage, tierProblemMessage, unsupportedMessage, VIDEO_FILTER_SNAPSHOTS_ONLY } from './modern/messages.js'
 import { mqttConnection } from './mqttConnection.js'
 import { mayCarryImage, postedJpeg, readBody } from './postedImage.js'
 import { RUNTIME_FACTS_SCHEMA, runtimeFactsPath, writeRuntimeFacts } from './runtimeFacts.js'
@@ -168,7 +171,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
   private mqttClient?: MqttClient
   // The state last published to each streaming topic, ON or OFF.
   private readonly streamingStates: Map<string, string> = new Map()
-  private readonly delegates: Map<string, StreamingDelegate> = new Map()
+  /** Each camera's delegate in the standard form, or the camera in HomeKit's newer form. */
+  private readonly delegates: Map<string, Pick<StreamingDelegate, 'useSnapshot'>> = new Map()
   private warnedAboutPostedImages = false
   private httpServer?: http.Server
 
@@ -315,15 +319,21 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       accessory.removeService(doorbellSwitch)
     }
 
-    const delegate = new StreamingDelegate(this.log, cameraConfig, this.api, this.api.hap, accessory, this.config.videoProcessor, motionSensor)
+    const modern = homekitFormOf(cameraConfig) === 'modern' ? this.modernCamera(accessory, cameraConfig, motionSensor) : undefined
+    if (modern) {
+      this.delegates.set(accessory.UUID, modern)
+      this.publishStreaming(modern, cameraConfig)
+    } else {
+      const delegate = new StreamingDelegate(this.log, cameraConfig, this.api, this.api.hap, accessory, this.config.videoProcessor, motionSensor)
 
-    accessory.configureController(delegate.controller)
-    this.delegates.set(accessory.UUID, delegate)
+      accessory.configureController(delegate.controller)
+      this.delegates.set(accessory.UUID, delegate)
 
-    this.publishStreaming(delegate, cameraConfig)
+      this.publishStreaming(delegate, cameraConfig)
 
-    // The prebuffer runs while recording is on in the Home app.
-    delegate.recordingDelegate?.startPreBufferIfRecording()
+      // The prebuffer runs while recording is on in the Home app.
+      delegate.recordingDelegate?.startPreBufferIfRecording()
+    }
 
     if (cameraConfig.motion) {
       if (cameraConfig.switches) {
@@ -377,6 +387,59 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     if (this.config.mqtt && cameraConfig.mqtt) {
       this.addMqttActions(accessory, cameraConfig)
     }
+  }
+
+  /**
+   * The camera in HomeKit's newer form, configured on its accessory, when it asks for the form and
+   * can take it: the running HAP-NodeJS has the form, the camera's config gives at least one tier
+   * and a motion sensor or a doorbell, and HAP-NodeJS takes the camera. Otherwise nothing, with why
+   * in the log, and the camera is set up in the standard form, on the same accessory.
+   */
+  private modernCamera(accessory: PlatformAccessory, cameraConfig: CameraConfig, motionSensor?: Service): ModernCamera | undefined {
+    const name = cameraConfig.name
+    const hap = modernHap(this.api.hap)
+    if (!hap) {
+      this.log.warn(unsupportedMessage(this.api.hap.HAPLibraryVersion?.(), missingForModernCamera(this.api.hap)), name)
+      return undefined
+    }
+    const plan = modernPlan(cameraConfig)
+    for (const problem of plan.problems) {
+      this.log.warn(tierProblemMessage(problem), name)
+    }
+    if (plan.refusal) {
+      this.log.warn(refusalMessage(plan.refusal), name)
+      return undefined
+    }
+    // A doorbell camera's controller takes the doorbell, which goes on the accessory first.
+    const doorbell = cameraConfig.doorbell ? accessory.addService(new this.api.hap.Service.Doorbell(`${name} Doorbell`)) : undefined
+    let camera: ModernCamera | undefined
+    try {
+      camera = new ModernCamera({
+        log: this.log,
+        cameraConfig,
+        hap,
+        api: this.api,
+        accessory,
+        videoProcessor: this.config.videoProcessor || ffmpegPathString,
+        tiers: plan.tiers,
+        motionSensor,
+        doorbell,
+      })
+      camera.start(this.api)
+      accessory.configureController(camera.controller as unknown as Parameters<PlatformAccessory['configureController']>[0])
+    } catch (error) {
+      camera?.stop()
+      if (doorbell) {
+        accessory.removeService(doorbell)
+      }
+      this.log.warn(refusedByHapMessage(error), name)
+      return undefined
+    }
+    this.log.info(inUseMessage(plan.tiers.length), name)
+    if (cameraConfig.videoConfig?.videoFilter) {
+      this.log.info(VIDEO_FILTER_SNAPSHOTS_ONLY, name)
+    }
+    return camera
   }
 
   /**

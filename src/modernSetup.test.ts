@@ -1,0 +1,200 @@
+import type { HAP, PlatformAccessory } from 'homebridge'
+
+import type { CameraConfig } from './settings.js'
+
+import { Buffer } from 'node:buffer'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { ModernCamera } from './modern/camera.js'
+import { FfmpegPlatform } from './platform.js'
+
+// A camera that asks for HomeKit's newer form, set up by the platform on a real accessory: in that
+// form where it can be, and otherwise in the standard form, with why in the log.
+
+// The prebuffer would start FFmpeg; nothing here records.
+vi.mock('./prebuffer.js', () => ({
+  // A function, not an arrow: the code calls it with `new`.
+  // eslint-disable-next-line prefer-arrow-callback
+  PreBuffer: vi.fn(function () {
+    return { running: false, startPreBuffer: vi.fn(async () => {}), stop: vi.fn() }
+  }),
+}))
+
+interface Library {
+  hap: HAP
+  IdentifierCache: new (username: string) => unknown
+}
+
+const require = createRequire(import.meta.url)
+
+async function library(entry: string): Promise<Library> {
+  const hap = await import(pathToFileURL(entry).href)
+  const { IdentifierCache } = await import(pathToFileURL(join(dirname(entry), 'lib', 'model', 'IdentifierCache.js')).href)
+  return { hap, IdentifierCache }
+}
+
+const hap24 = (): Promise<Library> => library(require.resolve('@homebridge/hap-nodejs'))
+const homebridgeHap = (): Promise<Library> => library(createRequire(require.resolve('homebridge')).resolve('@homebridge/hap-nodejs'))
+
+const MAIN = { stream: 'source', codec: 'hevc', width: 1920, height: 1080, fps: 20, bitrate: 1800 }
+const SMALL = { stream: 'subSource', codec: 'hevc', width: 640, height: 360, fps: 15, bitrate: 180 }
+
+function camera(settings: Record<string, unknown> = {}, videoConfig: Record<string, unknown> = {}): CameraConfig {
+  return {
+    name: 'Porch',
+    motion: true,
+    homekitForm: 'modern',
+    ...settings,
+    videoConfig: { source: '-i rtsp://192.0.2.10/main', subSource: '-i rtsp://192.0.2.10/sub', recording: true, tiers: [MAIN, SMALL], ...videoConfig },
+  } as CameraConfig
+}
+
+interface SetUp {
+  platform: FfmpegPlatform
+  accessory: PlatformAccessory
+  log: Record<'debug' | 'info' | 'warn' | 'error', ReturnType<typeof vi.fn>>
+}
+
+const setUps: Array<SetUp> = []
+afterEach(() => {
+  // Stops listening to the problems of each camera in the newer form.
+  for (const { platform, accessory } of setUps.splice(0)) {
+    const delegate = (platform as any).delegates.get(accessory.UUID)
+    if (delegate instanceof ModernCamera) {
+      delegate.stop()
+    }
+  }
+})
+
+function setUp(hap: HAP, cameraConfig: CameraConfig, accessory?: PlatformAccessory): SetUp {
+  const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), success: vi.fn() }
+  const api = { hap, on: vi.fn(), user: { storagePath: () => undefined } }
+  const platform = new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras: [cameraConfig] } as any, api as any)
+  accessory ??= new (hap as any).Accessory(cameraConfig.name, hap.uuid.generate(cameraConfig.name!)) as PlatformAccessory
+  platform.setupAccessory(accessory, cameraConfig)
+  const result = { platform, accessory, log }
+  setUps.push(result)
+  return result
+}
+
+/** The accessory as Homebridge's cache gives it back after a run with this config, numbered as it was published. */
+function cached({ hap, IdentifierCache }: Library, cameraConfig: CameraConfig, cache: unknown): { accessory: PlatformAccessory, sensorIid: number } {
+  const { platform, accessory } = setUp(hap, cameraConfig)
+  ;(accessory as any)._assignIDs(cache ?? new IdentifierCache('AA:BB:CC:DD:EE:02'))
+  const delegate = (platform as any).delegates.get(accessory.UUID)
+  if (delegate instanceof ModernCamera) {
+    delegate.stop()
+  }
+  return {
+    accessory: (hap as any).Accessory.deserialize(JSON.parse(JSON.stringify((hap as any).Accessory.serialize(accessory)))),
+    sensorIid: accessory.getService(hap.Service.MotionSensor)!.iid!,
+  }
+}
+
+function serviceNames(hap: HAP, accessory: PlatformAccessory): Array<string> {
+  const names = new Map(Object.entries(hap.Service).flatMap(([name, type]) => typeof (type as any)?.UUID === 'string' ? [[(type as any).UUID as string, name]] : []))
+  return accessory.services.map(service => names.get(service.UUID) ?? service.UUID).sort()
+}
+
+const LEGACY = 'CameraRTPStreamManagement'
+const MODERN = ['CameraMultiTierRTPStreamManagement', 'CameraWebRTCStreamManagement']
+
+describe('a camera that asks for HomeKit\'s newer form', () => {
+  it('takes it with HAP-NodeJS 2.4, saying what it asks of the home', async () => {
+    const { hap } = await hap24()
+    const { platform, accessory, log } = setUp(hap, camera({}, { videoFilter: 'hflip' }))
+    const services = serviceNames(hap, accessory)
+    expect(services).toEqual(expect.arrayContaining([...MODERN, 'CameraRecordingManagement', 'Microphone', 'MotionSensor']))
+    expect(services).not.toContain(LEGACY)
+    expect(services).not.toContain('Speaker')
+    expect(log.info).toHaveBeenCalledWith(expect.stringMatching(/^\[Porch\] In HomeKit's newer camera form, with 2 tiers\. Every Apple device and home hub in the home must be on version 27 or later.*Talking back is not yet available/))
+    expect(log.info).toHaveBeenCalledWith('[Porch] videoFilter applies only to snapshots in HomeKit\'s newer form: the tiers pass the camera\'s video through as it is.')
+    expect(log.warn).not.toHaveBeenCalled()
+
+    // A posted image is its snapshot, as in the standard form.
+    const delegate = (platform as any).delegates.get(accessory.UUID)
+    expect(delegate).toBeInstanceOf(ModernCamera)
+    const image = Buffer.from([0xFF, 0xD8, 0xFF, 0xD9])
+    delegate.useSnapshot(image)
+    expect(await delegate.snapshots.handleRequest({ width: 640, height: 360 })).toBe(image)
+    // Motion still reaches its sensor.
+    platform.cameraEvents(accessory).reportMotion(true)
+    expect(accessory.getService(hap.Service.MotionSensor)!.getCharacteristic(hap.Characteristic.MotionDetected).value).toBe(true)
+  })
+
+  it('stays in the standard form with the HAP-NodeJS Homebridge 2.5 brings, saying why', async () => {
+    const { hap } = await homebridgeHap()
+    const { accessory, log } = setUp(hap, camera())
+    expect(serviceNames(hap, accessory)).toContain(LEGACY)
+    expect(log.warn).toHaveBeenCalledWith(expect.stringMatching(/^\[Porch\] homekitForm is modern, but the HAP-NodeJS of this Homebridge, 2\.\d+\.\d+, has no newer camera form \(it lacks CameraSensorIntent, CameraVideoQuality, onCameraProblem, CameraController\.latestKeyframe\)\. It needs Homebridge 2\.6 or later\. The camera stays in the standard form\.$/))
+  })
+
+  it('stays in the standard form without a tier it can make, or without a motion sensor or doorbell, saying why', async () => {
+    const { hap } = await hap24()
+    const h264 = setUp(hap, camera({}, { tiers: [{ ...MAIN, codec: 'h264' }] }))
+    expect(serviceNames(hap, h264.accessory)).toContain(LEGACY)
+    expect(h264.log.warn.mock.calls.flat()).toEqual([
+      '[Porch] Tier 1 of videoConfig.tiers needs encoding (h264), which comes in a later version of the plugin; this one passes the camera\'s H.265 through. It is left out.',
+      '[Porch] homekitForm is modern, but none of the tiers in videoConfig.tiers can be used. The camera stays in the standard form.',
+    ])
+    const none = setUp(hap, camera({ name: 'Garage' }, { tiers: undefined }))
+    expect(none.log.warn).toHaveBeenCalledWith(expect.stringContaining('videoConfig.tiers lists no tiers'))
+    const noTrigger = setUp(hap, camera({ name: 'Shed', motion: false }))
+    expect(serviceNames(hap, noTrigger.accessory)).toContain(LEGACY)
+    expect(noTrigger.log.warn).toHaveBeenCalledWith('[Shed] homekitForm is modern, which starts recordings at a motion sensor or a doorbell: turn on motion or doorbell for this camera. The camera stays in the standard form.')
+  })
+
+  it('stays in the standard form when HAP-NodeJS refuses it, with nothing of the newer form left', async () => {
+    const { hap } = await hap24()
+    // A sensor whose every tier is only recorded offers viewers nothing, which HAP-NodeJS refuses.
+    const { accessory, log } = setUp(hap, camera({ doorbell: true }, { tiers: [{ ...MAIN, use: 'record' }] }))
+    expect(log.warn).toHaveBeenCalledWith(expect.stringMatching(/^\[Porch\] HAP-NodeJS refused the camera in its newer form: .+ The camera stays in the standard form\.$/))
+    const services = serviceNames(hap, accessory)
+    expect(services).toContain(LEGACY)
+    expect(services.filter(name => MODERN.includes(name))).toEqual([])
+    expect(services.filter(name => name === 'Doorbell')).toHaveLength(1)
+  })
+
+  it('is a doorbell with one doorbell service, which the doorbell triggers ring', async () => {
+    const { hap } = await hap24()
+    const { platform, accessory } = setUp(hap, camera({ motion: false, doorbell: true }))
+    const doorbells = accessory.services.filter(service => service.UUID === hap.Service.Doorbell.UUID)
+    expect(doorbells).toHaveLength(1)
+    expect(doorbells[0]!.isPrimaryService).toBe(true)
+    expect(serviceNames(hap, accessory)).toEqual(expect.arrayContaining(MODERN))
+    const changes: Array<unknown> = []
+    doorbells[0]!.getCharacteristic(hap.Characteristic.ProgrammableSwitchEvent).on('change', change => changes.push(change.newValue))
+    platform.cameraEvents(accessory).ringDoorbell()
+    expect(changes).toEqual([hap.Characteristic.ProgrammableSwitchEvent.SINGLE_PRESS])
+  })
+
+  it('keeps its accessory and its motion sensor when it changes form, and leaves none of the other form\'s services', async () => {
+    const lib = await hap24()
+    const { hap, IdentifierCache } = lib
+    const cache = new IdentifierCache('AA:BB:CC:DD:EE:02')
+    const { accessory: standard, sensorIid } = cached(lib, camera({ homekitForm: undefined }), cache)
+    expect(serviceNames(hap, standard)).toContain(LEGACY)
+
+    const modern = setUp(hap, camera(), standard)
+    ;(modern.accessory as any)._assignIDs(cache)
+    expect(modern.log.warn).not.toHaveBeenCalled()
+    let services = serviceNames(hap, modern.accessory)
+    expect(services).toEqual(expect.arrayContaining(MODERN))
+    expect(services).not.toContain(LEGACY)
+    expect(modern.accessory.getService(hap.Service.MotionSensor)!.iid).toBe(sensorIid)
+
+    // Back to the standard form after a restart in the newer one.
+    const back = (hap as any).Accessory.deserialize(JSON.parse(JSON.stringify((hap as any).Accessory.serialize(modern.accessory))))
+    const again = setUp(hap, camera({ homekitForm: 'legacy' }), back)
+    ;(again.accessory as any)._assignIDs(cache)
+    services = serviceNames(hap, again.accessory)
+    expect(services).toContain(LEGACY)
+    expect(services.filter(name => MODERN.includes(name))).toEqual([])
+    expect(again.accessory.getService(hap.Service.MotionSensor)!.iid).toBe(sensorIid)
+    expect(again.accessory.UUID).toBe(standard.UUID)
+  })
+})

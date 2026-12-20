@@ -324,6 +324,14 @@ Each entry of `tiers`:
 
 Set the camera itself to a keyframe every second or two, with its "smart" codec (H.265+, Smart Codec and the like) off, and its bitrates within Apple's: a copied stream is sent as the camera makes it.
 
+What else to know:
+
+- **Talking back** is not yet available in this form: the camera has no speaker in HomeKit, and `returnAudioTarget` and `talkback` are not used.
+- **Settings of the standard form's live view**, such as `vcodec`, `maxWidth`, `maxFPS`, `maxBitrate`, `encoderOptions` and `maxStreams`, do not apply: the tiers say what HomeKit gets. `videoFilter` applies to snapshots only.
+- **Snapshots** come from the newest keyframe of a running tier, up to 10 seconds old, decoded at the size asked; otherwise as in the standard form.
+- **Changing form** keeps the accessory, its motion sensor and doorbell, and the automations that use them. Clips recorded in one form are hidden while the camera is in the other.
+- **Going back to a Homebridge older than 2.6**: set `homekitForm` back to `legacy` and restart first. An older Homebridge lists the newer form's services of a cached camera with nothing behind them until it is updated again.
+
 ### Audio from a USB Microphone or Webcam
 
 The included FFmpeg cannot read ALSA or PulseAudio devices, and fails with `Unknown input format: 'alsa'`. Install the FFmpeg of your Linux distribution, set `videoProcessor` to it (usually `/usr/bin/ffmpeg`), and set `acodec` to `libopus`, since that FFmpeg usually has no `libfdk_aac`. In the Homebridge Docker image, install it from `/homebridge/startup.sh` with `apt-get install -y ffmpeg`, and pass `/dev/snd` into the container. A source with both a webcam and its microphone looks like `-f alsa -i plughw:1,0 -f video4linux2 -i /dev/video0`; check the card number with `arecord -l`.
