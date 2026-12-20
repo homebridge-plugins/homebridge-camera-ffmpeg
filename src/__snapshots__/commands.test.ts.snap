@@ -1939,7 +1939,7 @@ exports[`snapshots > from the camera's own snapshot address, through a filter: o
       "-",
     ],
     "command": "/usr/bin/ffmpeg",
-    "stdin": "23 bytes",
+    "stdin": "42 bytes",
   },
 ]
 `;

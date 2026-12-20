@@ -141,6 +141,7 @@ const NOT_JPEG: Record<NotJpeg, string> = {
   html: 'a web page',
   mjpeg: 'an MJPEG video stream',
   other: 'something that is not a JPEG',
+  broken: 'a JPEG that is not whole',
 }
 
 function minutes(milliseconds: number): string {
@@ -367,7 +368,7 @@ export class CameraSnapshot {
     const what = failure.kind === 'certificate'
       ? `has a certificate Node.js does not trust (${failure.message.replace(/^The camera's certificate could not be verified \((.*)\)\.$/, '$1')})`
       : failure.kind === 'not-jpeg'
-        ? `answers with ${NOT_JPEG[failure.details.notJpeg ?? 'other']}, not a JPEG`
+        ? `answers with ${NOT_JPEG[failure.details.notJpeg ?? 'other']}${failure.details.notJpeg === 'broken' ? '' : ', not a JPEG'}`
         : `gave Node.js no picture (${failure.message.replace(/\.$/, '')})`
     if (current.origin === 'configured' && failure.kind === 'certificate' && current.signIn) {
       // FFmpeg would have to send the camera's ONVIF password where no certificate vouches for it.

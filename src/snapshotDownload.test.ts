@@ -265,6 +265,30 @@ describe('downloading the snapshot', () => {
     clearInterval(streaming)
   })
 
+  it('takes only a whole JPEG, whatever the content type says', async () => {
+    const answers: Record<string, Buffer> = {
+      '/labelled.html': Buffer.from('<!DOCTYPE html><html><body>Sign in</body></html>'),
+      '/cut.jpg': JPEG.subarray(0, JPEG.length - 4),
+      '/header.jpg': Buffer.concat([JPEG.subarray(0, 2), Buffer.from('<html></html>')]),
+      '/padded.jpg': Buffer.concat([JPEG, Buffer.alloc(8)]),
+    }
+    camera.respond = (request, response) => {
+      const body = answers[request.url!]
+      if (!body) {
+        return false
+      }
+      response.writeHead(200, { 'Content-Type': 'image/jpeg' })
+      response.end(body)
+    }
+    // Labelled as a JPEG, an HTML page is still refused at its first bytes.
+    expect(await failure(downloadSnapshot(`${camera.base}/labelled.html`))).toMatchObject({ kind: 'not-jpeg', details: { notJpeg: 'html', contentType: 'image/jpeg' } })
+    // One that starts as a JPEG but is not one goes the same way, when it has ended.
+    expect(await failure(downloadSnapshot(`${camera.base}/cut.jpg`))).toMatchObject({ kind: 'not-jpeg', message: 'The snapshot address answers with a JPEG that is not whole (it does not end where a JPEG ends).', details: { notJpeg: 'broken' } })
+    expect(await failure(downloadSnapshot(`${camera.base}/header.jpg`))).toMatchObject({ kind: 'not-jpeg', message: 'The snapshot address answers with a JPEG that is not whole (it has no frame header).', details: { notJpeg: 'broken' } })
+    // A camera that pads its picture.
+    expect(await downloadSnapshot(`${camera.base}/padded.jpg`)).toMatchObject({ image: answers['/padded.jpg'], type: 'image/jpeg' })
+  })
+
   it('stops at the size limit, at the time limit, and when it is told to', async () => {
     camera.image = Buffer.concat([JPEG.subarray(0, 2), Buffer.alloc(5000)])
     expect(await failure(downloadSnapshot(`${camera.base}/snap.jpg`, { maxBytes: 1000 }))).toMatchObject({ kind: 'too-large', message: 'The snapshot is larger than 1000 bytes.' })

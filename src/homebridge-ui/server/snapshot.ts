@@ -13,45 +13,16 @@ import { Buffer } from 'node:buffer'
 
 import { addressSignIn, ffmpegAddress, handsToFfmpeg, onvifSignIn } from '../../cameraSnapshot.js'
 import { snapshotSource, softwareVideoFilters } from '../../ffmpeg/args.js'
+import { jpegSize } from '../../jpeg.js'
 import { redactCredentials } from '../../logger.js'
 import { findOnvifSnapshot, wantsOnvifSnapshot } from '../../onvif/snapshotLookup.js'
 import { downloadSnapshot, SnapshotDownloadError } from '../../snapshotDownload.js'
 import { fetchFfmpegSnapshot, filterSnapshot } from '../../snapshotFetch.js'
 import { sourceHost } from './failures.js'
 
-export class SnapshotRequestError extends Error {}
+export { jpegSize }
 
-/** Width and height from a JPEG's frame header, without decoding it. */
-export function jpegSize(data: Uint8Array): { width: number, height: number } | undefined {
-  if (data[0] !== 0xFF || data[1] !== 0xD8) {
-    return undefined
-  }
-  let i = 2
-  while (i + 8 < data.length) {
-    if (data[i] !== 0xFF) {
-      return undefined
-    }
-    const marker = data[i + 1]!
-    if (marker === 0xFF) {
-      // Fill byte.
-      i += 1
-      continue
-    }
-    if (marker === 0x01 || (marker >= 0xD0 && marker <= 0xD8)) {
-      // Markers without a length.
-      i += 2
-      continue
-    }
-    if (marker >= 0xC0 && marker <= 0xCF && marker !== 0xC4 && marker !== 0xC8 && marker !== 0xCC) {
-      return { height: (data[i + 5]! << 8) | data[i + 6]!, width: (data[i + 7]! << 8) | data[i + 8]! }
-    }
-    if (marker === 0xDA || marker === 0xD9) {
-      return undefined
-    }
-    i += 2 + ((data[i + 2]! << 8) | data[i + 3]!)
-  }
-  return undefined
-}
+export class SnapshotRequestError extends Error {}
 
 function imageType(data: Buffer): string {
   if (data[0] === 0xFF && data[1] === 0xD8) {

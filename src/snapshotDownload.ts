@@ -11,18 +11,23 @@
  * Credentials go to the camera only: a redirect to another host, or from https to http, drops
  * them. The Authorization header is never logged, nor put in an error.
  *
- * Only a JPEG counts, by its content type or its first bytes: an HTML page, such as a camera's
- * login page, an MJPEG stream or another image is refused as soon as it shows. Node checks an https
- * address's certificate, as for any download.
+ * Only a whole JPEG counts, whatever the content type says: an HTML page, such as a camera's login
+ * page, an MJPEG stream or another image is refused as soon as its first bytes show, and a picture
+ * without a frame header, a scan and an end marker when it ends (see jpeg.ts). Node checks an
+ * https address's certificate, as for any download.
  *
  * Runs in the plugin and in the settings page's server. No Homebridge here.
  */
 import type { IncomingMessage } from 'node:http'
 
+import type { JpegFault } from './jpeg.js'
+
 import { Buffer } from 'node:buffer'
 import { createHash, randomBytes } from 'node:crypto'
 import http from 'node:http'
 import https from 'node:https'
+
+import { jpegFault } from './jpeg.js'
 
 // Give up on a snapshot after this long. HomeKit stops waiting at about the same time.
 export const SNAPSHOT_TIMEOUT = 20 * 1000
@@ -43,8 +48,8 @@ export type DownloadFailureKind
     | 'redirects'
     | 'aborted'
 
-/** What answered instead of a JPEG. */
-export type NotJpeg = 'html' | 'mjpeg' | 'other'
+/** What answered instead of a JPEG: `broken` is one that is not whole, such as one cut off. */
+export type NotJpeg = 'html' | 'mjpeg' | 'other' | 'broken'
 
 export class SnapshotDownloadError extends Error {
   constructor(
@@ -327,6 +332,14 @@ const NOT_JPEG_TEXT: Record<NotJpeg, string> = {
   html: 'a web page',
   mjpeg: 'an MJPEG video stream',
   other: 'something that is not a JPEG',
+  broken: 'a JPEG that is not whole',
+}
+
+const JPEG_FAULT_TEXT: Record<JpegFault, string> = {
+  start: 'it does not start as one',
+  frame: 'it has no frame header',
+  scan: 'it has no picture data',
+  end: 'it does not end where a JPEG ends',
 }
 
 function isCertificateError(code: string | undefined): boolean {
@@ -462,8 +475,8 @@ export async function downloadSnapshot(address: string, options: DownloadOptions
       if (!checked && length >= 2) {
         checked = true
         const start = Buffer.concat(chunks)
-        // Some cameras label their JPEG wrongly, so a JPEG signature also counts.
-        if (!JPEG_TYPES.test(type) && !(start[0] === 0xFF && start[1] === 0xD8)) {
+        // Some cameras label their JPEG wrongly, and a label is no picture: the signature counts.
+        if (!(start[0] === 0xFF && start[1] === 0xD8)) {
           response.destroy()
           const kind = notJpegKind(type, start)
           reject(new SnapshotDownloadError('not-jpeg', `The snapshot address answers with ${NOT_JPEG_TEXT[kind]} (Content-Type: ${type || 'none'}), not a JPEG.`, { notJpeg: kind, contentType: type }))
@@ -475,8 +488,11 @@ export async function downloadSnapshot(address: string, options: DownloadOptions
       const body = Buffer.concat(chunks)
       if (body.length === 0) {
         reject(new SnapshotDownloadError('status', 'Failed to fetch snapshot: empty response', { status: response.statusCode }))
-      } else if (body.length < 2 && !JPEG_TYPES.test(type)) {
+      } else if (body.length < 2) {
         reject(new SnapshotDownloadError('not-jpeg', `The snapshot address answers with ${NOT_JPEG_TEXT.other} (Content-Type: ${type || 'none'}), not a JPEG.`, { notJpeg: 'other', contentType: type }))
+      } else if (jpegFault(body)) {
+        // Sent to HomeKit as it came, so it must be a picture, not just start as one.
+        reject(new SnapshotDownloadError('not-jpeg', `The snapshot address answers with ${NOT_JPEG_TEXT.broken} (${JPEG_FAULT_TEXT[jpegFault(body)!]}).`, { notJpeg: 'broken', contentType: type }))
       } else {
         resolve({ response, body })
       }

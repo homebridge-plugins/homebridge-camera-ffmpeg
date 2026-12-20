@@ -15,6 +15,7 @@ import { PassThrough } from 'node:stream'
 import { pickPort } from 'pick-port'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { JPEG } from './snapshotServer.test.helper.js'
 import { boundedSizeExpressions, hardwareFrames, isControllerAddress, isOwnAddress, PENDING_SESSION_TIMEOUT, SLOW_SNAPSHOT_WARNING_INTERVAL, SNAPSHOT_TIMEOUT, StreamingDelegate } from './streamingDelegate.js'
 import { openTalkback } from './talkback/open.js'
 import { TalkbackFailure } from './talkback/sink.js'
@@ -561,7 +562,8 @@ describe('snapshots from a plain URL', () => {
   let server: Server
   let base: string
   let handler: (request: IncomingMessage, response: ServerResponse) => void
-  const jpeg = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4])
+  // A whole JPEG, as the download checks one.
+  const jpeg = JPEG
   const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as any
   const api = { on: vi.fn() } as any
   const hap = {
