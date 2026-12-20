@@ -101,6 +101,7 @@ The settings page writes the config for you. A camera needs only a name and a st
 - [ONVIF](https://homebridge-plugins.github.io/homebridge-camera-ffmpeg/onvif/): finding and linking cameras, and their own motion and doorbell events.
 - [Motion](https://homebridge-plugins.github.io/homebridge-camera-ffmpeg/automation/): MQTT, HTTP, switches and helper plugins.
 - [Tested configurations](https://homebridge-plugins.github.io/homebridge-camera-ffmpeg/configs/): what works for other users. To add yours, use **Share a Working Configuration** under Help in the plugin's settings.
+- [Watching in the Homebridge UI](https://homebridge-plugins.github.io/homebridge-camera-ffmpeg/configuration/#watching-in-the-homebridge-ui): camera tiles and live view in the Homebridge UI 5.31 and later, what they need and what they cost.
 - [Troubleshooting](https://homebridge-plugins.github.io/homebridge-camera-ffmpeg/troubleshooting/): when the Home app cannot add a camera, live view does not start, or HomeKit Secure Video does not record.
 - [Changelog](CHANGELOG.md).
 

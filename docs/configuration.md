@@ -83,7 +83,7 @@ Each camera is published as its own accessory instead of through the Homebridge 
 
 ### Optional videoConfig Parameters
 
-- `subSource`: FFmpeg options for the camera's lower resolution stream, with the same syntax as `source` (for example `-rtsp_transport tcp -i rtsp://camera.local:554/stream1`). The plugin uses it only for [FFmpeg motion detection](#ffmpeg-motion-detection). The settings page calls it the small stream, and fills it in from the camera's small ONVIF profile.
+- `subSource`: FFmpeg options for the camera's lower resolution stream, with the same syntax as `source` (for example `-rtsp_transport tcp -i rtsp://camera.local:554/stream1`). The plugin uses it for [FFmpeg motion detection](#ffmpeg-motion-detection), and for the snapshots of [the Homebridge UI's camera tiles](#watching-in-the-homebridge-ui). The settings page calls it the small stream, and fills it in from the camera's small ONVIF profile.
 - `returnAudioTarget`: The FFmpeg output options that send sound from the Home app to the camera's speaker, for two-way audio. They differ by brand, and the feature is marked Experimental on the settings page, whose Sound & Microphone tab has templates for RTP with G.711 and can play a test tone through them. When `talkback` is also set, the plugin uses `returnAudioTarget`.
 - `talkback`: Talks through the speaker of an ONVIF, TP-Link or Hikvision camera without FFmpeg output options: the plugin talks to the camera itself. See [Talking Back Through the Camera](#talking-back-through-the-camera).
 - `maxStreams`: The maximum number of streams that will be allowed at once to this camera. (Default: `2`)
@@ -194,7 +194,7 @@ With a `talkback` block, the Home app's microphone plays through the camera's sp
 
 Without `username` and `password`, the plugin signs in with the user name and password in `source`, or, for a camera linked to ONVIF whose `source` has none, with the ONVIF ones; so nothing new is stored. Each of `username` and `password` replaces only its own part.
 
-One viewer talks at a time: while a live view has the camera's speaker, another one at the same time has no microphone. A live view to the machine that runs Homebridge, such as the Homebridge UI's, never takes the speaker, so it does not keep the Home app from talking; this also means that the Home app on the Mac that runs Homebridge cannot talk through the camera. When talking back fails, at the start or later, the log says so in one line with the kind of failure, and the video goes on. A TP-Link camera that drops the connection is connected again. Turn on `debugReturn` to see each step.
+One viewer talks at a time: while a live view has the camera's speaker, another one at the same time has no microphone. A live view to the machine that runs Homebridge, such as the [Homebridge UI's](#watching-in-the-homebridge-ui), never takes the speaker, so it does not keep the Home app from talking; this also means that the Home app on the Mac that runs Homebridge cannot talk through the camera. When talking back fails, at the start or later, the log says so in one line with the kind of failure, and the video goes on. A TP-Link camera that drops the connection is connected again. Turn on `debugReturn` to see each step.
 
 When both `returnAudioTarget` and `talkback` are set, the plugin uses `returnAudioTarget` and says once at start-up that `talkback` is ignored. The settings page writes only one of the two. Saving in the classic form may add `"talkback": { "https": false }` to a camera; a block without a `type` is off.
 
@@ -257,6 +257,26 @@ A Hikvision camera whose stream comes through a relay, with the camera's own add
   }
 }
 ```
+
+### Watching in the Homebridge UI
+
+The Homebridge UI 5.31 and later shows each camera on its Accessories page and in the status page's accessories widget: a tile with a snapshot, and a live view when the tile is opened. It needs:
+
+- Homebridge UI 5.31 or later;
+- Homebridge in insecure mode (Homebridge Settings, or `-I`), through which the UI talks to accessories as a HomeKit app does. Any device that can reach Homebridge on the network can then read and control its accessories without the setup code, so turn it on only on a network you trust;
+- "Camera snapshots and live view" on in the UI's settings, as it is by default.
+
+What it costs Homebridge:
+
+- **Tiles.** The UI asks each camera on screen for a 640x360 snapshot about every 15 seconds. When those keep coming, the plugin starts a snapshot feed for the camera: one FFmpeg that stays connected to it, from `subSource` when it is set, decodes only its keyframes, and keeps the newest picture to answer from at once while it is at most 10 seconds old. A camera whose snapshots take longer than the 5 seconds the UI waits still shows a picture that way. The feed stops 45 seconds after the UI stops asking, when no tile of the camera is on screen, and needs an FFmpeg that knows `-fps_mode`, as the one that comes with the plugin does; with another, snapshots are fetched as before. While the [HomeKit Secure Video prebuffer](#optional-videoconfig-parameters) runs, the tiles get its newest keyframe instead, and no feed runs. A `stillImageSource` that is an image, such as the camera's snapshot address, is fetched for each snapshot, as for the Home app.
+- **Live view.** Each live view in the UI is one more FFmpeg in the plugin and one more connection to the camera, as a viewer in the Home app is, and takes one of the camera's `maxStreams` (default `2`). With `maxStreams: 1`, the UI and the Home app cannot watch the camera at the same time. Count the camera's own limit on connections too: each viewer, the prebuffer, the snapshot feed and motion detection have one each.
+- **`vcodec: copy`** is the cheap way: the UI's live view then gets the camera's own H.264 as it is, and nothing is encoded. The UI asks for 1280x720 at 30 frames a second, which the plugin otherwise encodes. As for the Home app, this works only when the camera sends H.264; the browser then plays it at the camera's own size.
+
+What else to know:
+
+- **No talking back.** The UI's live view sends no sound to the camera. Since the UI watches from the machine that runs Homebridge, a live view to that machine never takes the camera's speaker, so the Home app can still talk through the camera while the UI watches. The Home app on the Mac that runs Homebridge watches from that machine too, and cannot talk through the camera.
+- **A tab in the background keeps streaming.** The UI ends a live view when it is stopped or its window or tab is closed, not when the tab is only hidden; FFmpeg keeps running until then.
+- **`streamTopic`** counts the UI's live views as viewers, as the Home app's.
 
 ### Audio from a USB Microphone or Webcam
 

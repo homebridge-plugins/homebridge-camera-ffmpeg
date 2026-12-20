@@ -56,6 +56,8 @@ Set `stillImageSource` to the camera's snapshot URL, such as `http://camera/snap
 
 The log warns when a snapshot takes 5 seconds or more, at most once every 5 minutes for each camera; turn on `debug` for the camera to see the time of each.
 
+The Homebridge UI's camera tiles get their snapshots from a feed of the camera's keyframes, or from the prebuffer, once they have asked a couple of times; see [Watching in the Homebridge UI]({{ site.baseurl }}/configuration/#watching-in-the-homebridge-ui). With `debug`, the log says where each snapshot came from.
+
 ### The settings page
 
 **"The plugin's helper process is not running, so previews and ONVIF are unavailable. Editing still works."** or **"The settings page's server did not answer. Try again in a moment."** The settings page has a small server of its own, which the Homebridge UI starts. Close the plugin's settings and open them again; if the message stays, restart the Homebridge UI.

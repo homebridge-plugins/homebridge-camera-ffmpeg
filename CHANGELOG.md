@@ -29,6 +29,7 @@ All notable changes to this project will be documented in this file. This projec
 ### Documentation
 
 * troubleshooting explains the start-up line about the FFmpeg that comes with the plugin, and how to install it with npm 12
+* "Watching in the Homebridge UI", in the Config Reference and linked from the README: what the UI's camera tiles and live view need (Homebridge UI 5.31 or later, insecure mode, the UI's camera setting), what they cost (the snapshot feed, one FFmpeg and one `maxStreams` for each live view, `vcodec: copy` as the cheap way), that a viewer there does not take the camera's speaker, and that a tab in the background keeps streaming
 
 ### Package
 
