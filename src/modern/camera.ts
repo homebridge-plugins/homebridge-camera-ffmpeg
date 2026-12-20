@@ -50,6 +50,15 @@ export const LAST_SNAPSHOT_MAX_AGE = 30 * 1000
 /** How many sizes the last picture sent is kept for: those asked most recently. */
 export const LAST_SNAPSHOT_SIZES = 4
 
+/**
+ * `subSource`, when a tier passes it through at a size at least `width` x `height`: the stream is
+ * then known to be that size. Undefined otherwise, for `source`.
+ */
+export function smallStreamFor(videoConfig: VideoConfig, tiers: ReadonlyArray<PlannedTier>, width: number, height: number): string | undefined {
+  const small = videoConfig.subSource?.trim()
+  return small && tiers.some(tier => tier.stream === 'subSource' && tier.width >= width && tier.height >= height) ? small : undefined
+}
+
 /** The video sensor's UUID: from the accessory's, so it stays the same across restarts. */
 export function sensorUUID(hap: ModernHap, accessoryUUID: string): string {
   return hap.uuid.generate(`${accessoryUUID}:main`)
@@ -132,6 +141,9 @@ export class ModernCamera {
       keyframeMaxAge: RUNNING_VIDEO_MAX_AGE,
       keyframeFrom: 'the newest keyframe HomeKit holds',
       onvif: cameraConfig.onvif,
+      // The small stream, where one of its tiers says it is at least the size asked: a fetch from it
+      // costs the camera and FFmpeg a fraction of one from the main stream.
+      fetchInputFor: (width, height) => smallStreamFor(this.videoConfig, tiers, width, height),
     })
 
     const recording = this.videoConfig.recording === true

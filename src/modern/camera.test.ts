@@ -22,7 +22,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { modernPlan } from '../config/modernForm.js'
 import { Logger } from '../logger.js'
 import { JPEG, startSnapshotCamera } from '../snapshotServer.test.helper.js'
-import { LAST_SNAPSHOT_MAX_AGE, LAST_SNAPSHOT_SIZES, ModernCamera, sensorUUID, SNAPSHOT_DEADLINE } from './camera.js'
+import { LAST_SNAPSHOT_MAX_AGE, LAST_SNAPSHOT_SIZES, ModernCamera, sensorUUID, smallStreamFor, SNAPSHOT_DEADLINE } from './camera.js'
 import { modernHap } from './gate.js'
 
 // A camera in HomeKit's newer form on HAP-NodeJS 2.4's own camera controller, driven through its API.
@@ -346,6 +346,22 @@ describe('the snapshots of a camera in HomeKit\'s newer form', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('are fetched from the small stream for a size one of its tiers covers, and from the main stream otherwise', () => {
+    const tiers = [{ stream: 'source', width: 1920, height: 1080 }, { stream: 'subSource', width: 640, height: 360 }] as any
+    const videoConfig = { source: '-i rtsp://camera/main', subSource: ' -i rtsp://camera/sub ' }
+    expect(smallStreamFor(videoConfig, tiers, 640, 360)).toBe('-i rtsp://camera/sub')
+    expect(smallStreamFor(videoConfig, tiers, 320, 240)).toBe('-i rtsp://camera/sub')
+    expect(smallStreamFor(videoConfig, tiers, 1280, 720)).toBeUndefined()
+    expect(smallStreamFor(videoConfig, tiers, 640, 480)).toBeUndefined()
+    // Without a tier of it, its size is not known.
+    expect(smallStreamFor(videoConfig, [tiers[0]], 320, 180)).toBeUndefined()
+    expect(smallStreamFor({ source: videoConfig.source }, tiers, 320, 180)).toBeUndefined()
+    // As the camera's tiers say.
+    const built = build(config())
+    expect(built.camera.snapshots.fetchInput({ width: 640, height: 360 })).toBe('-i rtsp://192.0.2.10/sub')
+    expect(built.camera.snapshots.fetchInput({ width: 1920, height: 1080 })).toBe('-i rtsp://192.0.2.10/main')
   })
 
   it('keep the last one sent for the few sizes asked most recently, and hand the service HAP-NodeJS\'s keyframe and signal', async () => {

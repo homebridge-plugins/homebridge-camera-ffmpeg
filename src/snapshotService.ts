@@ -101,6 +101,11 @@ export interface SnapshotServiceOptions {
   camera?: CameraSnapshot
   /** How long a request waits for the camera's own snapshot; CAMERA_SNAPSHOT_WAIT without it. */
   cameraWait?: number
+  /**
+   * What FFmpeg fetches a snapshot of a size from, in place of `source`, such as a smaller stream
+   * known to be at least that size; `source` where it gives none.
+   */
+  fetchInputFor?: (width: number, height: number) => string | undefined
 }
 
 /** What a request hands the service besides its size. */
@@ -297,6 +302,7 @@ export class SnapshotService {
   readonly camera: CameraSnapshot
   private readonly cameraWait: number
   private readonly onvif: unknown
+  private readonly fetchInputFor?: (width: number, height: number) => string | undefined
   /** That the snapshot feed's source turned out to be a still image: no feed runs from then on. */
   private feedGaveStill = false
   private feeder?: SnapshotFeeder
@@ -307,8 +313,8 @@ export class SnapshotService {
    */
   private readonly lastPolls = new Map<string, number>()
   private stopped = false
-  /** The snapshot FFmpeg fetches, while it runs and for FETCHED_SNAPSHOT_KEEP after. */
-  private fetched?: { image: Promise<Buffer>, demand: Demand }
+  /** The snapshots FFmpeg fetches, by input, while each runs and for FETCHED_SNAPSHOT_KEEP after. */
+  private readonly fetched = new Map<string, { image: Promise<Buffer>, demand: Demand }>()
   /** An image posted with a motion or doorbell event, while it is the camera's snapshot. */
   private posted?: { image: Buffer }
   /** The prebuffer's keyframes as JPEGs, by filter. They go away with their fragment. */
@@ -341,6 +347,7 @@ export class SnapshotService {
     })
     this.cameraWait = options.cameraWait ?? CAMERA_SNAPSHOT_WAIT
     this.onvif = options.onvif
+    this.fetchInputFor = options.fetchInputFor
   }
 
   /** Stops the snapshot feed and the camera's own snapshot for good, when Homebridge shuts down. */
@@ -376,15 +383,15 @@ export class SnapshotService {
 
   /**
    * What FFmpeg fetches a snapshot from: `stillImageSource` while FFmpeg fetches it, or else the
-   * video, `source`.
+   * video: for a size, what `fetchInputFor` gives for it, or `source`.
    */
-  fetchInput(): string {
+  fetchInput(size?: { width: number, height: number }): string {
     const still = this.videoConfig.stillImageSource?.trim()
     if (still && this.stillForFfmpeg()) {
       // A plain address as FFmpeg's input; FFmpeg's form as it is written.
       return stillAddress(still)?.form === 'plain' ? `-i ${ffmpegAddress(still, this.onvif)}` : still
     }
-    return this.videoConfig.source!.trim()
+    return (size && this.fetchInputFor?.(size.width, size.height)) || this.videoConfig.source!.trim()
   }
 
   /** The picture for a snapshot request, at the size it asks for. */
@@ -470,13 +477,14 @@ export class SnapshotService {
       return fromFeed
     }
 
-    const cachedSnapshot = !!this.fetched
+    const input = this.fetchInput(resolution)
+    const cachedSnapshot = this.fetched.has(input)
     const started = Date.now()
     try {
-      if (!this.fetched) {
-        this.fetchSnapshot(resolution.snapFilter)
+      if (!cachedSnapshot) {
+        this.fetchSnapshot(resolution.snapFilter, input)
       }
-      const snapshot = await waitFor(this.fetched!, context.signal)
+      const snapshot = await waitFor(this.fetched.get(input)!, context.signal)
       return { image: await resize(snapshot), from: cachedSnapshot ? ' (cached)' : '' }
     } finally {
       if (ui) {
@@ -646,14 +654,14 @@ export class SnapshotService {
   }
 
   /**
-   * A snapshot fetched by FFmpeg, from {@link fetchInput}. The requests that come while it runs, and
-   * for FETCHED_SNAPSHOT_KEEP after, take it; once every request that waits on it is gone, FFmpeg
-   * is stopped.
+   * A snapshot fetched by FFmpeg, from `input`, {@link fetchInput} by default. The requests that come
+   * for the same input while it runs, and for FETCHED_SNAPSHOT_KEEP after, take it; once every
+   * request that waits on it is gone, FFmpeg is stopped.
    */
-  fetchSnapshot(snapFilter?: string): Promise<Buffer> {
+  fetchSnapshot(snapFilter?: string, input = this.fetchInput()): Promise<Buffer> {
     const startTime = Date.now()
     const demand = new Demand()
-    const image = this.fetchFfmpegSnapshot(this.fetchInput(), snapFilter, demand.signal).finally(() => {
+    const image = this.fetchFfmpegSnapshot(input, snapFilter, demand.signal).finally(() => {
       demand.settle()
       this.reportFetchTime(startTime)
     })
@@ -661,10 +669,10 @@ export class SnapshotService {
 
     // Keep a successful snapshot for a few seconds, but never keep a failure:
     // the next request should try the camera again.
-    this.fetched = fetched
+    this.fetched.set(input, fetched)
     const forget = (): void => {
-      if (this.fetched === fetched) {
-        this.fetched = undefined
+      if (this.fetched.get(input) === fetched) {
+        this.fetched.delete(input)
       }
     }
     image.then(() => {

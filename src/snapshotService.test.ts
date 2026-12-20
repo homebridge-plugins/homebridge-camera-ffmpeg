@@ -1170,6 +1170,26 @@ describe('the FFmpegs a camera\'s snapshots start', () => {
     expect((await snapshots.handleRequest({ width: 640, height: 360 } as SnapshotRequest)).toString()).toBe(`keyframe ${scaleOf(640, 360)}`)
   })
 
+  it('fetch a size from a smaller stream known to cover it, each input once for the requests that come together', async () => {
+    const snapshots = new SnapshotService({
+      log,
+      cameraName: 'Cam',
+      videoConfig: { source: '-i rtsp://camera/main', subSource: '-i rtsp://camera/sub' },
+      videoProcessor: 'ffmpeg',
+      fetchInputFor: (width, height) => width <= 640 && height <= 360 ? '-i rtsp://camera/sub' : undefined,
+    })
+    services.push(snapshots)
+    await Promise.all([
+      snapshots.handleRequest({ width: 640, height: 360, reason: PERIODIC } as SnapshotRequest),
+      snapshots.handleRequest({ width: 320, height: 180, reason: PERIODIC } as SnapshotRequest),
+      snapshots.handleRequest({ width: 1920, height: 1080, reason: PERIODIC } as SnapshotRequest),
+    ])
+    const fetches = spawned.filter(process => kind(process.args) === 'fetch').map(process => process.args[process.args.indexOf('-i') + 1])
+    expect(fetches).toEqual(['rtsp://camera/sub', 'rtsp://camera/main'])
+    expect(snapshots.fetchInput()).toBe('-i rtsp://camera/main')
+    expect(snapshots.fetchInput({ width: 640, height: 360 })).toBe('-i rtsp://camera/sub')
+  })
+
   it('take the keyframe that comes with a request in place of their own', async () => {
     const own = vi.fn(() => undefined)
     const snapshots = service({}, own)
