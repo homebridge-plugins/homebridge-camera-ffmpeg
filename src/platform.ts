@@ -19,8 +19,9 @@ import { RE2JS } from 're2js'
 import { fileProvenStore } from './automation/motionEnd.js'
 import { OnvifEventSource, wantsOnvifEvents } from './automation/onvifEventSource.js'
 import { homekitFormOf, modernPlan } from './config/modernForm.js'
+import { talkbackRoute } from './config/talkback.js'
 import { checkCameras } from './config/validate.js'
-import { capabilitiesNotice, ffmpegCapabilities } from './ffmpeg/capabilities.js'
+import { capabilitiesNotice, ffmpegCapabilities, knownCapabilities } from './ffmpeg/capabilities.js'
 import { probeFfmpeg } from './ffmpeg/probe.js'
 import { FfmpegRun, killFfmpegAtExit, stopAllFfmpeg } from './ffmpegRunner.js'
 import { Logger } from './logger.js'
@@ -150,12 +151,21 @@ interface MotionDetectionInfo {
   restartDelay: number
 }
 
+/**
+ * How long setting up the cameras waits for FFmpeg to say what it can do, when a camera needs to
+ * know: as long as the question takes on a busy computer, and no longer than a program that does
+ * not answer would hold up the rest.
+ */
+export const CAPABILITIES_WAIT = 3000
+
 export class FfmpegPlatform implements DynamicPlatformPlugin {
   private readonly log: Logger
   private readonly api: API
   private readonly config: FfmpegPlatformConfig
   private readonly cameraConfigs: Map<string, CameraConfig> = new Map()
   private readonly cachedAccessories: Array<PlatformAccessory> = []
+  /** Cached accessories whose camera is set up once FFmpeg has said what it can do. */
+  private readonly waitingForFfmpeg: Array<{ accessory: PlatformAccessory, cameraConfig: CameraConfig }> = []
   private readonly accessories: Array<PlatformAccessory> = []
   private readonly motionTimers: Map<string, NodeJS.Timeout> = new Map()
   private readonly doorbellTimers: Map<string, NodeJS.Timeout> = new Map()
@@ -492,11 +502,26 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
 
     const cameraConfig = this.cameraConfigs.get(accessory.UUID)
 
-    if (cameraConfig) {
+    if (cameraConfig && this.needsFfmpegAnswer(cameraConfig)) {
+      this.waitingForFfmpeg.push({ accessory, cameraConfig })
+    } else if (cameraConfig) {
       this.setupAccessory(accessory, cameraConfig)
     }
 
     this.cachedAccessories.push(accessory)
+  }
+
+  /**
+   * Whether setting up a camera must wait for FFmpeg to say what it can do: one in HomeKit's newer
+   * form that talks back through FFmpeg, whose speaker in HomeKit depends on it and cannot be added
+   * or taken away later, while FFmpeg has not answered yet.
+   */
+  private needsFfmpegAnswer(cameraConfig: CameraConfig): boolean {
+    if (homekitFormOf(cameraConfig) !== 'modern' || !modernHap(this.api.hap)) {
+      return false
+    }
+    const way = talkbackRoute(cameraConfig).way
+    return (way === 'ffmpeg' || way === 'built-in') && knownCapabilities(this.config.videoProcessor || ffmpegPathString) === undefined
   }
 
   private doorbellHandler(accessory: PlatformAccessory, active = true): AutomationReturn {
@@ -821,7 +846,32 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     })
   }
 
+  /**
+   * Sets up the cameras, at once unless one needs FFmpeg's answer about what it can do, asked in
+   * the constructor: then once FFmpeg has answered, or after CAPABILITIES_WAIT, without blocking
+   * Homebridge meanwhile.
+   */
   didFinishLaunching(): void {
+    if (this.waitingForFfmpeg.length === 0 && ![...this.cameraConfigs.values()].some(cameraConfig => this.needsFfmpegAnswer(cameraConfig))) {
+      this.launch()
+      return
+    }
+    let timer: NodeJS.Timeout | undefined
+    const waited = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, CAPABILITIES_WAIT)
+    })
+    void Promise.race([ffmpegCapabilities(this.config.videoProcessor || ffmpegPathString), waited]).then(() => {
+      clearTimeout(timer)
+      if (!this.shuttingDown) {
+        this.launch()
+      }
+    })
+  }
+
+  private launch(): void {
+    for (const { accessory, cameraConfig } of this.waitingForFfmpeg.splice(0)) {
+      this.setupAccessory(accessory, cameraConfig)
+    }
     for (const [uuid, cameraConfig] of this.cameraConfigs) {
       const name = cameraConfig.name || `Camera ${this.cameraConfigs.size + 1}`
       const cachedAccessory = this.cachedAccessories.find((curAcc: PlatformAccessory) => curAcc.UUID === uuid)

@@ -12,8 +12,9 @@ import { pathToFileURL } from 'node:url'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { ffmpegCapabilities, knownCapabilities } from './ffmpeg/capabilities.js'
 import { ModernCamera } from './modern/camera.js'
-import { FfmpegPlatform } from './platform.js'
+import { CAPABILITIES_WAIT, FfmpegPlatform } from './platform.js'
 
 // A camera that asks for HomeKit's newer form, set up by the platform on a real accessory: in that
 // form where it can be, and otherwise in the standard form, with why in the log.
@@ -155,6 +156,8 @@ describe('a camera that asks for HomeKit\'s newer form', () => {
       const fixture = (name: string): string => JSON.stringify(readFileSync(new URL(`./ffmpeg/fixtures/${name}`, import.meta.url), 'utf8'))
       writeFileSync(ffmpeg, `#!${execPath}\nprocess.stdout.write(process.argv.includes('long') ? ${fixture('help-long-4.4.txt')} : process.argv.includes('demuxer=sdp') ? ${fixture('help-sdp-4.4.txt')} : '')\n`)
       chmodSync(ffmpeg, 0o755)
+      // As the platform has it once Homebridge has finished launching: see the test below.
+      await ffmpegCapabilities(ffmpeg)
       for (const settings of [{ returnAudioTarget: '-f rtp rtp://192.0.2.10:5656' }, { talkback: { type: 'tplink' } }]) {
         const old = setUp(hap, camera({}, settings), undefined, ffmpeg)
         expect(old.accessory.getService(hap.Service.Speaker)).toBeUndefined()
@@ -169,6 +172,60 @@ describe('a camera that asks for HomeKit\'s newer form', () => {
       rmSync(home, { recursive: true, force: true })
     }
   })
+
+  it('sets up a camera that talks back once FFmpeg has said what it can do, without blocking Homebridge, and the others at once', async () => {
+    const { hap } = await hap24()
+    const home = mkdtempSync(join(tmpdir(), 'camera-ffmpeg-launch-'))
+    const platforms: Array<FfmpegPlatform> = []
+    try {
+      // FFmpeg 4.4, slow to answer, as on a busy computer with a cold disk.
+      const ffmpeg = join(home, 'ffmpeg')
+      const fixture = (name: string): string => JSON.stringify(readFileSync(new URL(`./ffmpeg/fixtures/${name}`, import.meta.url), 'utf8'))
+      writeFileSync(ffmpeg, `#!${execPath}\nsetTimeout(() => process.stdout.write(process.argv.includes('long') ? ${fixture('help-long-4.4.txt')} : process.argv.includes('demuxer=sdp') ? ${fixture('help-sdp-4.4.txt')} : ''), 300)\n`)
+      chmodSync(ffmpeg, 0o755)
+      const launch = (cameraConfig: CameraConfig): { published: ReturnType<typeof vi.fn>, log: Record<string, ReturnType<typeof vi.fn>> } => {
+        const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), success: vi.fn() }
+        const published = vi.fn()
+        const api = {
+          hap,
+          on: vi.fn(),
+          user: { storagePath: () => undefined },
+          // eslint-disable-next-line prefer-arrow-callback
+          platformAccessory: vi.fn(function (name: string, uuid: string) {
+            return new (hap as any).Accessory(name, uuid)
+          }),
+          publishExternalAccessories: published,
+          unregisterPlatformAccessories: vi.fn(),
+        }
+        const platform = new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', videoProcessor: ffmpeg, cameras: [cameraConfig] } as any, api as any)
+        platforms.push(platform)
+        platform.didFinishLaunching()
+        return { published, log }
+      }
+      const talking = launch(camera({}, { returnAudioTarget: '-f rtp rtp://192.0.2.10:5656' }))
+      expect(knownCapabilities(ffmpeg)).toBeUndefined()
+      expect(talking.published).not.toHaveBeenCalled()
+      await vi.waitFor(() => expect(talking.published).toHaveBeenCalledTimes(1), { timeout: CAPABILITIES_WAIT + 2000 })
+      const [[, [accessory]]] = talking.published.mock.calls
+      expect(accessory.getService(hap.Service.Speaker)).toBeUndefined()
+      expect(talking.log.warn.mock.calls.flat()).toEqual([expect.stringContaining('has no -localaddr for an SDP input')])
+      // Known now: no wait, as for a camera that does not talk back.
+      const later = launch(camera({}, { returnAudioTarget: '-f rtp rtp://192.0.2.10:5656' }))
+      expect(later.published).toHaveBeenCalledTimes(1)
+      const quiet = launch(camera({ name: 'Shed' }))
+      expect(quiet.published).toHaveBeenCalledTimes(1)
+    } finally {
+      for (const platform of platforms) {
+        for (const accessory of (platform as any).accessories) {
+          const delegate = (platform as any).delegates.get(accessory.UUID)
+          if (delegate instanceof ModernCamera) {
+            delegate.stop()
+          }
+        }
+      }
+      rmSync(home, { recursive: true, force: true })
+    }
+  }, 15_000)
 
   it('stays in the standard form with the HAP-NodeJS Homebridge 2.5 brings, saying why', async () => {
     const { hap } = await homebridgeHap()

@@ -15,7 +15,7 @@ import type { TierSource } from './tierSource.js'
 
 import { talkbackRoute } from '../config/talkback.js'
 import { TIER_SOUND_KBPS } from '../ffmpeg/args.js'
-import { capabilitiesNow } from '../ffmpeg/capabilities.js'
+import { knownCapabilities } from '../ffmpeg/capabilities.js'
 import { RUNNING_VIDEO_MAX_AGE, SnapshotService } from '../snapshotService.js'
 import { FfmpegVoiceRoute, ModernSpeaker } from './speaker.js'
 import { copyTierCommand, FfmpegTierSource } from './tierSource.js'
@@ -139,9 +139,11 @@ export class ModernCamera {
     const route = this.talkback
     // FFmpeg takes the voice HAP-NodeJS sends to 127.0.0.1 with -localaddr only; FFmpeg 4.4 would
     // listen on every address, where anyone on the network could speak through the camera. An
-    // FFmpeg that does not say is taken to have it, as the one that comes with the plugin does.
+    // FFmpeg that does not say, or has not answered when the platform stopped waiting for it, is
+    // taken to have it, as the one that comes with the plugin does: one that has not refuses the
+    // option and takes no voice at all.
     this.talkbackNeedsNewerFfmpeg = (route.way === 'ffmpeg' || route.way === 'built-in')
-      && (options.ffmpeg ?? capabilitiesNow(videoProcessor)).sdpLocalAddress === false
+      && (options.ffmpeg ?? knownCapabilities(videoProcessor) ?? {}).sdpLocalAddress === false
     if ((route.way === 'ffmpeg' || route.way === 'built-in') && !this.talkbackNeedsNewerFfmpeg) {
       const open = options.voiceRoute ?? ((after: Promise<void>): VoiceRoute => new FfmpegVoiceRoute({ cameraName: this.cameraName, log, videoProcessor, videoConfig: this.videoConfig, route, after }))
       const speaker = new ModernSpeaker({ cameraName: this.cameraName, log, debug: this.videoConfig.debugReturn, open })

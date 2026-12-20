@@ -12,7 +12,7 @@ What the plugin needs, and what each feature needs beyond that. Where something 
 - **FFmpeg.** The plugin comes with its own: ffmpeg-for-homebridge 2.2.2, which is FFmpeg 8.0. Another one, set with Use a different FFmpeg in Plugin Settings (`videoProcessor`), works from FFmpeg 4.4 on, with the differences below.
 - **The Homebridge UI** for the settings page: 5.x, or 4.80 on Node.js 22.
 
-The plugin asks the FFmpeg in use for its options once at start-up, never by its version number, and adapts to what it lacks. A script set as `videoProcessor` that does not answer as FFmpeg is used as before.
+The plugin asks the FFmpeg in use for its options once at start-up, never by its version number, and adapts to what it lacks. A camera in HomeKit's newer form that talks back through FFmpeg is set up once FFmpeg has answered, at most 3 seconds after Homebridge finished launching; one that has not answered by then is taken to have what the FFmpeg that comes with the plugin has. A script set as `videoProcessor` that does not answer as FFmpeg is used as before.
 
 ### By Feature
 

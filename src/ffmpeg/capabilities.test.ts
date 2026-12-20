@@ -7,7 +7,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 
 import { killAllFfmpeg, stopAllFfmpeg } from '../ffmpegRunner.js'
 import { snapshotFeed } from './args.js'
-import { capabilitiesNotice, capabilitiesNow, ffmpegCapabilities, forgetCapabilities, knownCapabilities, parseCapabilities, passthroughOption } from './capabilities.js'
+import { capabilitiesNotice, ffmpegCapabilities, forgetCapabilities, knownCapabilities, parseCapabilities, passthroughOption } from './capabilities.js'
 
 // Real answers of FFmpeg 4.4 (ffmpeg-for-homebridge 0.0.10), 8.0 (2.2.2) and 9.1 (evermeet.cx) to
 // `-hide_banner -h long` and `-hide_banner -h demuxer=sdp`; 9.1 answers the second as 8.0 does.
@@ -79,16 +79,6 @@ describe('asking FFmpeg what it can do', () => {
     expect(first).toEqual({ fpsMode: false, vsync: true, sdpLocalAddress: false })
     expect(await ffmpegCapabilities(ffmpeg.path)).toBe(first)
     expect(knownCapabilities(ffmpeg.path)).toBe(first)
-    expect(capabilitiesNow(ffmpeg.path)).toBe(first)
-    expect(ffmpeg.asked()).toBe(2)
-  })
-
-  it('waits for the answer when it must have one at once, and keeps it for the others', async () => {
-    const ffmpeg = fake()
-    const now = capabilitiesNow(ffmpeg.path)
-    expect(now).toEqual({ fpsMode: false, vsync: true, sdpLocalAddress: false })
-    expect(knownCapabilities(ffmpeg.path)).toBe(now)
-    expect(await ffmpegCapabilities(ffmpeg.path)).toBe(now)
     expect(ffmpeg.asked()).toBe(2)
   })
 
@@ -116,11 +106,6 @@ describe('asking FFmpeg what it can do', () => {
     const pids = (): Array<number> => readFileSync(`${program.path}.pid`, 'utf8').trim().split('\n').map(Number)
     expect(pids()).toHaveLength(2)
     await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]))
-    forgetCapabilities()
-    expect(capabilitiesNow(program.path, 2000)).toEqual({})
-    // The first question went unanswered, so the second was not asked.
-    expect(pids()).toHaveLength(3)
-    await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]))
   }, 15_000)
 
   it('kills a question still running when Homebridge shuts down or the process exits', async () => {
@@ -144,7 +129,5 @@ describe('asking FFmpeg what it can do', () => {
   it('knows nothing of an FFmpeg that is not there, and never fails', async () => {
     const missing = join(dir, 'missing')
     await expect(ffmpegCapabilities(missing)).resolves.toEqual({})
-    forgetCapabilities()
-    expect(capabilitiesNow(missing)).toEqual({})
   })
 })
