@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file. This projec
 
 * An encoded live view gets a keyframe at least every 2 seconds (`-g` at twice the frame rate) when `encoderOptions` is not set, so the picture recovers within 2 seconds after a lost packet; it could take about 8 seconds with libx264's own default. This costs a little more bitrate at the same quality. `encoderOptions` still replaces it, and `copy` keeps the camera's keyframes.
 * A camera that sends no sound (`audio` off) and has no talking back offers HomeKit Opus for live view instead of AAC-ELD. It sends no sound either way, but the Homebridge UI's live view no longer starts an FFmpeg to convert AAC-ELD it never gets. The `acodec` default stays AAC-ELD.
+* The warning that fetching a snapshot took 5 seconds or more is logged at most once every 5 minutes for each camera, and the others with debug. The Homebridge UI 5.31 asks for a snapshot of each camera on screen about every 15 seconds, which repeated it all day for a slow camera.
 * Live video is sent in packets no larger than the MTU the viewer asks for, such as 1200 bytes for the Homebridge UI's live view and, conventionally, 1228 for the Home app over IPv6. It used 1316 bytes, or `packetSize`, whatever was asked; a smaller `packetSize` still applies. The debug log names the MTU asked for.
 
 ### Bug Fixes

@@ -26,6 +26,9 @@ import { LiveTalkback } from './talkback/live.js'
 export type { HardwareFrames } from './ffmpeg/args.js'
 
 const RESIZE_TIMEOUT = 10 * 1000
+// How often the log warns about slow snapshots. The Homebridge UI asks for one every 15 seconds
+// while the camera's tile is on screen, which would repeat the warning all day.
+export const SLOW_SNAPSHOT_WARNING_INTERVAL = 5 * 60 * 1000
 // How long an image posted with a motion or doorbell event stays the camera's snapshot.
 export const POSTED_SNAPSHOT_LIFETIME = 30 * 1000
 // How long a stream HomeKit prepared may wait for its start.
@@ -62,6 +65,8 @@ export class StreamingDelegate implements CameraStreamingDelegate {
   private readonly videoProcessor: string
   readonly controller: CameraController
   private snapshotPromise?: Promise<Buffer>
+  /** When the log last warned about a slow snapshot. */
+  private slowSnapshotWarned?: number
   // The resized copies of a snapshot, by filter. They go away with the snapshot they came from.
   private readonly resizedSnapshots = new WeakMap<Buffer, Map<string, Promise<Buffer>>>()
   private readonly api: API
@@ -227,7 +232,13 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       if (runtime < 5) {
         this.log.debug(message, this.cameraName, this.videoConfig.debug)
       } else if (runtime < 22) {
-        this.log.warn(message, this.cameraName)
+        const now = Date.now()
+        if (this.slowSnapshotWarned === undefined || now - this.slowSnapshotWarned >= SLOW_SNAPSHOT_WARNING_INTERVAL) {
+          this.slowSnapshotWarned = now
+          this.log.warn(`${message} Slow snapshots get this warning once every ${SLOW_SNAPSHOT_WARNING_INTERVAL / 60000} minutes; debug logs each.`, this.cameraName)
+        } else {
+          this.log.debug(message, this.cameraName, this.videoConfig.debug)
+        }
       } else {
         message += ' The request has timed out and the snapshot has not been refreshed in HomeKit.'
         this.log.error(message, this.cameraName)

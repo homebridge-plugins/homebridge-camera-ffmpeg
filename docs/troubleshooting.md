@@ -54,6 +54,8 @@ Since 4.5.0 the plugin declares that script in its own `package.json`. The Homeb
 
 Set `stillImageSource` to the camera's snapshot URL, such as `http://camera/snapshot.jpg`. The plugin downloads such an image directly, which is faster than taking a frame from the video stream.
 
+The log warns when a snapshot takes 5 seconds or more, at most once every 5 minutes for each camera; turn on `debug` for the camera to see the time of each.
+
 ### The settings page
 
 **"The plugin's helper process is not running, so previews and ONVIF are unavailable. Editing still works."** or **"The settings page's server did not answer. Try again in a moment."** The settings page has a small server of its own, which the Homebridge UI starts. Close the plugin's settings and open them again; if the message stays, restart the Homebridge UI.

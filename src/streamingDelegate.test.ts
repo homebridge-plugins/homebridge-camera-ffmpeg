@@ -15,7 +15,7 @@ import { PassThrough } from 'node:stream'
 import { pickPort } from 'pick-port'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { boundedSizeExpressions, hardwareFrames, isControllerAddress, PENDING_SESSION_TIMEOUT, SNAPSHOT_TIMEOUT, StreamingDelegate } from './streamingDelegate.js'
+import { boundedSizeExpressions, hardwareFrames, isControllerAddress, PENDING_SESSION_TIMEOUT, SLOW_SNAPSHOT_WARNING_INTERVAL, SNAPSHOT_TIMEOUT, StreamingDelegate } from './streamingDelegate.js'
 import { openTalkback } from './talkback/open.js'
 import { TalkbackFailure } from './talkback/sink.js'
 
@@ -460,6 +460,37 @@ describe('streamingDelegate requests', () => {
     await delegate.handleSnapshotRequest({ width: 640, height: 360 } as any, callback)
     expect(spawned.length).toBeGreaterThan(1)
     expect(callback).toHaveBeenCalledWith(undefined, expect.any(Buffer))
+  })
+
+  it('warns about slow snapshots once every 5 minutes, and logs the others with debug', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const delegate = new StreamingDelegate(log, cameraConfig, api, hap, {} as any)
+    // Each snapshot takes 6 seconds.
+    onSpawn = (process) => {
+      setImmediate(() => {
+        vi.setSystemTime(Date.now() + 6000)
+        process.stdout.end(Buffer.from('jpeg'))
+        process.emit('close', 0, null)
+      })
+    }
+    const slow = (): Array<unknown> => vi.mocked(log.warn).mock.calls.filter(([message]) => String(message).startsWith('Fetching snapshot took 6 seconds.'))
+    // As the Homebridge UI asks, every 15 seconds.
+    const fetch = async (): Promise<void> => {
+      await delegate.fetchSnapshot()
+      vi.setSystemTime(Date.now() + 15000)
+    }
+
+    await fetch()
+    expect(slow()).toHaveLength(1)
+    expect(String(slow()[0]![0])).toContain('once every 5 minutes')
+    await fetch()
+    await fetch()
+    expect(slow()).toHaveLength(1)
+    expect(vi.mocked(log.debug).mock.calls.filter(([message]) => message === 'Fetching snapshot took 6 seconds.')).toHaveLength(2)
+
+    vi.setSystemTime(Date.now() + SLOW_SNAPSHOT_WARNING_INTERVAL)
+    await fetch()
+    expect(slow()).toHaveLength(2)
   })
 
   it('sends the full-size snapshot when resizing fails, without crashing', async () => {
