@@ -1,6 +1,6 @@
 /**
  * Talking back to a camera in HomeKit's newer form. HAP-NodeJS hands the plugin each viewer who
- * talks, at home or from away, and a browser that talks from the Homebridge UI's view, as a talker
+ * talks, at home or from away, and a web page that shows the camera in insecure mode, as a talker
  * with packets of its voice: plain RTP, Opus on payload type 110. The plugin plays one voice at a
  * time through the camera's speaker, by the same routes as the standard form: an FFmpeg with
  * `returnAudioTarget`, or a camera the plugin talks to itself (`talkback`), each reading the voice
