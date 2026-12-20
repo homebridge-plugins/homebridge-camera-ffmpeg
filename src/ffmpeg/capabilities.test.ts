@@ -9,7 +9,7 @@ import { snapshotFeed } from './args.js'
 import { capabilitiesNotice, capabilitiesNow, ffmpegCapabilities, forgetCapabilities, knownCapabilities, parseCapabilities, passthroughOption } from './capabilities.js'
 
 // Real answers of FFmpeg 4.4 (ffmpeg-for-homebridge 0.0.10), 8.0 (2.2.2) and 9.1 (evermeet.cx) to
-// `-hide_banner -h long` and `-hide_banner -h demuxer=sdp`.
+// `-hide_banner -h long` and `-hide_banner -h demuxer=sdp`; 9.1 answers the second as 8.0 does.
 function fixture(name: string): string {
   return readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')
 }
