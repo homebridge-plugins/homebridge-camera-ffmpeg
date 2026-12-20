@@ -1,5 +1,6 @@
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 
+import type { CameraControllerLegacyOptions } from '@homebridge/hap-nodejs'
 import type { API, HAP, PlatformAccessory } from 'homebridge'
 import type { Mock } from 'vitest'
 
@@ -630,7 +631,8 @@ describe('talking back through a camera the plugin talks to itself', () => {
   }
 
   function twoWayAudio(): boolean | undefined {
-    return vi.mocked(hap.CameraController).mock.calls.at(-1)![0].streamingOptions.audio?.twoWayAudio
+    // A camera of the form before iOS 27: HAP-NodeJS 2.4 types the options as either form.
+    return (vi.mocked(hap.CameraController).mock.calls.at(-1)![0] as CameraControllerLegacyOptions).streamingOptions.audio?.twoWayAudio
   }
 
   /** What the log shows without debug, as one text. */

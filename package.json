@@ -98,6 +98,7 @@
   },
   "devDependencies": {
     "@antfu/eslint-config": "^10.0.0",
+    "@homebridge/hap-nodejs": "^2.4.0",
     "@preact/signals": "^2.12.0",
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
