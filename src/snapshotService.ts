@@ -5,12 +5,20 @@
  * An image posted with a motion or doorbell event answers every request while it lasts. Otherwise
  * a picture comes from video the plugin already has, when there is a recent enough one:
  *  1. the newest keyframe of the HomeKit Secure Video prebuffer, while it runs;
- *  2. failing that, a fresh snapshot fetched from the camera, as before.
+ *  2. the newest picture of the snapshot feed, while it runs;
+ *  3. failing those, a fresh snapshot fetched from the camera, as before.
  *
  * The Home app says why it asks (a reason: periodic or event); the Homebridge UI's camera tiles
  * do not. A request with a reason gets a picture from running video only when it is no older than
  * a fetched snapshot can be when it is sent again: the Home app keeps the freshness it had. A
  * request without one takes a picture from running video when it is at most 10 seconds old.
+ *
+ * Requests without a reason that keep coming, as the UI's do every 15 seconds for each tile on
+ * screen, start the snapshot feed (see {@link SnapshotFeeder}), unless the prebuffer answers them;
+ * so does one that takes long to fetch, after which the UI waits longer before it asks again. The
+ * feed stops when they stop, and at shutdown. Should a Home app request come without a reason, it
+ * still gets a picture no older than the camera's keyframe interval, and never older than 10
+ * seconds.
  */
 import type { SnapshotRequest } from 'homebridge'
 
@@ -22,6 +30,7 @@ import { Buffer } from 'node:buffer'
 
 import * as args from './ffmpeg/args.js'
 import { FfmpegRun } from './ffmpegRunner.js'
+import { SnapshotFeeder } from './snapshotFeeder.js'
 import { fetchFfmpegSnapshot, fetchHttpSnapshot } from './snapshotFetch.js'
 
 const RESIZE_TIMEOUT = 10 * 1000
@@ -35,6 +44,15 @@ export const FETCHED_SNAPSHOT_KEEP = 3 * 1000
 // snapshot the Homebridge UI keeps for itself. Apple's devices may also ask without a reason, for a
 // camera without HomeKit Secure Video, so this is kept short.
 export const RUNNING_VIDEO_MAX_AGE = 10 * 1000
+// Two requests without a reason this close start the snapshot feed: the Homebridge UI asks every
+// 15 seconds while a camera's tile is on screen. Requests within FETCHED_SNAPSHOT_KEEP of each
+// other count as one, as HomeKit asks for several sizes at once.
+export const FEED_START_WINDOW = 30 * 1000
+// A request without a reason that takes this long to fetch starts the feed at once: after an
+// answer this slow, the UI waits 30 seconds, then up to 2 minutes, before it asks again.
+export const SLOW_FETCH = 3 * 1000
+// The feed stops after this long without a request without a reason.
+export const FEED_IDLE_TIMEOUT = 45 * 1000
 // How often the log warns about slow snapshots. The Homebridge UI asks for one every 15 seconds
 // while the camera's tile is on screen, which would repeat the warning all day.
 export const SLOW_SNAPSHOT_WARNING_INTERVAL = 5 * 60 * 1000
@@ -68,6 +86,16 @@ export class SnapshotService {
   private readonly videoConfig: VideoConfig
   private readonly videoProcessor: string
   private readonly keyframe?: () => PrebufferKeyframe | undefined
+  /** Where the snapshot feed reads the camera, if it can run for this camera. */
+  private feedInput?: string
+  private feeder?: SnapshotFeeder
+  private feedIdle?: NodeJS.Timeout
+  /**
+   * When the last request without a reason came that the prebuffer did not answer, by the filters
+   * it asked for: the feed gives pictures of one size.
+   */
+  private readonly lastPolls = new Map<string, number>()
+  private stopped = false
   private snapshotPromise?: Promise<Buffer>
   /** An image posted with a motion or doorbell event, while it is the camera's snapshot. */
   private posted?: { image: Buffer }
@@ -84,6 +112,13 @@ export class SnapshotService {
     this.videoConfig = options.videoConfig
     this.videoProcessor = options.videoProcessor
     this.keyframe = options.keyframe
+    this.feedInput = args.snapshotFeedInput(this.videoConfig)
+  }
+
+  /** Stops the snapshot feed for good, when Homebridge shuts down. */
+  stop(): void {
+    this.stopped = true
+    this.stopFeed()
   }
 
   private resolution(request: SnapshotRequest): ResolutionInfo {
@@ -121,9 +156,108 @@ export class SnapshotService {
       return fromPrebuffer
     }
 
+    const filter = args.snapshotFilters(resolution)
+    if (!reason) {
+      this.poll(filter)
+    }
+    const fromFeed = this.fromFeed(filter, maxAge)
+    if (fromFeed) {
+      return fromFeed
+    }
+
     const cachedSnapshot = !!this.snapshotPromise
-    const snapshot = await (this.snapshotPromise || this.fetchSnapshot(resolution.snapFilter))
-    return { image: await resize(snapshot), from: cachedSnapshot ? ' (cached)' : '' }
+    const started = Date.now()
+    try {
+      const snapshot = await (this.snapshotPromise || this.fetchSnapshot(resolution.snapFilter))
+      return { image: await resize(snapshot), from: cachedSnapshot ? ' (cached)' : '' }
+    } finally {
+      if (!reason) {
+        if (Date.now() - started >= SLOW_FETCH) {
+          this.startFeed(filter)
+        }
+        this.keepFeed(filter)
+      }
+    }
+  }
+
+  /**
+   * Notes a request without a reason that the prebuffer did not answer. It keeps a feed of its size
+   * running, and the second of its size within FEED_START_WINDOW starts one, unless a feed of
+   * another size runs: that one stops when requests for its size stop.
+   */
+  private poll(filter?: string): void {
+    this.keepFeed(filter)
+    const now = Date.now()
+    const previous = this.lastPolls.get(filter ?? '')
+    if (previous !== undefined && now - previous <= FETCHED_SNAPSHOT_KEEP) {
+      return
+    }
+    for (const [other, time] of this.lastPolls) {
+      if (now - time > FEED_START_WINDOW) {
+        this.lastPolls.delete(other)
+      }
+    }
+    this.lastPolls.set(filter ?? '', now)
+    if (previous !== undefined && now - previous <= FEED_START_WINDOW) {
+      this.startFeed(filter)
+    }
+  }
+
+  /** The feed's newest picture, when it is at the size and with the filters asked, and recent enough. */
+  private fromFeed(filter: string | undefined, maxAge: number): Answer | undefined {
+    const feeder = this.currentFeeder()
+    const latest = feeder && feeder.filter === filter ? feeder.latest : undefined
+    const age = latest ? Date.now() - latest.time : Number.POSITIVE_INFINITY
+    if (!latest || age > maxAge) {
+      return undefined
+    }
+    return { image: latest.image, from: ` (the snapshot feed, ${(age / 1000).toFixed(1)} seconds old)` }
+  }
+
+  /** The feed, unless its source turned out to be a still image: then each snapshot is fetched from now on. */
+  private currentFeeder(): SnapshotFeeder | undefined {
+    if (this.feeder?.notVideo) {
+      this.feedInput = undefined
+      this.stopFeed()
+    }
+    return this.feeder
+  }
+
+  private startFeed(filter?: string): void {
+    if (this.stopped || this.currentFeeder() || !this.feedInput) {
+      return
+    }
+    this.log.debug('Requests without a reason, as from the Homebridge UI, keep coming: starting the snapshot feed.', this.cameraName, this.videoConfig.debug)
+    this.feeder = new SnapshotFeeder({
+      log: this.log,
+      cameraName: this.cameraName,
+      videoProcessor: this.videoProcessor,
+      input: this.feedInput,
+      filter,
+      debug: this.videoConfig.debug,
+    })
+    this.feeder.start()
+    this.keepFeed(filter)
+  }
+
+  /** Keeps a running feed going for another FEED_IDLE_TIMEOUT, if it gives pictures with these filters. */
+  private keepFeed(filter?: string): void {
+    if (!this.feeder || this.feeder.filter !== filter) {
+      return
+    }
+    clearTimeout(this.feedIdle)
+    this.feedIdle = setTimeout(() => {
+      this.log.debug('No more requests without a reason: stopping the snapshot feed.', this.cameraName, this.videoConfig.debug)
+      this.stopFeed()
+    }, FEED_IDLE_TIMEOUT)
+    this.feedIdle.unref()
+  }
+
+  private stopFeed(): void {
+    clearTimeout(this.feedIdle)
+    this.feedIdle = undefined
+    this.feeder?.stop()
+    this.feeder = undefined
   }
 
   /**

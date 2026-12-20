@@ -277,6 +277,18 @@ describe('snapshots', () => {
     expect(spawned.map(process => ({ ...process, stdin: `${process.stdin.length} bytes` }))).toMatchSnapshot()
   })
 
+  it('the feed, from the small stream, with a filter', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const delegate = new StreamingDelegate(log, { name: 'Cam', videoConfig: { source: '-i rtsp://camera/stream', subSource: '-rtsp_transport tcp -i rtsp://camera/small', videoFilter: 'transpose=1' } }, api, hap, {} as any, '/usr/bin/ffmpeg')
+    const request = (): Promise<unknown> => new Promise(resolve => delegate.handleSnapshotRequest({ width: 640, height: 360 } as any, resolve))
+    // As the Homebridge UI asks, with no reason, every 15 seconds.
+    await request()
+    vi.setSystemTime(Date.now() + 15000)
+    await request()
+    delegate.snapshots.stop()
+    expect(spawned.filter(process => process.args.includes('image2pipe')).map(({ command, args }) => ({ command, args }))).toMatchSnapshot()
+  })
+
   // A videoProcessor script, as in the Raspberry Pi libcamera example, picks its source by its first argument.
   it('keeps the source first, for a videoProcessor script', async () => {
     expect((await snapshot({ stillImageSource: 'still' }))[0].args.slice(0, 2)).toEqual(['still', '-frames:v'])

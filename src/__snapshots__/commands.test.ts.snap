@@ -1990,6 +1990,40 @@ exports[`snapshots > from the video source 1`] = `
 ]
 `;
 
+exports[`snapshots > the feed, from the small stream, with a filter 1`] = `
+[
+  {
+    "args": [
+      "-rtsp_transport",
+      "tcp",
+      "-skip_frame",
+      "nokey",
+      "-threads",
+      "1",
+      "-i",
+      "rtsp://camera/small",
+      "-hide_banner",
+      "-nostats",
+      "-loglevel",
+      "error",
+      "-an",
+      "-sn",
+      "-dn",
+      "-filter:v",
+      "transpose=1,scale='min(640,iw)':'min(360,ih)':force_original_aspect_ratio=decrease",
+      "-fps_mode",
+      "passthrough",
+      "-f",
+      "image2pipe",
+      "-c:v",
+      "mjpeg",
+      "pipe:1",
+    ],
+    "command": "/usr/bin/ffmpeg",
+  },
+]
+`;
+
 exports[`snapshots > with the default filters turned off 1`] = `
 [
   {

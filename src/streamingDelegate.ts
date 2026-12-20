@@ -104,6 +104,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       for (const sessionId of this.ongoingSessions.keys()) {
         this.stopStream(sessionId)
       }
+      this.snapshots.stop()
     })
 
     const recordingCodecs: AudioRecordingCodec[] = []

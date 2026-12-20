@@ -3,14 +3,18 @@ import type { Buffer } from 'node:buffer'
 import type { Logger } from './logger.js'
 
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 
 import ffmpegForHomebridge from 'ffmpeg-for-homebridge'
 import { describe, expect, it, vi } from 'vitest'
 
+import { snapshotFeed } from './ffmpeg/args.js'
 import { PreBuffer } from './prebuffer.js'
 import { parseFragmentedMP4 } from './recordingDelegate.js'
+import { takeJpegs } from './snapshotFeeder.js'
 import { SnapshotService } from './snapshotService.js'
 
 // The FFmpeg that comes with the plugin, which decodes the keyframe as it would in Homebridge.
@@ -91,5 +95,46 @@ describe('a snapshot from the prebuffer, with the FFmpeg that comes with the plu
     expect(blue).toBeGreaterThan(200)
     expect(red).toBeLessThan(50)
     expect(green).toBeLessThan(50)
+  })
+})
+
+describe('the snapshot feed, with the FFmpeg that comes with the plugin', () => {
+  it.skipIf(!ffmpeg)('gives one picture for each keyframe, at the size asked', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'snapshot-feed-'))
+    try {
+      // Six seconds of a camera's stream at 10 frames a second, a keyframe every 2 seconds: red, green, then blue.
+      const video = join(folder, 'camera.ts')
+      const made = spawnSync(ffmpeg!, [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        ...['red', 'green', 'blue'].flatMap(color => ['-f', 'lavfi', '-i', `color=c=${color}:s=320x180:r=10:d=2`]),
+        '-filter_complex',
+        '[0:v][1:v][2:v]concat=n=3:v=1[v]',
+        '-map',
+        '[v]',
+        '-c:v',
+        'libx264',
+        '-g',
+        '20',
+        '-sc_threshold',
+        '0',
+        video,
+      ])
+      expect(made.stderr.toString()).toBe('')
+
+      const feed = spawnSync(ffmpeg!, snapshotFeed(`-i ${video}`, `scale='min(160,iw)':'min(90,ih)':force_original_aspect_ratio=decrease`), { maxBuffer: 16 * 1024 * 1024 })
+      expect(feed.stderr.toString()).toBe('')
+      const { images, rest } = takeJpegs(feed.stdout)
+
+      expect(rest.length).toBe(0)
+      const colors = images.map((image) => {
+        const { size, rgb } = look(image)
+        return `${size} ${['red', 'green', 'blue'][rgb.indexOf(Math.max(...rgb))]}`
+      })
+      expect(colors).toEqual(['160x90 red', '160x90 green', '160x90 blue'])
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
   })
 })

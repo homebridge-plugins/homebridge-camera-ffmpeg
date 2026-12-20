@@ -460,6 +460,45 @@ export function keyframeSnapshot(filter?: string): Array<string> {
   ]
 }
 
+/**
+ * Where the snapshot feed reads the camera: `stillImageSource` when it is video, as for every
+ * snapshot, or else the small stream, `subSource`, or else `source`. Undefined when there is
+ * nothing to feed from: a still image over HTTP, which a snapshot already downloads in one quick
+ * request, or an input without -i, which a videoProcessor script picks itself.
+ */
+export function snapshotFeedInput(videoConfig: VideoConfig): string | undefined {
+  const still = videoConfig.stillImageSource?.trim()
+  if (still && /(?:^|\s)https?:\/\//i.test(still)) {
+    return undefined
+  }
+  const input = still || videoConfig.subSource?.trim() || videoConfig.source?.trim()
+  return input && splitArgs(input).includes('-i') ? input : undefined
+}
+
+/** The snapshot feed: each keyframe of the input as a JPEG on stdout, and nothing else decoded. */
+export function snapshotFeed(input: string, filter?: string): Array<string> {
+  return [
+    // Only the keyframes are decoded, as for FFmpeg motion detection, on one thread.
+    ...withInputOptions(splitArgs(input), ['-skip_frame', 'nokey', '-threads', '1']),
+    '-hide_banner',
+    '-nostats',
+    '-loglevel',
+    'error',
+    '-an',
+    '-sn',
+    '-dn',
+    ...(filter ? ['-filter:v', filter] : []),
+    // One JPEG for each keyframe, instead of each repeated at the stream's frame rate.
+    '-fps_mode',
+    'passthrough',
+    '-f',
+    'image2pipe',
+    '-c:v',
+    'mjpeg',
+    'pipe:1',
+  ]
+}
+
 /** A snapshot on stdin resized to stdout. */
 export function resizeSnapshot(resizeFilter?: string): Array<string> {
   return ['-i', 'pipe:', '-frames:v', '1', ...(resizeFilter ? ['-filter:v', resizeFilter] : []), '-f', 'image2', '-']

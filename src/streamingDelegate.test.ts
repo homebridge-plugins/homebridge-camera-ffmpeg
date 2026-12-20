@@ -187,6 +187,16 @@ describe('streamingDelegate Timeout Logic', () => {
     expect(stops[1]).toHaveBeenCalledOnce()
     expect(delegate.ongoingSessions.size).toBe(0)
   })
+
+  it('stops the snapshot feed when Homebridge shuts down', () => {
+    const delegate = new StreamingDelegate(mockLog, cameraConfig, mockAPI, mockHAP, mockAccessory)
+    const shutdown = vi.mocked(mockAPI.on).mock.calls.find(([event]) => event === 'shutdown')![1] as () => void
+    const stop = vi.spyOn(delegate.snapshots, 'stop')
+
+    shutdown()
+
+    expect(stop).toHaveBeenCalledOnce()
+  })
 })
 
 describe('hardware encoders', () => {
