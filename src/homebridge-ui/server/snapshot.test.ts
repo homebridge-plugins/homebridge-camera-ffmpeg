@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { killAllFfmpeg, runningFfmpegCount } from '../../ffmpegRunner.js'
+import { JPEG, startSnapshotCamera } from '../../snapshotServer.test.helper.js'
 import { jpegSize, SnapshotRequestError, SnapshotTester } from './snapshot.js'
 
 const jpeg = readFileSync(fileURLToPath(new URL('./fixtures/snapshot-320x180.jpg', import.meta.url)))
@@ -23,7 +24,9 @@ const fs = require('node:fs')
 const args = process.argv.slice(2)
 fs.writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify(args))
 const source = args[args.indexOf('-i') + 1]
-if (source === 'fake://picture') {
+if (source === 'pipe:') {
+  process.stdout.write(fs.readFileSync(0))
+} else if (source === 'fake://picture') {
   process.stdout.write(fs.readFileSync(${JSON.stringify(picture)}))
 } else if (source === 'fake://hang') {
   setInterval(() => {}, 1000)
@@ -55,6 +58,9 @@ describe('test Snapshot', () => {
       if (request.url === '/picture.jpg') {
         response.writeHead(200, { 'Content-Type': 'image/jpeg' })
         response.end(jpeg)
+      } else if (request.url === '/login') {
+        response.writeHead(200, { 'Content-Type': 'text/html' })
+        response.end('<html>Sign in</html>')
       } else {
         response.writeHead(404)
         response.end()
@@ -99,11 +105,41 @@ describe('test Snapshot', () => {
     expect(args[7]).toContain('hflip')
   })
 
-  it('fetches an address with a password through FFmpeg, and never shows the password', async () => {
-    const answer = await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: 'http://admin:secret@192.0.2.5/snap.jpg' } })
-    expect(answer).toMatchObject({ ok: false, how: 'ffmpeg', host: '192.0.2.5:80', error: 'Failed to fetch snapshot.' })
-    expect(JSON.stringify(answer)).not.toContain('secret')
-    expect(answer.ok === false && answer.line).toContain('401 Unauthorized')
+  it('signs in to an address with a password, as the plugin does, and never shows the password', async () => {
+    const camera = await startSnapshotCamera({ auth: { scheme: 'digest', algorithms: ['SHA-256'] }, password: 'S3ntinel' })
+    try {
+      const signedIn = await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `http://admin:S3ntinel@127.0.0.1:${camera.port}/snap.jpg` } })
+      expect(signedIn).toMatchObject({ ok: true, how: 'address', host: `127.0.0.1:${camera.port}`, auth: 'digest', bytes: JPEG.length, width: 64, height: 48 })
+      const refused = await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `http://admin:Wr0ng@127.0.0.1:${camera.port}/snap.jpg` } })
+      expect(refused).toMatchObject({ ok: false, how: 'address', error: 'The camera refused the user name or password for its snapshot.' })
+      expect(JSON.stringify([signedIn, refused])).not.toMatch(/S3ntinel|Wr0ng/)
+    } finally {
+      await camera.close()
+    }
+  })
+
+  it('signs in to an address on the camera\'s ONVIF host with the camera\'s ONVIF sign-in', async () => {
+    const camera = await startSnapshotCamera({ auth: { scheme: 'basic' }, username: 'onvif', password: 'S3ntinel' })
+    try {
+      const onvif = { address: `http://127.0.0.1:${camera.port}/onvif/device_service`, username: 'onvif', password: 'S3ntinel' }
+      expect(await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `${camera.base}/snap.jpg` }, onvif })).toMatchObject({ ok: true, how: 'address', auth: 'basic' })
+      const elsewhere = { ...onvif, address: 'http://192.0.2.9/onvif/device_service' }
+      expect(await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `${camera.base}/snap.jpg` }, onvif: elsewhere })).toMatchObject({ ok: false, how: 'address' })
+    } finally {
+      await camera.close()
+    }
+  })
+
+  it('puts the camera\'s picture through FFmpeg for the video filters, reading it on stdin', async () => {
+    const answer = await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `http://${address}/picture.jpg`, videoFilter: 'hflip' } })
+    expect(answer).toMatchObject({ ok: true, how: 'address', bytes: jpeg.length })
+    expect(JSON.parse(readFileSync(argsFile, 'utf8'))).toEqual(['-i', 'pipe:', '-frames:v', '1', '-filter:v', 'hflip', '-f', 'image2', '-'])
+  })
+
+  it('has FFmpeg fetch an address that is not the camera\'s snapshot, as the plugin then does, and says why', async () => {
+    const answer = await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `http://${address}/login` } })
+    expect(answer).toMatchObject({ ok: false, how: 'ffmpeg', host: address, handedOver: 'The snapshot address answers with a web page (Content-Type: text/html), not a JPEG.' })
+    expect(JSON.parse(readFileSync(argsFile, 'utf8')).slice(0, 4)).toEqual(['-threads', '1', '-i', `http://${address}/login`])
   })
 
   it('answers a second click with the test that runs, and leaves no FFmpeg behind', async () => {

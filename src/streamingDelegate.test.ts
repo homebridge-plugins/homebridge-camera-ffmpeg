@@ -583,6 +583,8 @@ describe('snapshots from a plain URL', () => {
   beforeEach(() => {
     spawned.splice(0)
     onSpawn = () => {}
+    log.info.mockClear()
+    log.debug.mockClear()
     handler = (_request, response) => {
       response.writeHead(200, { 'Content-Type': 'image/jpeg' })
       response.end(jpeg)
@@ -602,67 +604,112 @@ describe('snapshots from a plain URL', () => {
     return new StreamingDelegate(log, { name: 'Cam', videoConfig: { source: '-i rtsp://camera', stillImageSource, ...videoConfig } }, api, hap, {} as any)
   }
 
-  it('downloads the image directly, without FFmpeg', async () => {
-    const snapshot = await delegate(`${base}/snap.jpg`).snapshots.fetchSnapshot()
+  // As HomeKit asks: several sizes, one after another.
+  const ask = (camera: StreamingDelegate, width = 640, height = 360): Promise<Buffer> => camera.snapshots.handleRequest({ width, height } as any)
+  // An FFmpeg that answers each snapshot with what it was given on stdin, or with a picture of its own.
+  const answering = (picture = Buffer.from([0xFF, 0xD8, 0xAA, 0xFF, 0xD9])): void => {
+    onSpawn = (process) => {
+      const input: Array<Buffer> = []
+      process.stdin.on('data', (data: Buffer) => input.push(data))
+      process.stdin.on('finish', () => setImmediate(() => {
+        process.stdout.end(input.length > 0 ? Buffer.concat([Buffer.from('filtered:'), ...input]) : picture)
+        process.emit('close', 0, null)
+      }))
+      if (!process.args.includes('pipe:')) {
+        setImmediate(() => {
+          process.stdout.end(picture)
+          process.emit('close', 0, null)
+        })
+      }
+    }
+  }
 
-    expect(snapshot).toEqual(jpeg)
+  it('downloads the camera\'s own snapshot directly, without FFmpeg, and sends it as the camera gives it', async () => {
+    const camera = delegate(`${base}/snap.jpg`)
+    expect(await ask(camera)).toEqual(jpeg)
+    expect(await ask(camera, 1280, 720)).toEqual(jpeg)
     expect(spawned).toHaveLength(0)
   })
 
-  it('uses FFmpeg for a URL with a password, and when a filter is set', () => {
-    const withPassword = delegate('http://admin:secret@camera/snap.jpg')
-    expect(withPassword.snapshots.snapshotSource()).toEqual({ ffmpegInput: '-i http://admin:secret@camera/snap.jpg' })
-    expect(delegate(`${base}/snap.jpg`).snapshots.snapshotSource('hflip')).toEqual({ ffmpegInput: `-i ${base}/snap.jpg` })
-    expect(delegate(`-i ${base}/snap.jpg`).snapshots.snapshotSource()).toEqual({ ffmpegInput: `-i ${base}/snap.jpg` })
-    expect(delegate(`${base}/snap.cgi?user=admin&pwd=secret`).snapshots.snapshotSource()).toEqual({ url: `${base}/snap.cgi?user=admin&pwd=secret` })
+  it('signs in to the camera in Node, with the user name and password in the address', async () => {
+    const authorizations: Array<string | undefined> = []
+    handler = (request, response) => {
+      authorizations.push(request.headers.authorization)
+      if (request.headers.authorization !== `Basic ${Buffer.from('admin:secret').toString('base64')}`) {
+        response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="camera"' })
+        response.end()
+        return
+      }
+      response.writeHead(200, { 'Content-Type': 'image/jpeg' })
+      response.end(jpeg)
+    }
+    expect(await ask(delegate(`${base.replace('://', '://admin:secret@')}/snap.jpg`))).toEqual(jpeg)
+    expect(authorizations).toEqual([undefined, `Basic ${Buffer.from('admin:secret').toString('base64')}`])
+    expect(spawned).toHaveLength(0)
+    expect(JSON.stringify(log.debug.mock.calls)).not.toContain('secret')
   })
 
-  it('refuses a page that is not an image, and does not cache the failure', async () => {
+  it('puts the camera\'s own snapshot through one FFmpeg for videoFilter, which reads it on stdin', async () => {
+    answering()
+    const image = await ask(delegate(`${base}/snap.jpg`, { videoFilter: 'hflip' }))
+    expect(image).toEqual(Buffer.concat([Buffer.from('filtered:'), jpeg]))
+    expect(spawned).toHaveLength(1)
+    expect(spawned[0]!.args).toEqual(['-i', 'pipe:', '-frames:v', '1', '-filter:v', 'hflip,scale=\'min(640,iw)\':\'min(360,ih)\':force_original_aspect_ratio=decrease', '-f', 'image2', '-'])
+  })
+
+  it('has FFmpeg fetch an address that answers with a web page from then on, as before', async () => {
+    let requests = 0
     handler = (_request, response) => {
+      requests++
       response.writeHead(200, { 'Content-Type': 'text/html' })
       response.end('<html>Login</html>')
     }
+    answering()
     const camera = delegate(`${base}/snap.jpg`)
-
-    await expect(camera.snapshots.fetchSnapshot()).rejects.toThrow('did not return an image (Content-Type: text/html)')
-    handler = (_request, response) => {
-      response.writeHead(200, { 'Content-Type': 'application/octet-stream' })
-      response.end(jpeg)
-    }
-    expect(await camera.snapshots.fetchSnapshot()).toEqual(jpeg)
+    await ask(camera)
+    expect(spawned.map(process => process.args.slice(0, 4))).toEqual([['-threads', '1', '-i', `${base}/snap.jpg`], ['-i', 'pipe:', '-frames:v', '1']])
+    expect(log.info).toHaveBeenCalledWith('Still Image Source answers with a web page, not a JPEG: FFmpeg fetches it from now on.', 'Cam')
+    await ask(camera, 1280, 720)
+    expect(requests).toBe(1)
+    expect(camera.snapshots.camera.handedToFfmpeg).toBe(true)
+    expect(camera.snapshots.fetchInput()).toBe(`-i ${base}/snap.jpg`)
   })
 
-  it('reports HTTP errors', async () => {
+  it('takes a snapshot from the video when the camera\'s own fails', async () => {
     handler = (_request, response) => {
-      response.writeHead(401)
+      response.writeHead(500)
       response.end()
     }
-
-    await expect(delegate(`${base}/snap.jpg`).snapshots.fetchSnapshot()).rejects.toThrow('HTTP status: 401')
+    answering()
+    await ask(delegate(`${base}/snap.jpg`))
+    expect(spawned[0]!.args.slice(0, 4)).toEqual(['-threads', '1', '-i', 'rtsp://camera'])
   })
 
-  it('stops reading a response that never ends', async () => {
+  it('stops reading a picture that never ends, and takes one from the video', async () => {
     handler = (_request, response) => {
-      response.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=frame' })
+      response.writeHead(200, { 'Content-Type': 'image/jpeg' })
+      response.write(jpeg)
       const timer = setInterval(() => response.write(Buffer.alloc(1024 * 1024)), 5)
       response.on('close', () => clearInterval(timer))
     }
-
-    await expect(delegate(`${base}/video.mjpg`).snapshots.fetchSnapshot()).rejects.toThrow('larger than 20 MB')
+    answering()
+    await ask(delegate(`${base}/snap.jpg`))
+    expect(spawned[0]!.args).toContain('rtsp://camera')
   })
 
-  it('gives up on a camera that answers too slowly', async () => {
+  it('races the video against a camera that answers slowly, and the first picture answers', async () => {
     handler = (_request, response) => {
       response.writeHead(200, { 'Content-Type': 'image/jpeg' })
       response.write(jpeg.subarray(0, 2))
     }
+    answering(Buffer.from([0xFF, 0xD8, 0x01, 0xFF, 0xD9]))
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-
-    const snapshot = delegate(`${base}/snap.jpg`).snapshots.fetchSnapshot()
-    const failed = expect(snapshot).rejects.toThrow(`within ${SNAPSHOT_TIMEOUT / 1000} seconds`)
+    const camera = delegate(`${base}/snap.jpg`)
+    const snapshot = ask(camera)
     await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0), { timeout: 2000, interval: 10 })
-    await vi.advanceTimersByTimeAsync(SNAPSHOT_TIMEOUT)
-    await failed
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(await snapshot).toEqual(Buffer.from('filtered:\xFF\xD8\x01\xFF\xD9', 'latin1'))
+    camera.snapshots.stop()
   })
 })
 

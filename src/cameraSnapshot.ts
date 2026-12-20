@@ -1,0 +1,283 @@
+/**
+ * The camera's own snapshot: a JPEG the camera gives at an address of its own, downloaded by Node
+ * (see snapshotDownload.ts), with no FFmpeg and no connection to the camera's video. One per
+ * camera, held by its snapshot service, which asks it first.
+ *
+ * The address is `stillImageSource` when that is a plain http or https address, or else one the
+ * camera gives through ONVIF (see onvif/snapshotLookup.ts), once a JPEG came from it. An address
+ * without user info signs in with the camera's ONVIF user name and password when the camera asks:
+ * one the camera gave through ONVIF always, a `stillImageSource` when it is on the host of the
+ * camera's ONVIF address.
+ *
+ * A download that fails or takes longer than the snapshot service waits counts against the
+ * address; after CAMERA_SNAPSHOT_STRIKES in a row, it is left alone for CAMERA_SNAPSHOT_BACKOFF,
+ * then tried once, each failure doubling the wait up to CAMERA_SNAPSHOT_MAX_BACKOFF. The log gets
+ * one line when the camera's snapshot stops being used and one when it works again.
+ *
+ * An address that answers with something other than a JPEG, such as a web page or an MJPEG stream,
+ * or over https with a certificate Node does not trust, is not the camera's snapshot. FFmpeg
+ * fetches a `stillImageSource` like that from then on, as before 4.5.0, since FFmpeg decodes a
+ * stream and does not check certificates; one from ONVIF is no longer used. The log says so once.
+ */
+import type { Buffer } from 'node:buffer'
+
+import type { Logger } from './logger.js'
+import type { AuthSession, Downloaded, DownloadOptions, NotJpeg, SignIn } from './snapshotDownload.js'
+
+import { downloadSnapshot, SnapshotDownloadError, splitAddress } from './snapshotDownload.js'
+
+// How many failures in a row stop the camera's snapshot for a while.
+export const CAMERA_SNAPSHOT_STRIKES = 3
+// How long the camera's snapshot is left alone after that, and at most, as the wait doubles.
+export const CAMERA_SNAPSHOT_BACKOFF = 60 * 1000
+export const CAMERA_SNAPSHOT_MAX_BACKOFF = 10 * 60 * 1000
+// How long a snapshot from the camera answers the requests that follow it, as for a fetched one.
+export const CAMERA_SNAPSHOT_KEEP = 3 * 1000
+
+export type CameraSnapshotOrigin = 'configured' | 'onvif'
+
+/** The camera's ONVIF sign-in, and the host of its ONVIF address. */
+export interface OnvifSignIn extends SignIn {
+  host: string
+}
+
+function section(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {}
+}
+
+function hostOf(address: string): string | undefined {
+  try {
+    return new URL(address).hostname.replace(/^\[|\]$/g, '').toLowerCase()
+  } catch {
+    return undefined
+  }
+}
+
+/** The camera's ONVIF sign-in, from its `onvif` block; undefined without an address or a user name. */
+export function onvifSignIn(onvif: unknown): OnvifSignIn | undefined {
+  const block = section(onvif)
+  const host = typeof block.address === 'string' ? hostOf(block.address.trim()) : undefined
+  const username = typeof block.username === 'string' && block.username !== '' ? block.username : undefined
+  return host && username ? { host, username, password: typeof block.password === 'string' ? block.password : '' } : undefined
+}
+
+/**
+ * The sign-in for a configured snapshot address: none for one with user info, which signs in with
+ * its own; the camera's ONVIF sign-in for one on the host of the camera's ONVIF address.
+ */
+export function addressSignIn(address: string, onvif: unknown): SignIn | undefined {
+  const camera = onvifSignIn(onvif)
+  if (!camera) {
+    return undefined
+  }
+  let split: ReturnType<typeof splitAddress>
+  try {
+    split = splitAddress(address)
+  } catch {
+    return undefined
+  }
+  return !split.signIn && split.url.hostname.replace(/^\[|\]$/g, '').toLowerCase() === camera.host
+    ? { username: camera.username, password: camera.password }
+    : undefined
+}
+
+const NOT_JPEG: Record<NotJpeg, string> = {
+  html: 'a web page',
+  mjpeg: 'an MJPEG video stream',
+  other: 'something that is not a JPEG',
+}
+
+function minutes(milliseconds: number): string {
+  const count = Math.round(milliseconds / 60000)
+  return count === 1 ? '1 minute' : `${count} minutes`
+}
+
+export interface CameraSnapshotOptions {
+  log: Logger
+  cameraName: string
+  /** `stillImageSource` when it is a plain http or https address. */
+  address?: string
+  /** The camera's `onvif` block. */
+  onvif?: unknown
+  /** The camera's `debug`, which logs the debug lines without Homebridge's debug mode. */
+  debug?: boolean
+  /** What downloads; downloadSnapshot without it. */
+  download?: (address: string, options: DownloadOptions) => Promise<Downloaded>
+}
+
+/** A download of the camera's snapshot, and whether this call started it. */
+export interface CameraTake {
+  image: Promise<Buffer>
+  fresh: boolean
+}
+
+export class CameraSnapshot {
+  private readonly log: Logger
+  private readonly cameraName: string
+  private readonly debug?: boolean
+  private readonly onvif?: OnvifSignIn
+  private readonly download: (address: string, options: DownloadOptions) => Promise<Downloaded>
+  /** Where the camera's snapshot is; undefined while it has none. */
+  private current?: { address: string, origin: CameraSnapshotOrigin, signIn?: SignIn }
+  /** `stillImageSource`, for FFmpeg to fetch once it turned out not to be the camera's snapshot. */
+  private configuredForFfmpeg = false
+  private readonly session: AuthSession = {}
+  private failures = 0
+  /** While the camera's snapshot is stopped: until when, and how long the next wait is. */
+  private stoppedUntil?: number
+  private backoff = CAMERA_SNAPSHOT_BACKOFF
+  private pending?: Promise<Buffer>
+  private readonly aborts = new AbortController()
+
+  constructor(options: CameraSnapshotOptions) {
+    this.log = options.log
+    this.cameraName = options.cameraName
+    this.debug = options.debug
+    this.onvif = onvifSignIn(options.onvif)
+    this.download = options.download ?? downloadSnapshot
+    if (options.address) {
+      try {
+        splitAddress(options.address)
+      } catch {
+        // An address Node cannot read goes to FFmpeg, as before.
+        this.configuredForFfmpeg = true
+        return
+      }
+      const signIn = addressSignIn(options.address, options.onvif)
+      this.current = { address: options.address, origin: 'configured', ...(signIn && { signIn }) }
+    }
+  }
+
+  /** Where the snapshots come from: the configured address, one from ONVIF, or none. */
+  get origin(): CameraSnapshotOrigin | undefined {
+    return this.current?.origin
+  }
+
+  /** The address, as configured or found; it may hold user info. */
+  get address(): string | undefined {
+    return this.current?.address
+  }
+
+  /** Whether `stillImageSource` is a plain address that FFmpeg fetches, as before 4.5.0. */
+  get handedToFfmpeg(): boolean {
+    return this.configuredForFfmpeg
+  }
+
+  /** Whether the next snapshot request should ask the camera's snapshot first. */
+  available(now = Date.now()): boolean {
+    return this.current !== undefined && (this.stoppedUntil === undefined || now >= this.stoppedUntil)
+  }
+
+  /**
+   * Uses an address the camera gave through ONVIF, once a JPEG came from it. A `stillImageSource`
+   * always comes first: this changes nothing for a camera that has one.
+   */
+  useOnvif(address: string): boolean {
+    if (this.current?.origin === 'configured' || this.configuredForFfmpeg) {
+      return false
+    }
+    this.current = { address, origin: 'onvif', ...(this.onvif && { signIn: { username: this.onvif.username, password: this.onvif.password } }) }
+    this.failures = 0
+    this.stoppedUntil = undefined
+    this.backoff = CAMERA_SNAPSHOT_BACKOFF
+    this.log.info(`Taking snapshots from the camera's own snapshot address, which it gives through ONVIF: ${address}`, this.cameraName)
+    return true
+  }
+
+  /**
+   * The camera's snapshot. Requests within CAMERA_SNAPSHOT_KEEP of a download that worked, or while
+   * one runs, share it. `slowAfter` is how long a download may take before it counts as a failure,
+   * though its picture is still used.
+   */
+  take(slowAfter: number): CameraTake {
+    if (this.pending) {
+      return { image: this.pending, fresh: false }
+    }
+    const current = this.current!
+    const started = Date.now()
+    const image = this.download(current.address, { signIn: current.signIn, session: this.session, signal: this.aborts.signal }).then((downloaded) => {
+      if (Date.now() - started > slowAfter) {
+        this.failed(current, `it took ${((Date.now() - started) / 1000).toFixed(1)} seconds`)
+      } else {
+        this.worked()
+      }
+      return downloaded.image
+    }, (error: unknown) => {
+      this.failedWith(current, error)
+      throw error
+    })
+    this.pending = image
+    const forget = (): void => {
+      if (this.pending === image) {
+        this.pending = undefined
+      }
+    }
+    image.then(() => setTimeout(forget, CAMERA_SNAPSHOT_KEEP).unref(), forget)
+    return { image, fresh: true }
+  }
+
+  /** Stops any download, when Homebridge shuts down. */
+  stop(): void {
+    this.aborts.abort()
+  }
+
+  private worked(): void {
+    if (this.stoppedUntil !== undefined) {
+      this.log.info('The camera\'s own snapshot works again.', this.cameraName)
+    }
+    this.failures = 0
+    this.stoppedUntil = undefined
+    this.backoff = CAMERA_SNAPSHOT_BACKOFF
+  }
+
+  private failedWith(current: NonNullable<CameraSnapshot['current']>, error: unknown): void {
+    if (this.current !== current) {
+      return
+    }
+    const failure = error instanceof SnapshotDownloadError ? error : undefined
+    if (failure?.kind === 'aborted') {
+      return
+    }
+    if (failure?.kind === 'not-jpeg' || failure?.kind === 'certificate') {
+      this.notTheCameraSnapshot(current, failure)
+      return
+    }
+    this.failed(current, (error as Error).message.replace(/\.$/, ''))
+  }
+
+  /** Counts a failure, and stops the camera's snapshot for a while after too many. */
+  private failed(current: NonNullable<CameraSnapshot['current']>, why: string): void {
+    if (this.current !== current) {
+      return
+    }
+    this.failures += 1
+    const now = Date.now()
+    if (this.stoppedUntil !== undefined) {
+      // The one try after a wait failed: wait twice as long.
+      this.backoff = Math.min(this.backoff * 2, CAMERA_SNAPSHOT_MAX_BACKOFF)
+      this.stoppedUntil = now + this.backoff
+      this.log.debug(`The camera's own snapshot failed again (${why}). Trying it again in ${minutes(this.backoff)}.`, this.cameraName, this.debug)
+      return
+    }
+    if (this.failures >= CAMERA_SNAPSHOT_STRIKES) {
+      this.stoppedUntil = now + this.backoff
+      this.log.info(`The camera's own snapshot failed ${this.failures} times in a row (last: ${why}). Taking snapshots from the video for now, and trying the camera's again in ${minutes(this.backoff)}.`, this.cameraName)
+    } else {
+      this.log.debug(`The camera's own snapshot failed (${why}).`, this.cameraName, this.debug)
+    }
+  }
+
+  private notTheCameraSnapshot(current: NonNullable<CameraSnapshot['current']>, failure: SnapshotDownloadError): void {
+    this.current = undefined
+    this.pending = undefined
+    const what = failure.kind === 'certificate'
+      ? `has a certificate Node.js does not trust (${failure.message.replace(/^The camera's certificate could not be verified \((.*)\)\.$/, '$1')})`
+      : `answers with ${NOT_JPEG[failure.details.notJpeg ?? 'other']}, not a JPEG`
+    if (current.origin === 'configured') {
+      this.configuredForFfmpeg = true
+      this.log.info(`Still Image Source ${what}: FFmpeg fetches it from now on${failure.kind === 'certificate' ? ', as FFmpeg does not check certificates' : ''}.`, this.cameraName)
+    } else {
+      this.log.info(`The snapshot address the camera gives through ONVIF ${what}: snapshots come from the video.`, this.cameraName)
+    }
+  }
+}

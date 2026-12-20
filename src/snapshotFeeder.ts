@@ -114,6 +114,8 @@ export class SnapshotFeeder {
   /** Set when the input turned out to be a still image, which ends after one picture. */
   notVideo = false
   readonly filter?: string
+  /** Where it reads the camera. */
+  readonly input: string
   private readonly options: SnapshotFeederOptions
   private run?: FfmpegRun
   private restartTimer?: NodeJS.Timeout
@@ -125,6 +127,7 @@ export class SnapshotFeeder {
   constructor(options: SnapshotFeederOptions) {
     this.options = options
     this.filter = options.filter
+    this.input = options.input
   }
 
   /** Whether it was started and not stopped, though FFmpeg may be waiting to restart. */

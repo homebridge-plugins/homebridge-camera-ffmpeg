@@ -1,84 +1,16 @@
 /**
- * Fetching a camera's snapshot: an image downloaded from its address, or one frame through FFmpeg
- * (see {@link args.snapshotSource} for which). The plugin and the settings page's Test Snapshot
- * share it, so the test fetches the way HomeKit's snapshots are fetched. No Homebridge here.
+ * Fetching a camera's snapshot through FFmpeg: one frame of its video or of `stillImageSource` in
+ * FFmpeg's form, and the camera's own snapshot with `videoFilter` applied. The camera's own snapshot
+ * is downloaded in snapshotDownload.ts. The plugin and the settings page's Test Snapshot share
+ * both, so the test fetches the way HomeKit's snapshots are fetched. No Homebridge here.
  */
 import { Buffer } from 'node:buffer'
-import http from 'node:http'
-import https from 'node:https'
 
 import * as args from './ffmpeg/args.js'
 import { FfmpegRun } from './ffmpegRunner.js'
 import { MAX_SNAPSHOT_BYTES, SNAPSHOT_TIMEOUT } from './snapshotDownload.js'
 
 export { MAX_SNAPSHOT_BYTES, SNAPSHOT_TIMEOUT } from './snapshotDownload.js'
-
-export function fetchHttpSnapshot(url: string): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const client = url.startsWith('https:') ? https : http
-
-    let settled = false
-    let deadline: NodeJS.Timeout | undefined
-    let request: http.ClientRequest | undefined
-    const finish = (error?: Error, snapshot?: Buffer): void => {
-      if (settled) {
-        return
-      }
-      settled = true
-      clearTimeout(deadline)
-      if (error) {
-        request?.destroy()
-        reject(error)
-      } else {
-        resolve(snapshot!)
-      }
-    }
-    // A total time limit: a camera that sends slowly, or a video stream instead of an image,
-    // would never trip a timeout that only watches for a silent connection.
-    deadline = setTimeout(() => {
-      finish(new Error(`Fetching the snapshot did not finish within ${SNAPSHOT_TIMEOUT / 1000} seconds.`))
-    }, SNAPSHOT_TIMEOUT)
-
-    request = client.get(url, { headers: { Accept: 'image/*' } }, (response) => {
-      if (response.statusCode !== 200) {
-        response.resume()
-        finish(new Error(`Failed to fetch snapshot, HTTP status: ${response.statusCode}`))
-        return
-      }
-
-      const chunks: Array<Buffer> = []
-      let length = 0
-      response.on('data', (chunk: Buffer) => {
-        chunks.push(chunk)
-        length += chunk.length
-        if (length > MAX_SNAPSHOT_BYTES) {
-          finish(new Error(`The snapshot is larger than ${MAX_SNAPSHOT_BYTES / 1024 / 1024} MB. Check stillImageSource.`))
-        }
-      })
-      response.on('error', (error: Error) => finish(new Error(`HTTP snapshot error: ${error.message}`)))
-      response.on('end', () => {
-        const snapshot = Buffer.concat(chunks)
-        const type = response.headers['content-type'] ?? ''
-        // Some cameras label their JPEG wrongly, so a JPEG signature also counts.
-        const isJpeg = snapshot.length > 2 && snapshot[0] === 0xFF && snapshot[1] === 0xD8
-        if (snapshot.length === 0) {
-          finish(new Error('Failed to fetch snapshot: empty response'))
-        } else if (!type.startsWith('image/') && !isJpeg) {
-          finish(new Error(`The snapshot URL did not return an image (Content-Type: ${type || 'none'}).`))
-        } else {
-          finish(undefined, snapshot)
-        }
-      })
-    })
-
-    request.on('error', (error: NodeJS.ErrnoException) => {
-      const certificate = /CERT|SELF_SIGNED|UNABLE_TO_VERIFY/.test(error.code ?? '')
-      finish(new Error(`HTTP snapshot error: ${error.message}${certificate
-        ? '. The camera\'s certificate could not be verified. FFmpeg does not check it: write stillImageSource as "-i <URL>" to fetch it with FFmpeg.'
-        : ''}`))
-    })
-  })
-}
 
 export interface FfmpegSnapshotOptions {
   path: string
@@ -124,5 +56,50 @@ export function fetchFfmpegSnapshot(options: FfmpegSnapshotOptions): Promise<Buf
         reject(new Error(failure ?? 'Failed to fetch snapshot.'))
       }
     })
+  })
+}
+
+// Filtering one picture the plugin already has takes a fraction of a second.
+export const FILTER_TIMEOUT = 10 * 1000
+
+export interface FilterSnapshotOptions {
+  path: string
+  image: Buffer
+  /** The filters and the size, in one -filter:v. */
+  filter: string
+  onStderrLine?: (line: string) => void
+}
+
+/**
+ * The camera's own snapshot through `videoFilter` and the size asked, in one FFmpeg that reads it on
+ * stdin: FFmpeg opens nothing on the network. Rejects when FFmpeg gives no picture, so that an
+ * unfiltered one is never sent for a filtered one.
+ */
+export function filterSnapshot(options: FilterSnapshotOptions): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    // The picture is on stdin, where a "q" to stop would land in it.
+    const run = new FfmpegRun({ path: options.path, args: args.resizeSnapshot(options.filter), quitOnStdin: false, onStderrLine: options.onStderrLine })
+    let failure: string | undefined
+    const deadline = setTimeout(() => {
+      failure = `Filtering the snapshot did not finish within ${FILTER_TIMEOUT / 1000} seconds.`
+      run.kill()
+    }, FILTER_TIMEOUT)
+    const chunks: Array<Buffer> = []
+    run.process.stdout!.on('data', (data: Buffer) => {
+      chunks.push(data)
+    })
+    run.exited.then(({ error }) => {
+      clearTimeout(deadline)
+      const image = Buffer.concat(chunks)
+      if (error) {
+        reject(new Error(`FFmpeg process creation failed: ${error.message}`))
+      } else if (!failure && image.length > 0) {
+        resolve(image)
+      } else {
+        reject(new Error(failure ?? 'FFmpeg gave no filtered snapshot.'))
+      }
+    })
+    // FFmpeg can exit before it reads all of stdin; the runner keeps that EPIPE from crashing Homebridge.
+    run.process.stdin!.end(options.image)
   })
 }

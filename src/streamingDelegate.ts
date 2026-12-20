@@ -129,6 +129,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       videoConfig: this.videoConfig,
       videoProcessor: this.videoProcessor,
       keyframe: () => this.recordingDelegate?.newestKeyframe(),
+      onvif: cameraConfig.onvif,
     })
 
     this.log.debug(this.recording ? 'Recording on' : 'recording off')

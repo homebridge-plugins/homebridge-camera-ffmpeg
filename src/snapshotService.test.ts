@@ -3,6 +3,7 @@ import type { SnapshotRequest } from 'homebridge'
 import type { Logger } from './logger.js'
 import type { PrebufferKeyframe } from './prebuffer.js'
 import type { VideoConfig } from './settings.js'
+import type { FakeSnapshotCamera } from './snapshotServer.test.helper.js'
 
 import { Buffer } from 'node:buffer'
 import { EventEmitter } from 'node:events'
@@ -10,10 +11,12 @@ import { PassThrough } from 'node:stream'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { CAMERA_SNAPSHOT_BACKOFF, CAMERA_SNAPSHOT_KEEP, CameraSnapshot } from './cameraSnapshot.js'
 import { snapshotFeedInput } from './ffmpeg/args.js'
 import { knownCapabilities } from './ffmpeg/capabilities.js'
 import { takeJpegs } from './snapshotFeeder.js'
-import { FETCHED_SNAPSHOT_KEEP, RUNNING_VIDEO_MAX_AGE, SnapshotService } from './snapshotService.js'
+import { JPEG, startSnapshotCamera } from './snapshotServer.test.helper.js'
+import { CAMERA_SNAPSHOT_WAIT, FETCHED_SNAPSHOT_KEEP, RUNNING_VIDEO_MAX_AGE, SnapshotService } from './snapshotService.js'
 
 // Stands in for FFmpeg: a snapshot fetched from the camera, a keyframe decoded from the prebuffer,
 // or a resize, each answering with what it is and the filter it was given; or a snapshot feed,
@@ -29,6 +32,7 @@ interface FakeProcess extends EventEmitter {
 }
 const spawned: Array<FakeProcess> = []
 let failKeyframes = false
+let failFilters = false
 // How long a fetch takes, in (fake) milliseconds.
 let fetchTime = 0
 
@@ -74,6 +78,12 @@ vi.mock('node:child_process', () => ({
     }
     const finish = (): void => {
       const filter = args.includes('-filter:v') ? args[args.indexOf('-filter:v') + 1] : 'none'
+      if (kind(args) === 'resize' && failFilters) {
+        process.stderr.end('[mjpeg] invalid data\n')
+        process.stdout.end()
+        process.emit('close', 1, null)
+        return
+      }
       if (kind(args) === 'keyframe' && failKeyframes) {
         process.stderr.end('[mov,mp4] moov atom not found\n')
         process.stdout.end()
@@ -270,8 +280,11 @@ describe('where the snapshot feed reads the camera', () => {
     expect(snapshotFeedInput({ source: '-i rtsp://camera/main', subSource: '-i rtsp://camera/small', stillImageSource: '-rtsp_transport tcp -i rtsp://camera/still' })).toBe('-rtsp_transport tcp -i rtsp://camera/still')
   })
 
-  it('has no feed for a still image over HTTP, or an input a videoProcessor script picks', () => {
-    expect(snapshotFeedInput({ source: '-i rtsp://camera/main', stillImageSource: 'http://camera/snap.jpg' })).toBeUndefined()
+  it('reads the video of a camera whose own snapshot address is the stillImageSource, for while that fails', () => {
+    expect(snapshotFeedInput({ source: '-i rtsp://camera/main', subSource: '-i rtsp://camera/small', stillImageSource: 'http://camera/snap.jpg' })).toBe('-i rtsp://camera/small')
+  })
+
+  it('has no feed for a still image over HTTP that FFmpeg fetches, or an input a videoProcessor script picks', () => {
     expect(snapshotFeedInput({ source: '-i rtsp://camera/main', stillImageSource: '-i https://admin:secret@camera/snap.jpg' })).toBeUndefined()
     expect(snapshotFeedInput({ source: 'still' })).toBeUndefined()
     expect(snapshotFeedInput({ source: '-i rtsp://camera/main', stillImageSource: 'still' })).toBeUndefined()
@@ -560,16 +573,221 @@ describe('the snapshot feed', () => {
     expect(feeds()).toHaveLength(1)
   })
 
-  it('does not run for a still image over HTTP, or while the prebuffer answers', async () => {
-    const http = service({ stillImageSource: 'http://camera/snap.jpg' })
-    keyframe = { time: Date.now(), fragment: { type: 'moof', header: Buffer.alloc(0), data: Buffer.alloc(0), length: 0 }, mp4: () => Buffer.from('mp4') }
-    const recording = service()
-    for (let poll = 0; poll < 3; poll++) {
-      await ask(http).catch(() => {})
-      await ask(recording)
-      await wait(15000)
-      keyframe!.time = Date.now()
+  it('does not run while the camera\'s own snapshot or the prebuffer answers', async () => {
+    const camera = await startSnapshotCamera()
+    try {
+      const own = service({ stillImageSource: `${camera.base}/snap.jpg` })
+      keyframe = { time: Date.now(), fragment: { type: 'moof', header: Buffer.alloc(0), data: Buffer.alloc(0), length: 0 }, mp4: () => Buffer.from('mp4') }
+      const recording = service()
+      for (let poll = 0; poll < 3; poll++) {
+        expect(await ask(own)).toEqual(JPEG)
+        await ask(recording)
+        await wait(15000)
+        keyframe!.time = Date.now()
+      }
+      own.stop()
+    } finally {
+      await camera.close()
     }
     expect(feeds()).toHaveLength(0)
+  })
+})
+
+describe('the camera\'s own snapshot', () => {
+  let log: Logger
+  let keyframe: PrebufferKeyframe | undefined
+  let camera: FakeSnapshotCamera
+  const scale = `scale='min(640,iw)':'min(360,ih)':force_original_aspect_ratio=decrease`
+  // How the fake camera answers /snap.jpg: with its picture, an error, or slowly.
+  let answer: 'picture' | 'error' | 'slow'
+  const services: Array<SnapshotService> = []
+
+  beforeEach(async () => {
+    spawned.splice(0)
+    failKeyframes = false
+    failFilters = false
+    fetchTime = 0
+    keyframe = undefined
+    answer = 'picture'
+    log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as any
+    camera = await startSnapshotCamera()
+    camera.respond = (request, response) => {
+      if (request.url !== '/snap.jpg' || answer === 'picture') {
+        return false
+      }
+      if (answer === 'error') {
+        response.writeHead(500)
+        response.end()
+        return
+      }
+      setTimeout(() => {
+        response.writeHead(200, { 'Content-Type': 'image/jpeg' })
+        response.end(JPEG)
+      }, 300)
+    }
+  })
+
+  afterEach(async () => {
+    for (const service of services.splice(0)) {
+      service.stop()
+    }
+    vi.useRealTimers()
+    await camera.close()
+  })
+
+  function service(videoConfig: VideoConfig = {}, cameraWait?: number): SnapshotService {
+    const snapshots = new SnapshotService({
+      log,
+      cameraName: 'Cam',
+      videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `${camera.base}/snap.jpg`, ...videoConfig },
+      videoProcessor: 'ffmpeg',
+      keyframe: () => keyframe,
+      cameraWait,
+    })
+    services.push(snapshots)
+    return snapshots
+  }
+
+  const ask = async (snapshots: SnapshotService, request: Partial<SnapshotRequest> = {}): Promise<Buffer> => await snapshots.handleRequest({ width: 640, height: 360, ...request } as SnapshotRequest)
+  const fresh = { time: 0, fragment: { type: 'moof', header: Buffer.alloc(0), data: Buffer.alloc(0), length: 0 }, mp4: () => Buffer.from('fragmented mp4') }
+  const downloads = (): number => camera.requests.filter(request => request.path === '/snap.jpg').length
+
+  it('comes before the prebuffer, and is sent as the camera gives it, without FFmpeg', async () => {
+    keyframe = { ...fresh, time: Date.now() }
+    const snapshots = service()
+    expect(await ask(snapshots)).toEqual(JPEG)
+    expect(await ask(snapshots, { width: 1280, height: 720, reason: PERIODIC })).toEqual(JPEG)
+    expect(spawned).toHaveLength(0)
+    // HomeKit's several sizes at once share one download.
+    expect(downloads()).toBe(1)
+  })
+
+  it('goes through one FFmpeg for videoFilter, with the filter and the size, reading the picture on stdin', async () => {
+    const snapshots = service({ videoFilter: 'hflip' })
+    expect((await ask(snapshots)).toString()).toBe(`resize hflip,${scale}`)
+    expect(spawned.map(process => process.args)).toEqual([['-i', 'pipe:', '-frames:v', '1', '-filter:v', `hflip,${scale}`, '-f', 'image2', '-']])
+    expect(spawned[0]!.input).toBe(JPEG.toString())
+  })
+
+  it('leaves out filters that need the GPU, and sends the picture as it is without others', async () => {
+    expect(await ask(service({ videoFilter: 'scale_vaapi=w=640:h=360' }))).toEqual(JPEG)
+    expect(await ask(service({ videoFilter: 'none' }))).toEqual(JPEG)
+    expect(spawned).toHaveLength(0)
+  })
+
+  it('falls back when the filter fails, rather than send an unfiltered picture', async () => {
+    failFilters = true
+    keyframe = { ...fresh, time: Date.now() }
+    expect((await ask(service({ videoFilter: 'hflip' }))).toString()).toBe(`keyframe hflip,${scale}`)
+  })
+
+  it('falls back to the prebuffer, then to a snapshot from the video, when it fails', async () => {
+    answer = 'error'
+    keyframe = { ...fresh, time: Date.now() }
+    expect((await ask(service())).toString()).toBe(`keyframe ${scale}`)
+    keyframe = undefined
+    expect((await ask(service())).toString()).toBe(`resize ${scale}`)
+    expect(spawned.filter(process => kind(process.args) === 'fetch')[0]!.args).toContain('rtsp://camera/stream')
+  })
+
+  it('races the others when it is slow, and takes the first picture', async () => {
+    answer = 'slow'
+    keyframe = { ...fresh, time: Date.now() }
+    const snapshots = service({}, 50)
+    expect((await ask(snapshots)).toString()).toBe(`keyframe ${scale}`)
+    // Without a picture at hand, the camera's comes before the fetch from the video.
+    keyframe = undefined
+    fetchTime = 2000
+    await new Promise(resolve => setTimeout(resolve, CAMERA_SNAPSHOT_KEEP + 100))
+    expect(await ask(snapshots)).toEqual(JPEG)
+  })
+
+  it('is left alone after 3 failures in a row, tried once after a minute, then after twice as long, with one line each way', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    answer = 'error'
+    const snapshots = service()
+    for (let failure = 0; failure < 3; failure++) {
+      await ask(snapshots)
+    }
+    expect(downloads()).toBe(3)
+    expect(log.info).toHaveBeenCalledTimes(1)
+    expect(log.info).toHaveBeenLastCalledWith('The camera\'s own snapshot failed 3 times in a row (last: Failed to fetch snapshot, HTTP status: 500). Taking snapshots from the video for now, and trying the camera\'s again in 1 minute.', 'Cam')
+
+    // Left alone for a minute.
+    await ask(snapshots)
+    vi.setSystemTime(Date.now() + CAMERA_SNAPSHOT_BACKOFF - 1000)
+    await ask(snapshots)
+    expect(downloads()).toBe(3)
+
+    // One try, which fails: two minutes.
+    vi.setSystemTime(Date.now() + 1000)
+    await ask(snapshots)
+    expect(downloads()).toBe(4)
+    vi.setSystemTime(Date.now() + 2 * CAMERA_SNAPSHOT_BACKOFF - 1000)
+    await ask(snapshots)
+    expect(downloads()).toBe(4)
+    expect(log.info).toHaveBeenCalledTimes(1)
+
+    // It works again.
+    answer = 'picture'
+    vi.setSystemTime(Date.now() + 1000)
+    expect(await ask(snapshots)).toEqual(JPEG)
+    expect(log.info).toHaveBeenLastCalledWith('The camera\'s own snapshot works again.', 'Cam')
+  })
+
+  it('counts a slow answer against it, though its picture is used', async () => {
+    vi.useFakeTimers()
+    const own = new CameraSnapshot({
+      log,
+      cameraName: 'Cam',
+      address: 'http://192.0.2.1/snap.jpg',
+      download: () => new Promise(resolve => setTimeout(resolve, 200, { image: JPEG, type: 'image/jpeg', address: 'http://192.0.2.1/snap.jpg' })),
+    })
+    for (let request = 0; request < 3; request++) {
+      const { image } = own.take(100)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(await image).toEqual(JPEG)
+      await vi.advanceTimersByTimeAsync(CAMERA_SNAPSHOT_KEEP)
+    }
+    expect(own.available()).toBe(false)
+    expect(log.info).toHaveBeenLastCalledWith('The camera\'s own snapshot failed 3 times in a row (last: it took 0.2 seconds). Taking snapshots from the video for now, and trying the camera\'s again in 1 minute.', 'Cam')
+  })
+
+  it('starts no feed for the Homebridge UI while it works, and the feed of the video while it is left alone', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    const snapshots = service({ subSource: '-i rtsp://camera/small' })
+    for (let poll = 0; poll < 4; poll++) {
+      expect(await ask(snapshots)).toEqual(JPEG)
+      await vi.advanceTimersByTimeAsync(15000)
+    }
+    expect(feeds()).toHaveLength(0)
+
+    answer = 'error'
+    for (let poll = 0; poll < 5; poll++) {
+      await ask(snapshots)
+      await vi.advanceTimersByTimeAsync(15000)
+    }
+    expect(feeds().length).toBeGreaterThan(0)
+    expect(feeds()[0]!.args).toContain('rtsp://camera/small')
+  })
+
+  it('is not used once it answers with something that is not a JPEG: FFmpeg fetches the address, as before', async () => {
+    keyframe = { ...fresh, time: Date.now() }
+    camera.respond = (request, response) => {
+      if (request.url !== '/snap.jpg') {
+        return false
+      }
+      response.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=frame' })
+      response.write('--frame\r\n')
+    }
+    const snapshots = service()
+    expect((await ask(snapshots)).toString()).toBe(`resize ${scale}`)
+    expect(spawned[0]!.args.slice(0, 4)).toEqual(['-threads', '1', '-i', `${camera.base}/snap.jpg`])
+    expect(log.info).toHaveBeenCalledWith('Still Image Source answers with an MJPEG video stream, not a JPEG: FFmpeg fetches it from now on.', 'Cam')
+    expect(snapshots.camera.available()).toBe(false)
+  })
+
+  it('waits CAMERA_SNAPSHOT_WAIT for the camera by default', () => {
+    expect(CAMERA_SNAPSHOT_WAIT).toBe(3000)
   })
 })

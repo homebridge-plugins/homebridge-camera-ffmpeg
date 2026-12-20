@@ -64,7 +64,7 @@ export function sensorUUID(hap: ModernHap, accessoryUUID: string): string {
  */
 export class ModernCamera {
   readonly controller: CameraController
-  /** The camera's snapshots: a posted image, the newest keyframe of a running tier, or one from the camera. */
+  /** The camera's snapshots: a posted image, the camera's own, the newest keyframe of a running tier, or one from the camera's video. */
   readonly snapshots: SnapshotService
   /** How the camera talks back, if it does: the Speaker is published for `ffmpeg` and `built-in`. */
   readonly talkback: TalkbackRoute
@@ -128,6 +128,7 @@ export class ModernCamera {
       // takes seconds of the hub's five.
       keyframeMaxAge: RUNNING_VIDEO_MAX_AGE,
       keyframeFrom: 'the newest keyframe HomeKit holds',
+      onvif: cameraConfig.onvif,
     })
 
     const recording = this.videoConfig.recording === true

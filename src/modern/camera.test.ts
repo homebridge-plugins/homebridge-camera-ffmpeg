@@ -21,6 +21,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 
 import { modernPlan } from '../config/modernForm.js'
 import { Logger } from '../logger.js'
+import { JPEG, startSnapshotCamera } from '../snapshotServer.test.helper.js'
 import { LAST_SNAPSHOT_MAX_AGE, ModernCamera, sensorUUID, SNAPSHOT_DEADLINE } from './camera.js'
 import { modernHap } from './gate.js'
 
@@ -344,6 +345,26 @@ describe('the snapshots of a camera in HomeKit\'s newer form', () => {
       expect(await stale).toBe(older)
     } finally {
       vi.useRealTimers()
+    }
+  })
+
+  it('come from the camera\'s own snapshot before the newest keyframe HomeKit holds, also one the camera gives through ONVIF', async () => {
+    const own = await startSnapshotCamera({ auth: { scheme: 'digest' } })
+    try {
+      const keyframe = { movie: Buffer.from('movie'), age: 0, width: 640, height: 360 }
+      const configured = build(config({}, { stillImageSource: `http://admin:S3ntinel@127.0.0.1:${own.port}/snap.jpg` }))
+      const latest = vi.spyOn(configured.camera.controller, 'latestKeyframe').mockReturnValue(keyframe as any)
+      expect(await configured.options.cameraCapabilities.snapshot({ width: 1920, height: 1080, sensorUUID: 'x' }, new AbortController().signal)).toEqual(JPEG)
+      expect(latest).not.toHaveBeenCalled()
+
+      const linked = build(config({ name: 'Gate', onvif: { address: `http://127.0.0.1:${own.port}/onvif/device_service`, username: 'admin', password: 'S3ntinel' } }))
+      const linkedLatest = vi.spyOn(linked.camera.controller, 'latestKeyframe').mockReturnValue(keyframe as any)
+      expect(linked.camera.snapshots.camera.useOnvif(`${own.base}/snap.jpg`)).toBe(true)
+      expect(await linked.options.cameraCapabilities.snapshot({ width: 1920, height: 1080, sensorUUID: 'x' }, new AbortController().signal)).toEqual(JPEG)
+      expect(linkedLatest).not.toHaveBeenCalled()
+      expect(own.requests.filter(request => request.authorization?.startsWith('Digest username="admin"'))).toHaveLength(2)
+    } finally {
+      await own.close()
     }
   })
 

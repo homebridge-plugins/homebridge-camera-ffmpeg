@@ -14,6 +14,7 @@ import { copyTierCommand, FfmpegTierSource } from './modern/tierSource.js'
 import { FfmpegPlatform } from './platform.js'
 import { PreBuffer } from './prebuffer.js'
 import { RecordingDelegate } from './recordingDelegate.js'
+import { JPEG, startSnapshotCamera } from './snapshotServer.test.helper.js'
 import { StreamingDelegate } from './streamingDelegate.js'
 import { openTalkback } from './talkback/open.js'
 
@@ -297,6 +298,26 @@ describe('snapshots', () => {
     await request()
     delegate.snapshots.stop()
     expect(spawned.filter(process => process.args.includes('image2pipe')).map(({ command, args }) => ({ command, args }))).toMatchSnapshot()
+  })
+
+  it('from the camera\'s own snapshot address, through a filter: one FFmpeg that reads the picture, with no network', async () => {
+    const camera = await startSnapshotCamera({ auth: { scheme: 'digest' } })
+    try {
+      const processes = await snapshot({ stillImageSource: `http://admin:S3ntinel@127.0.0.1:${camera.port}/snap.jpg`, videoFilter: 'transpose=1' })
+      expect(processes).toMatchSnapshot()
+      expect(processes[0]!.stdin).toBe(`${JPEG.length} bytes`)
+    } finally {
+      await camera.close()
+    }
+  })
+
+  it('from the camera\'s own snapshot address, without a filter: no FFmpeg', async () => {
+    const camera = await startSnapshotCamera()
+    try {
+      expect(await snapshot({ stillImageSource: `${camera.base}/snap.jpg` })).toEqual([])
+    } finally {
+      await camera.close()
+    }
   })
 
   // A videoProcessor script, as in the Raspberry Pi libcamera example, picks its source by its first argument.

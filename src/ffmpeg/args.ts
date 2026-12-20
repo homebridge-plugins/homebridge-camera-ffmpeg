@@ -421,27 +421,24 @@ export function returnAudioSdp(session: ReturnAudioSession): string {
     }a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:${session.srtpParams}\r\n`
 }
 
+const PLAIN_ADDRESS = /^https?:\/\/\S+$/
+
 /**
- * Decides how to fetch the snapshot. A plain http(s) URL is downloaded directly, which is faster
- * and lighter than FFmpeg. FFmpeg still fetches it when it carries a user name and password,
- * since Node would send them in clear Basic authentication where FFmpeg answers Digest, and
- * when a filter must be applied to the snapshot.
+ * The camera's own snapshot address: `stillImageSource` when it is a plain http or https address,
+ * which the plugin downloads itself, signing in as the camera asks (see snapshotDownload.ts).
  */
-export function snapshotSource(videoConfig: VideoConfig, snapFilter?: string): { url: string } | { ffmpegInput: string } {
-  const source = (videoConfig.stillImageSource || videoConfig.source!).trim()
-  if (!/^https?:\/\/\S+$/.test(source)) {
-    return { ffmpegInput: source }
-  }
-  let url: URL
-  try {
-    url = new URL(source)
-  } catch {
-    return { ffmpegInput: `-i ${source}` }
-  }
-  if (url.username || url.password || snapFilter) {
-    return { ffmpegInput: `-i ${source}` }
-  }
-  return { url: source }
+export function stillImageAddress(videoConfig: VideoConfig): string | undefined {
+  const still = videoConfig.stillImageSource?.trim()
+  return still && PLAIN_ADDRESS.test(still) ? still : undefined
+}
+
+/**
+ * Where a snapshot comes from: the camera's own address, which Node downloads, or an FFmpeg input,
+ * `stillImageSource` in FFmpeg's form, or else the video, `source`.
+ */
+export function snapshotSource(videoConfig: VideoConfig): { address: string } | { ffmpegInput: string } {
+  const address = stillImageAddress(videoConfig)
+  return address ? { address } : { ffmpegInput: (videoConfig.stillImageSource?.trim() || videoConfig.source!).trim() }
 }
 
 /** One JPEG from the source, on stdout. */
@@ -494,12 +491,13 @@ export function keyframeSnapshot(filter?: string): Array<string> {
 
 /**
  * Where the snapshot feed reads the camera: `stillImageSource` when it is video, as for every
- * snapshot, or else the small stream, `subSource`, or else `source`. Undefined when there is
- * nothing to feed from: a still image over HTTP, which a snapshot already downloads in one quick
- * request, or an input without -i, which a videoProcessor script picks itself.
+ * snapshot, or else the small stream, `subSource`, or else `source`. A camera whose own snapshot
+ * address is `stillImageSource` feeds from its video, for while that address fails. Undefined when
+ * there is nothing to feed from: a still image over HTTP in FFmpeg's form, which each snapshot
+ * fetches in one quick request, or an input without -i, which a videoProcessor script picks itself.
  */
 export function snapshotFeedInput(videoConfig: VideoConfig): string | undefined {
-  const still = videoConfig.stillImageSource?.trim()
+  const still = stillImageAddress(videoConfig) ? undefined : videoConfig.stillImageSource?.trim()
   if (still && /(?:^|\s)https?:\/\//i.test(still)) {
     return undefined
   }
@@ -582,7 +580,10 @@ export function copyTier(request: CopyTierRequest): Array<string> {
   ]
 }
 
-/** A snapshot on stdin resized to stdout. */
+/**
+ * A snapshot on stdin resized to stdout. The camera's own snapshot goes through it only for
+ * `videoFilter`, with the filters and the size in one pass.
+ */
 export function resizeSnapshot(resizeFilter?: string): Array<string> {
   return ['-i', 'pipe:', '-frames:v', '1', ...(resizeFilter ? ['-filter:v', resizeFilter] : []), '-f', 'image2', '-']
 }

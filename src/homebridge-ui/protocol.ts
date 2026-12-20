@@ -168,11 +168,15 @@ interface SnapshotTestCommon {
   how: SnapshotFetchedBy
   /** Host and port, never a user name or password. */
   host?: string
+  /** Why FFmpeg fetched a plain picture address: it is not the camera's snapshot, as the plugin then finds too. */
+  handedOver?: string
 }
 
 export type SnapshotTestAnswer
   = | SnapshotTestCommon & {
     ok: true
+    /** How the camera was signed in to, when it asked. */
+    auth?: 'basic' | 'digest'
     /** The picture, base64. */
     image: string
     type: string
