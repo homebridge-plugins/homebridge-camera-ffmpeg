@@ -105,6 +105,11 @@ export function snapshotSource(uri: string, username?: string, password?: string
   return username ? `-i ${withCredentials(uri, username, password)}` : uri
 }
 
+/** An address without the user name and password a camera may have put in it. */
+export function withoutUserInfo(uri: string): string {
+  return uri.replace(/^([a-z][\w+.-]*:\/\/)[^/?#]*@/i, '$1')
+}
+
 /** Whether a topic list offers motion, as the usual RuleEngine/CellMotionDetector/Motion. */
 export function offersMotion(topics: ReadonlyArray<string>): boolean {
   return topics.some(topic => /Motion(?:Alarm)?$/i.test(topic))

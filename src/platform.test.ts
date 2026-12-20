@@ -10,6 +10,7 @@ import process, { execPath } from 'node:process'
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { CameraSnapshot } from './cameraSnapshot.js'
 import { killAllFfmpeg } from './ffmpegRunner.js'
 import { testTrigger } from './homebridge-ui/server/triggerTest.js'
 import { OnvifFailure } from './onvif/client.js'
@@ -599,6 +600,47 @@ describe('the cameras\' own ONVIF events', () => {
     shutdown()
     await new Promise(resolve => setTimeout(resolve, 20))
     expect(onvifConnect).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the snapshot address cameras give through ONVIF', () => {
+  const camera = { name: 'Front Door', videoConfig: { source: '-i rtsp://192.0.2.40/live' } }
+  const address = 'http://192.0.2.40/onvif/device_service'
+
+  beforeEach(() => {
+    onvifConnect.mockClear()
+  })
+
+  function launch(cameraConfig: Record<string, unknown>): { log: any, shutdown: () => void } {
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+    const api: any = { on: vi.fn(), hap: { uuid: { generate: () => 'uuid-1' }, Service: {}, Characteristic: {} } }
+    const platform = new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras: [cameraConfig] } as any, api)
+    ;(platform as any).cachedAccessories.push(accessory)
+    const snapshot = new CameraSnapshot({ log: log as any, cameraName: 'Front Door', onvif: cameraConfig.onvif as any })
+    ;(platform as any).delegates.set(accessory.UUID, { useSnapshot: vi.fn(), snapshots: { camera: snapshot } })
+    platform.didFinishLaunching()
+    return { log, shutdown: () => api.on.mock.calls.find(([event]: [string]) => event === 'shutdown')[1]() }
+  }
+
+  it('is asked at start-up of a camera linked to ONVIF without a stillImageSource, and asked no more at shutdown', async () => {
+    const { shutdown, log } = launch({ ...camera, videoConfig: { ...camera.videoConfig, debug: true }, onvif: { address, username: 'admin', password: 'S3ntinel' } })
+    await vi.waitFor(() => expect(onvifConnect).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(log.info).toHaveBeenCalledWith('[Front Door] Could not take the camera\'s snapshot address from ONVIF (Nothing answered at 192.0.2.40). Trying again in 1 minute.'))
+    shutdown()
+    expect(onvifConnect).toHaveBeenCalledTimes(1)
+  })
+
+  it('is not asked of a camera with a stillImageSource, nor of one that says to ignore it', async () => {
+    for (const config of [
+      { ...camera, videoConfig: { ...camera.videoConfig, stillImageSource: 'http://192.0.2.40/snap.jpg' }, onvif: { address } },
+      { ...camera, onvif: { address, ignoreSnapshot: true } },
+      { ...camera, onvif: { events: false } },
+    ]) {
+      const { shutdown } = launch(config)
+      await new Promise(resolve => setTimeout(resolve, 20))
+      shutdown()
+    }
+    expect(onvifConnect).not.toHaveBeenCalled()
   })
 })
 

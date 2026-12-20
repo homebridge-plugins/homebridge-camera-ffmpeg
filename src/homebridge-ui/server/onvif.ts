@@ -10,6 +10,7 @@ import type { OnvifAddressesAnswer, OnvifCheckAnswer, OnvifConnectAnswer, OnvifE
 import { hidePasswords } from '../../config/secrets.js'
 import { OnvifFailure } from '../../onvif/client.js'
 import { checkAddress, isHost } from '../../onvif/discovery.js'
+import { withoutUserInfo } from '../../onvif/streams.js'
 
 export interface OnvifServiceOptions {
   client: OnvifClient
@@ -63,9 +64,7 @@ export function asError(error: unknown, password?: string): OnvifError {
 }
 
 /** An address without the user name and password a camera may have put in it; the page puts in its own. */
-export function withoutUserInfo(uri: string): string {
-  return uri.replace(/^([a-z][\w+.-]*:\/\/)[^/?#]*@/i, '$1')
-}
+export { withoutUserInfo }
 
 export class OnvifService {
   private searching?: AbortController

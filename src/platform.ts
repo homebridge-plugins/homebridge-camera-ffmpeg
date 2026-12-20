@@ -28,6 +28,7 @@ import { ModernCamera } from './modern/camera.js'
 import { missingForModernCamera, modernHap } from './modern/gate.js'
 import { inUseMessage, refusalMessage, refusedByHapMessage, TALKBACK_NEEDS_FFMPEG_5, tierInUseMessage, tierProblemMessage, unsupportedMessage, VIDEO_FILTER_SNAPSHOTS_ONLY } from './modern/messages.js'
 import { mqttConnection } from './mqttConnection.js'
+import { OnvifSnapshotLookup, wantsOnvifSnapshot } from './onvif/snapshotLookup.js'
 import { mayCarryImage, postedJpeg, readBody } from './postedImage.js'
 import { RUNTIME_FACTS_SCHEMA, runtimeFactsPath, writeRuntimeFacts } from './runtimeFacts.js'
 import { bundledFfmpeg, ffmpegPathString, getVersion, missingBundledFfmpegNotice, PLATFORM_NAME, PLUGIN_NAME, withInputOptions } from './settings.js'
@@ -173,7 +174,9 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
   // The state last published to each streaming topic, ON or OFF.
   private readonly streamingStates: Map<string, string> = new Map()
   /** Each camera's delegate in the standard form, or the camera in HomeKit's newer form. */
-  private readonly delegates: Map<string, Pick<StreamingDelegate, 'useSnapshot'>> = new Map()
+  private readonly delegates: Map<string, Pick<StreamingDelegate, 'useSnapshot' | 'snapshots'>> = new Map()
+  /** The lookups of the snapshot address that cameras linked to ONVIF give. */
+  private readonly snapshotLookups: Array<OnvifSnapshotLookup> = []
   private warnedAboutPostedImages = false
   private httpServer?: http.Server
 
@@ -233,6 +236,9 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       // Each ends its pull point on the camera, so that the camera does not keep it for nothing.
       for (const source of this.eventSources.splice(0)) {
         void source.stop()
+      }
+      for (const lookup of this.snapshotLookups.splice(0)) {
+        void lookup.stop()
       }
       for (const timer of [...this.motionTimers.values(), ...this.doorbellTimers.values()]) {
         clearTimeout(timer)
@@ -831,6 +837,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     }
 
     this.startOnvifEvents()
+    this.startOnvifSnapshots()
 
     if (this.config.mqtt) {
       this.connectMqtt().catch((error: Error) => {
@@ -962,6 +969,33 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
         const source = new OnvifEventSource({ camera: cameraConfig, events: this.cameraEvents(accessory), client: onvifClient, store, log: this.log })
         this.eventSources.push(source)
         source.start()
+      }
+    }).catch((error: Error) => {
+      this.log.error(`Could not load the ONVIF client: ${error.message}`)
+    })
+  }
+
+  /**
+   * Asks each camera linked to ONVIF without a stillImageSource for its snapshot address, in the
+   * background: see OnvifSnapshotLookup. The ONVIF library is loaded only then.
+   */
+  private startOnvifSnapshots(): void {
+    const wanting = this.accessories.flatMap((accessory) => {
+      const cameraConfig = this.cameraConfigs.get(accessory.UUID)
+      const delegate = this.delegates.get(accessory.UUID)
+      return cameraConfig && delegate && wantsOnvifSnapshot(cameraConfig) ? [{ cameraConfig, delegate }] : []
+    })
+    if (wanting.length === 0) {
+      return
+    }
+    import('./onvif/adapter.js').then(({ onvifClient }) => {
+      if (this.shuttingDown) {
+        return
+      }
+      for (const { cameraConfig, delegate } of wanting) {
+        const lookup = new OnvifSnapshotLookup({ camera: cameraConfig, client: onvifClient, snapshot: delegate.snapshots.camera, log: this.log, debug: cameraConfig.videoConfig?.debug })
+        this.snapshotLookups.push(lookup)
+        lookup.start()
       }
     }).catch((error: Error) => {
       this.log.error(`Could not load the ONVIF client: ${error.message}`)

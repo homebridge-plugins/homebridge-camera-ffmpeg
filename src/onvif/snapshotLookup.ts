@@ -1,0 +1,152 @@
+/**
+ * The snapshot address a camera linked to ONVIF gives, for a camera without `stillImageSource`:
+ * asked once at start-up, in the background, of the profile the camera's `onvif` block names (or
+ * the main one), and used as the camera's own snapshot once a JPEG came from it (see
+ * {@link CameraSnapshot}). Nothing waits for it: snapshots come from the video until then.
+ *
+ * A camera that cannot be reached, or whose picture could not be fetched, is asked again later,
+ * waiting twice as long each time. A camera that gives no address, or one whose address is not a
+ * JPEG, is not asked again. `stillImageSource` always comes first, and `onvif.ignoreSnapshot`
+ * turns the lookup off for a camera whose own picture is wrong.
+ */
+import type { CameraSnapshot } from '../cameraSnapshot.js'
+import type { OnvifClient } from './client.js'
+
+import { hidePasswords } from '../config/secrets.js'
+import { atReachedHost, pickMain, withoutUserInfo } from './streams.js'
+
+// Ask again after this long, then twice as long each time, up to the most.
+export const LOOKUP_RETRY = 60 * 1000
+export const LOOKUP_MAX_RETRY = 30 * 60 * 1000
+// How long each call to the camera may take.
+export const LOOKUP_CALL_TIMEOUT = 10 * 1000
+
+export interface OnvifSnapshotCamera {
+  name?: string
+  videoConfig?: { stillImageSource?: unknown }
+  onvif?: unknown
+}
+
+export interface SnapshotLookupLog {
+  info: (message: string, device?: string) => void
+  debug: (message: string, device?: string, alwaysLog?: boolean) => void
+}
+
+function section(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {}
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
+}
+
+/**
+ * Whether the plugin asks a camera for its snapshot address through ONVIF: a link with an
+ * address, no `stillImageSource`, and `onvif.ignoreSnapshot` not on.
+ */
+export function wantsOnvifSnapshot(camera: OnvifSnapshotCamera): boolean {
+  const onvif = section(camera.onvif)
+  const address = text(onvif.address)
+  return address !== undefined && /^https?:\/\/\S+$/i.test(address) && onvif.ignoreSnapshot !== true && text(camera.videoConfig?.stillImageSource) === undefined
+}
+
+function minutes(milliseconds: number): string {
+  const count = Math.round(milliseconds / 60000)
+  return count === 1 ? '1 minute' : `${count} minutes`
+}
+
+export interface OnvifSnapshotLookupOptions {
+  camera: OnvifSnapshotCamera
+  client: OnvifClient
+  snapshot: CameraSnapshot
+  log: SnapshotLookupLog
+  debug?: boolean
+}
+
+export class OnvifSnapshotLookup {
+  private timer?: NodeJS.Timeout
+  private stopped = false
+  private retry = LOOKUP_RETRY
+  private running?: Promise<void>
+
+  constructor(private readonly options: OnvifSnapshotLookupOptions) {}
+
+  /** Asks the camera, in the background. */
+  start(): void {
+    this.schedule(0)
+  }
+
+  /** Asks no more, when Homebridge shuts down. */
+  async stop(): Promise<void> {
+    this.stopped = true
+    clearTimeout(this.timer)
+    await this.running
+  }
+
+  /** The lookup that runs, for tests to wait on. */
+  get settled(): Promise<void> {
+    return this.running ?? Promise.resolve()
+  }
+
+  private schedule(delay: number): void {
+    if (this.stopped) {
+      return
+    }
+    this.timer = setTimeout(() => {
+      this.running = this.lookUp()
+    }, delay)
+    this.timer.unref()
+  }
+
+  private debug(message: string): void {
+    this.options.log.debug(message, this.options.camera.name, this.options.debug)
+  }
+
+  private again(why: string): void {
+    if (this.stopped) {
+      return
+    }
+    this.debug(`Could not take the camera's snapshot address from ONVIF (${why}). Trying again in ${minutes(this.retry)}.`)
+    this.schedule(this.retry)
+    this.retry = Math.min(this.retry * 2, LOOKUP_MAX_RETRY)
+  }
+
+  private async lookUp(): Promise<void> {
+    const onvif = section(this.options.camera.onvif)
+    const address = text(onvif.address)!
+    const password = typeof onvif.password === 'string' ? onvif.password : undefined
+    const hide = (message: string): string => hidePasswords(password ? message.split(password).join('••••••') : message, '••••••')
+    let uri: string | undefined
+    try {
+      const connection = await this.options.client.connect({
+        address,
+        username: text(onvif.username),
+        password,
+        timeout: LOOKUP_CALL_TIMEOUT,
+      })
+      try {
+        const { profiles } = connection.session
+        const named = text(onvif.profile)
+        const profile = named && profiles.some(entry => entry.token === named) ? named : pickMain(profiles)
+        uri = profile ? await connection.snapshotUri(profile) : undefined
+      } finally {
+        await connection.close().catch(() => {})
+      }
+    } catch (error) {
+      this.again(hide((error as Error).message.replace(/\.$/, '')))
+      return
+    }
+    if (this.stopped) {
+      return
+    }
+    if (!uri) {
+      this.debug('The camera gives no snapshot address through ONVIF: snapshots come from the video.')
+      return
+    }
+    const found = withoutUserInfo(atReachedHost(uri, address).uri)
+    const tried = await this.options.snapshot.tryOnvif(found)
+    if (tried.result === 'failed') {
+      this.again(hide(tried.why ?? 'no picture'))
+    }
+  }
+}

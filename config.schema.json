@@ -575,6 +575,11 @@
                 "type": "string",
                 "description": "The ONVIF profile of the stream in Sub Source."
               },
+              "ignoreSnapshot": {
+                "title": "Ignore the Camera's ONVIF Snapshot",
+                "type": "boolean",
+                "description": "Without a Still Image Source, the plugin takes snapshots from the picture address the camera gives through ONVIF, downloaded without FFmpeg, and from the video until it has one. Turn this on for a camera whose picture there is wrong, such as old or too small: snapshots then come from the video."
+              },
               "events": {
                 "title": "Use the Camera's Own Detection",
                 "type": "boolean",
@@ -938,6 +943,7 @@
                 "cameras[].onvif.profile",
                 "cameras[].onvif.subProfile",
                 "cameras[].onvif.deviceId",
+                "cameras[].onvif.ignoreSnapshot",
                 "cameras[].onvif.events",
                 "cameras[].onvif.motion.end",
                 "cameras[].onvif.motion.hold",

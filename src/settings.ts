@@ -107,6 +107,11 @@ export interface OnvifCameraConfig {
   /** The profile tokens of the streams in `source` and `subSource`. */
   profile?: string
   subProfile?: string
+  /**
+   * Leaves out the snapshot address the camera gives through ONVIF, which a camera without
+   * `stillImageSource` otherwise takes its snapshots from: for a camera whose own picture is wrong.
+   */
+  ignoreSnapshot?: boolean
   /** Trigger motion and the doorbell from the camera's events. */
   events?: boolean
   motion?: {

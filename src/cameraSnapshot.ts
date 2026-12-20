@@ -185,6 +185,35 @@ export class CameraSnapshot {
   }
 
   /**
+   * Tries an address the camera gave through ONVIF, with the camera's ONVIF sign-in, and uses it
+   * when a JPEG comes from it. One that answers with something else, or over https with a
+   * certificate Node does not trust, is not the camera's snapshot, and the log says so once.
+   */
+  async tryOnvif(address: string): Promise<{ result: 'used' | 'not-snapshot' | 'failed' | 'configured', why?: string }> {
+    if (this.current?.origin === 'configured' || this.configuredForFfmpeg) {
+      return { result: 'configured' }
+    }
+    try {
+      await this.download(address, {
+        ...(this.onvif && { signIn: { username: this.onvif.username, password: this.onvif.password } }),
+        session: this.session,
+        signal: this.aborts.signal,
+      })
+    } catch (error) {
+      if (error instanceof SnapshotDownloadError && (error.kind === 'not-jpeg' || error.kind === 'certificate')) {
+        this.notTheCameraSnapshot({ address, origin: 'onvif' }, error)
+        return { result: 'not-snapshot' }
+      }
+      return { result: 'failed', why: (error as Error).message.replace(/\.$/, '') }
+    }
+    if (this.aborts.signal.aborted) {
+      return { result: 'failed', why: 'Homebridge is shutting down' }
+    }
+    this.useOnvif(address)
+    return { result: 'used' }
+  }
+
+  /**
    * The camera's snapshot. Requests within CAMERA_SNAPSHOT_KEEP of a download that worked, or while
    * one runs, share it. `slowAfter` is how long a download may take before it counts as a failure,
    * though its picture is still used.
