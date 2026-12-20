@@ -11,9 +11,10 @@ import { PassThrough } from 'node:stream'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { CAMERA_SNAPSHOT_BACKOFF, CAMERA_SNAPSHOT_KEEP, CameraSnapshot, handsToFfmpeg } from './cameraSnapshot.js'
+import { CAMERA_SNAPSHOT_BACKOFF, CAMERA_SNAPSHOT_KEEP, CameraSnapshot, ffmpegAddress, handsToFfmpeg } from './cameraSnapshot.js'
 import { snapshotFeedInput } from './ffmpeg/args.js'
 import { knownCapabilities } from './ffmpeg/capabilities.js'
+import { redactCredentials } from './logger.js'
 import { SnapshotDownloadError } from './snapshotDownload.js'
 import { takeJpegs } from './snapshotFeeder.js'
 import { JPEG, startSnapshotCamera } from './snapshotServer.test.helper.js'
@@ -797,11 +798,17 @@ describe('the camera\'s own snapshot', () => {
       response.writeHead(200, { 'Content-Type': 'text/html' })
       response.end('<html>Sign in</html>')
     }
-    const snapshots = service({}, undefined, { address: 'http://127.0.0.1/onvif/device_service', username: 'admin', password: 'S3ntinel' })
+    const onvif = { address: 'http://127.0.0.1/onvif/device_service', username: 'admin', password: 'S3ntinel' }
+    const snapshots = service({}, undefined, onvif)
     await ask(snapshots)
     expect(snapshots.camera.handedToFfmpeg).toBe(true)
     expect(snapshots.fetchInput()).toBe(`-i ${camera.base.replace('http://', 'http://admin:S3ntinel@')}/snap.jpg`)
     expect(JSON.stringify(vi.mocked(log.info).mock.calls)).not.toContain('S3ntinel')
+    // A password FFmpeg could not read there, and the log could not hide, is not put in.
+    expect(ffmpegAddress(`${camera.base}/snap.jpg`, { ...onvif, password: 'S3n/tinel' })).toBe(`${camera.base}/snap.jpg`)
+    expect(ffmpegAddress(`${camera.base}/snap.jpg`, { ...onvif, password: 'S3n@ti:nel' })).toBe(`${camera.base.replace('http://', 'http://admin:S3n@ti:nel@')}/snap.jpg`)
+    // The log hides the password of what is put in, as every line the plugin logs goes through redactCredentials.
+    expect(redactCredentials(`Snapshot command: ffmpeg ${snapshots.fetchInput()} -i ${ffmpegAddress(`${camera.base}/snap.jpg`, { ...onvif, password: 'S3n@ti:nel' })}`)).not.toMatch(/S3ntinel|S3n@ti|ti:nel/)
   })
 
   it('does not hand FFmpeg the camera\'s ONVIF password for an address whose certificate Node did not trust', async () => {

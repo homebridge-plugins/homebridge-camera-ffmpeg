@@ -92,7 +92,10 @@ export function addressSignIn(address: string, onvif: unknown): SignIn | undefin
  */
 export function ffmpegAddress(address: string, onvif: unknown): string {
   const signIn = addressSignIn(address, onvif)
-  return signIn ? withCredentials(address, signIn.username, signIn.password) : address
+  // Put in as written, as the settings page writes them: only when the address still reads as one,
+  // and the log can hide the password in it.
+  const fits = signIn && !/[\s:/?#@]/.test(signIn.username) && !/[\s/?#]/.test(signIn.password)
+  return fits ? withCredentials(address, signIn.username, signIn.password) : address
 }
 
 /**
