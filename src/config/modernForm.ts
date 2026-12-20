@@ -1,0 +1,277 @@
+/**
+ * HomeKit's newer camera form, for iOS 27 and later, as a camera's config asks for it: which form
+ * the camera takes (`homekitForm`), and the tiers it offers HomeKit (`videoConfig.tiers`), each an
+ * encoding of the camera's picture that one FFmpeg produces while HomeKit wants it.
+ *
+ * What the config alone decides lives here, so the plugin at start-up and the settings page judge a
+ * camera alike: which tiers the plugin can produce, and why a camera that asks for the newer form
+ * stays in the standard one. Whether the running Homebridge has the form is for the plugin to say.
+ *
+ * Runs in the browser and in Node. Keep it free of Node and Homebridge imports.
+ */
+
+/** The forms a camera can take in HomeKit: `legacy`, the standard one, or `modern`, for iOS 27. */
+export const HOMEKIT_FORMS = ['legacy', 'modern'] as const
+export type HomekitForm = typeof HOMEKIT_FORMS[number]
+
+/** The streams a tier can come from: the keys of videoConfig that hold them. */
+export const TIER_STREAMS = ['source', 'subSource'] as const
+export type TierStreamKey = typeof TIER_STREAMS[number]
+
+/** What a camera's stream carries, as the settings page's probe found it. */
+export const TIER_CODECS = ['hevc', 'h264'] as const
+export type TierCodec = typeof TIER_CODECS[number]
+
+/** What HomeKit uses a tier for: live view, HomeKit Secure Video recording, or both. */
+export const TIER_USES = ['view', 'record', 'both'] as const
+export type TierUse = typeof TIER_USES[number]
+
+/** HomeKit's quality classes, as the plugin gives them to a camera's tiers, best first. */
+export type TierQuality = 'high' | 'medium' | 'low'
+
+/** The most tiers a camera offers: Apple asks for three. */
+export const MAX_TIERS = 3
+
+/** One entry of `videoConfig.tiers`, as the settings page writes it. */
+export interface TierSettings {
+  /** The stream the tier comes from. */
+  stream?: TierStreamKey
+  /** What that stream carries: only H.265 (`hevc`) can be passed through. */
+  codec?: TierCodec
+  /**
+   * The H.265 encoder that makes the tier, such as libx265 or hevc_videotoolbox. Without it the
+   * stream is passed through. Encoded tiers come with a later version of the plugin.
+   */
+  encoder?: string
+  /** The picture's size, in pixels: the stream's own when it is passed through. */
+  width?: number
+  height?: number
+  /** Frames a second. */
+  fps?: number
+  /** The average bitrate HomeKit is told, in kbit/s. */
+  bitrate?: number
+  /** The highest bitrate HomeKit is told, in kbit/s; HomeKit's maximum for the size without it. */
+  peakBitrate?: number
+  /**
+   * What HomeKit uses the tier for. Without it a tier is for live view; but HomeKit's newer form
+   * records one tier at least, so when none says it records, the best one does, live view as well.
+   */
+  use?: TierUse
+  /** Keeps the tier running while nobody watches, so a live view of it opens at once. */
+  keepRunning?: boolean
+}
+
+/** A tier the plugin can produce, with what HomeKit is told about it. */
+export interface PlannedTier {
+  /** HomeKit's ID of the tier: its place in the config's list, from 1. */
+  id: number
+  stream: TierStreamKey
+  /** How the plugin makes it. Only `copy` in this version: the camera's H.265 passed through. */
+  production: 'copy'
+  width: number
+  height: number
+  fps: number
+  bitrate: number
+  peakBitrate?: number
+  use: TierUse
+  keepRunning: boolean
+  quality: TierQuality
+}
+
+export type TierProblemCode
+  = | 'notObject'
+    | 'streamUnknown'
+    | 'streamMissing'
+    | 'streamTwice'
+    | 'codecUnknown'
+    | 'needsEncoding'
+    | 'sizeInvalid'
+    | 'fpsInvalid'
+    | 'bitrateInvalid'
+    | 'peakBitrateInvalid'
+    | 'useUnknown'
+    | 'keepRunningRecorded'
+    | 'viewOnly'
+    | 'tooMany'
+
+/** Why a tier of the list cannot be used as it is written. */
+export interface TierProblem {
+  /** The tier's place in `videoConfig.tiers`, from 0. */
+  index: number
+  code: TierProblemCode
+  /** The value the problem is about, where that helps. */
+  detail?: string
+  /** Whether the tier is left out; otherwise only the setting named is ignored. */
+  dropped: boolean
+}
+
+/**
+ * Why a camera that asks for the newer form stays in the standard one, as far as its config says:
+ * it lists no tiers, none of them can be produced, or it has neither a motion sensor nor a
+ * doorbell, one of which HomeKit's newer form needs to start a recording.
+ */
+export type ModernRefusal = 'tiersMissing' | 'noUsableTier' | 'noTrigger'
+
+export interface ModernPlan {
+  /** The tiers the plugin can produce, in the config's order. */
+  tiers: Array<PlannedTier>
+  problems: Array<TierProblem>
+  /** Set when the camera stays in the standard form. */
+  refusal?: ModernRefusal
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** The form a camera takes: `modern` only when it says exactly that; anything else is the standard form. */
+export function homekitFormOf(camera: unknown): HomekitForm {
+  return isObject(camera) && camera.homekitForm === 'modern' ? 'modern' : 'legacy'
+}
+
+/** A number as the plugin reads one from the config: a number, or text that is one. */
+function numberOf(value: unknown): number | undefined {
+  const parsed = typeof value === 'string' && value.trim() !== '' ? Number(value) : value
+  return typeof parsed === 'number' && Number.isFinite(parsed) ? parsed : undefined
+}
+
+function positiveInteger(value: unknown): number | undefined {
+  const number = numberOf(value)
+  return number !== undefined && Number.isInteger(number) && number > 0 ? number : undefined
+}
+
+/** The best tier first: the most pixels, then the higher bitrate, as HomeKit ranks them. */
+function better(a: Pick<PlannedTier, 'width' | 'height' | 'bitrate'>, b: Pick<PlannedTier, 'width' | 'height' | 'bitrate'>): number {
+  return (b.width * b.height - a.width * a.height) || (b.bitrate - a.bitrate)
+}
+
+const QUALITIES: Record<number, Array<TierQuality>> = {
+  1: ['high'],
+  2: ['high', 'low'],
+  3: ['high', 'medium', 'low'],
+}
+
+/**
+ * The tiers of a camera's config the plugin can produce, and why it leaves the others out. A tier
+ * the plugin cannot produce yet, one that needs encoding, is left out with the reason.
+ */
+export function plannedTiers(camera: unknown): { tiers: Array<PlannedTier>, problems: Array<TierProblem> } {
+  const videoConfig = isObject(camera) && isObject(camera.videoConfig) ? camera.videoConfig : {}
+  const list = Array.isArray(videoConfig.tiers) ? videoConfig.tiers as Array<unknown> : []
+  const problems: Array<TierProblem> = []
+  const tiers: Array<Omit<PlannedTier, 'quality' | 'use'> & { use?: TierUse }> = []
+  const usedStreams = new Set<string>()
+
+  list.forEach((entry, index) => {
+    const drop = (code: TierProblemCode, detail?: string): void => {
+      problems.push({ index, code, detail, dropped: true })
+    }
+    if (!isObject(entry)) {
+      drop('notObject')
+      return
+    }
+    if (tiers.length >= MAX_TIERS) {
+      drop('tooMany')
+      return
+    }
+    const stream = entry.stream
+    if (!(TIER_STREAMS as ReadonlyArray<unknown>).includes(stream)) {
+      drop('streamUnknown', String(stream))
+      return
+    }
+    const streamKey = stream as TierStreamKey
+    const input = videoConfig[streamKey]
+    if (typeof input !== 'string' || input.trim() === '') {
+      drop('streamMissing', streamKey)
+      return
+    }
+    if (!(TIER_CODECS as ReadonlyArray<unknown>).includes(entry.codec)) {
+      drop('codecUnknown', String(entry.codec))
+      return
+    }
+    if (entry.codec !== 'hevc' || (entry.encoder !== undefined && entry.encoder !== '')) {
+      drop('needsEncoding', String(entry.encoder || entry.codec))
+      return
+    }
+    const width = positiveInteger(entry.width)
+    const height = positiveInteger(entry.height)
+    if (width === undefined || height === undefined) {
+      drop('sizeInvalid', `${String(entry.width)}x${String(entry.height)}`)
+      return
+    }
+    const fps = numberOf(entry.fps)
+    if (fps === undefined || fps <= 0 || fps > 60) {
+      drop('fpsInvalid', String(entry.fps))
+      return
+    }
+    const bitrate = positiveInteger(entry.bitrate)
+    if (bitrate === undefined) {
+      drop('bitrateInvalid', String(entry.bitrate))
+      return
+    }
+    // Two tiers passed through from one stream would be the same video, from two connections to the camera.
+    if (usedStreams.has(streamKey)) {
+      drop('streamTwice', streamKey)
+      return
+    }
+    let peakBitrate: number | undefined
+    if (entry.peakBitrate !== undefined) {
+      peakBitrate = positiveInteger(entry.peakBitrate)
+      if (peakBitrate === undefined || peakBitrate < bitrate) {
+        problems.push({ index, code: 'peakBitrateInvalid', detail: String(entry.peakBitrate), dropped: false })
+        peakBitrate = undefined
+      }
+    }
+    let use: TierUse | undefined
+    if (entry.use !== undefined) {
+      if ((TIER_USES as ReadonlyArray<unknown>).includes(entry.use)) {
+        use = entry.use as TierUse
+      } else {
+        problems.push({ index, code: 'useUnknown', detail: String(entry.use), dropped: false })
+      }
+    }
+    let keepRunning = entry.keepRunning === true
+    if (keepRunning && use === 'record') {
+      // A tier only recorded has no viewer to keep it for; the prebuffer keeps it running.
+      problems.push({ index, code: 'keepRunningRecorded', dropped: false })
+      keepRunning = false
+    }
+    usedStreams.add(streamKey)
+    tiers.push({ id: index + 1, stream: streamKey, production: 'copy', width, height, fps, bitrate, ...(peakBitrate !== undefined ? { peakBitrate } : {}), use, keepRunning })
+  })
+
+  // HomeKit's newer form records from one tier at least, even while recording is off, which only
+  // declines each recording. Unless a tier says it records, the best one does, as HomeKit records
+  // the best it is given; the others are for live view.
+  const ranked = [...tiers].sort(better)
+  const recorded = tiers.some(tier => tier.use === 'both' || tier.use === 'record')
+  if (!recorded && ranked[0]?.use === 'view') {
+    problems.push({ index: ranked[0].id - 1, code: 'viewOnly', dropped: false })
+  }
+  const qualities = QUALITIES[tiers.length] ?? []
+  const planned = tiers.map((tier): PlannedTier => ({
+    ...tier,
+    use: !recorded && tier === ranked[0] ? 'both' : tier.use ?? 'view',
+    quality: qualities[ranked.indexOf(tier)],
+  }))
+  return { tiers: planned, problems }
+}
+
+/**
+ * Whether a camera's config lets it take HomeKit's newer form, the tiers it would offer, and the
+ * problems with the tiers it lists. Only for a camera that asks for the form; the running
+ * Homebridge must have it too.
+ */
+export function modernPlan(camera: unknown): ModernPlan {
+  const { tiers, problems } = plannedTiers(camera)
+  const listed = isObject(camera) && isObject(camera.videoConfig) && Array.isArray(camera.videoConfig.tiers) && camera.videoConfig.tiers.length > 0
+  let refusal: ModernRefusal | undefined
+  if (!listed) {
+    refusal = 'tiersMissing'
+  } else if (tiers.length === 0) {
+    refusal = 'noUsableTier'
+  } else if (!isObject(camera) || (camera.motion !== true && camera.doorbell !== true)) {
+    refusal = 'noTrigger'
+  }
+  return { tiers, problems, refusal }
+}

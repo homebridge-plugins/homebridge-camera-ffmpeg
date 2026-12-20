@@ -128,6 +128,29 @@ describe('the plugin\'s own settings, over the block of every shared config and 
   })
 })
 
+describe('the HomeKit camera type', () => {
+  const draftOf = (camera: Record<string, unknown>): ReturnType<typeof loadConfig> => loadConfig([{ platform: 'Camera-ffmpeg', cameras: [camera] }])
+  const control = CONTROLS['recording.homekitForm']
+
+  it('is the standard one unless the camera says modern, and writes no key for it', () => {
+    const plain = draftOf({ name: 'A', videoConfig: { source: '-i x' } })
+    expect(control.read(cameraList(plain)[0]!)).toBe('legacy')
+    const modern = control.write(plain, 0, 'modern')
+    expect(cameraList(modern)[0]).toEqual({ name: 'A', videoConfig: { source: '-i x' }, homekitForm: 'modern' })
+    expect(control.read(cameraList(modern)[0]!)).toBe('modern')
+    expect(cameraList(control.write(modern, 0, 'legacy'))[0]).toEqual({ name: 'A', videoConfig: { source: '-i x' } })
+  })
+
+  it('keeps a value the plugin does not know as it was found', () => {
+    for (const value of ['auto', 'Modern', 1, null]) {
+      const camera = cameraList(draftOf({ name: 'A', homekitForm: value }))[0]!
+      expect(control.usable(camera), String(value)).toBe(false)
+      expect(control.read(camera), String(value)).toBe('legacy')
+    }
+    expect(control.usable(cameraList(draftOf({ name: 'A', homekitForm: 'legacy' }))[0]!)).toBe(true)
+  })
+})
+
 describe('settings the page does not show', () => {
   it('are the ones config.schema.json does not list', () => {
     const schema = JSON.parse(readFileSync(new URL('../../config.schema.json', import.meta.url), 'utf8'))
@@ -219,7 +242,7 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
   { tab: 'Motion & Doorbell', control: 'Send Test Motion, Ring Test Doorbell', keys: [], none: 'send an event to the running plugin as the saved config allows; write no key' },
   { tab: 'Recording', control: 'Record with HomeKit Secure Video', keys: ['videoConfig.recording'], by: ['recording.recording'] },
   { tab: 'Recording', control: 'Start clips a few seconds before the event', keys: ['videoConfig.prebuffer'], by: ['recording.prebuffer'] },
-  { tab: 'Recording', control: 'HomeKit camera type', keys: ['homekitForm'], none: 'HomeKit\'s newer camera form comes in 4.5.0; until then the key is kept as written' },
+  { tab: 'Recording', control: 'HomeKit camera type', keys: ['homekitForm'], by: ['recording.homekitForm'] },
   { tab: 'Snapshots', control: 'Where still pictures come from', keys: ['videoConfig.stillImageSource'], by: ['snapshots.still'] },
   { tab: 'Snapshots', control: 'Use the Camera\'s Address', keys: ['videoConfig.stillImageSource'], by: ['snapshots.still'] },
   { tab: 'Snapshots', control: 'Test Snapshot', keys: [], none: 'tests; writes no key' },
@@ -272,8 +295,8 @@ describe('the control map', () => {
     const covered = MAP.filter(row => 'by' in row).length
     const left = MAP.filter(row => 'none' in row && row.keys.length > 0).map(row => row.control)
     // Controls with keys that no entry writes yet, each for a later milestone.
-    expect(left).toEqual(['HomeKit camera type'])
-    expect(covered).toBe(65)
+    expect(left).toEqual([])
+    expect(covered).toBe(66)
   })
 })
 

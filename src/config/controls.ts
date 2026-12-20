@@ -12,11 +12,13 @@
  * Runs in the browser and in Node. Keep it free of Node and Homebridge imports.
  */
 import type { OnvifTopicRule } from '../onvif/topics.js'
+import type { HomekitForm } from './modernForm.js'
 import type { ConfigDraft, ConfigPath } from './patch.js'
 import type { SourceFields, UrlSource } from './sourceParser.js'
 import type { TalkbackSettings, TalkbackType } from './talkback.js'
 
 import { splitArgs } from '../ffmpeg/splitArgs.js'
+import { HOMEKIT_FORMS, homekitFormOf } from './modernForm.js'
 import { cameraList, NEW_BLOCK, originalAt, platformBlock, removeValue, setValue, valueAt } from './patch.js'
 import { parseSource, serializeSource, transportOf, withTransport } from './sourceParser.js'
 import { TALKBACK_TYPES, talkbackSet } from './talkback.js'
@@ -721,12 +723,27 @@ function motionEnd(): Control<MotionEndChoice> {
   }))
 }
 
+/**
+ * The form the camera takes in HomeKit: the standard one by default, which writes no key, or
+ * HomeKit's newer form for iOS 27. A value the plugin does not know is kept as it was found.
+ */
+function homekitForm(): Control<HomekitForm> {
+  const path: ConfigPath = ['homekitForm']
+  return owned<HomekitForm>({
+    paths: [path],
+    read: homekitFormOf,
+    write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value === 'legacy' ? undefined : value),
+    usable: camera => valueIn(camera, path) === undefined || HOMEKIT_FORMS.includes(valueIn(camera, path) as HomekitForm),
+    others: camera => HOMEKIT_FORMS.filter(form => form !== homekitFormOf(camera)),
+  })
+}
+
 // Settings the page does not show.
 
 /** The keys of a camera the plugin reads, by section, as config.schema.json lists them. */
 const CAMERA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   '': new Set(['name', 'manufacturer', 'model', 'serialNumber', 'firmwareRevision', 'motion', 'doorbell', 'switches', 'motionTimeout', 'motionDoorbell', 'ffmpegMotionDetection', 'ffmpegMotionSensitivity', 'videoConfig', 'mqtt', 'onvif', 'template', 'homekitForm']),
-  'videoConfig': new Set(['source', 'subSource', 'stillImageSource', 'returnAudioTarget', 'talkback', 'maxStreams', 'maxWidth', 'maxHeight', 'maxFPS', 'maxBitrate', 'forceMax', 'vcodec', 'acodec', 'packetSize', 'videoFilter', 'encoderOptions', 'mapvideo', 'mapaudio', 'audio', 'debug', 'debugReturn', 'recording', 'prebuffer']),
+  'videoConfig': new Set(['source', 'subSource', 'stillImageSource', 'returnAudioTarget', 'talkback', 'maxStreams', 'maxWidth', 'maxHeight', 'maxFPS', 'maxBitrate', 'forceMax', 'vcodec', 'acodec', 'packetSize', 'videoFilter', 'encoderOptions', 'mapvideo', 'mapaudio', 'audio', 'debug', 'debugReturn', 'recording', 'prebuffer', 'tiers']),
   'videoConfig.talkback': new Set(['type', 'host', 'port', 'username', 'password', 'channel', 'https']),
   'mqtt': new Set(Object.values(MQTT_KEYS).flat()),
   'onvif': new Set(['address', 'username', 'password', 'deviceId', 'profile', 'subProfile', 'events', 'motion', 'doorbell']),
@@ -736,8 +753,7 @@ const CAMERA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
 
 /**
  * The settings of a camera the page does not know, such as keys of other plugins or of a later
- * version, with where they are. They are kept as they are. `homekitForm` is reserved for a later
- * release and counts as known.
+ * version, with where they are. They are kept as they are.
  */
 export function unknownSettings(camera: unknown): Array<{ path: Array<string>, value: unknown }> {
   const found: Array<{ path: Array<string>, value: unknown }> = []
@@ -813,6 +829,7 @@ export const CONTROLS = {
   'motion.onvif.hold': linkedOnly(number(['onvif', 'motion', 'hold'], [20, 60], 30)),
   'recording.recording': flag(['videoConfig', 'recording']),
   'recording.prebuffer': flag(['videoConfig', 'prebuffer']),
+  'recording.homekitForm': homekitForm(),
   'snapshots.still': sourceText('stillImageSource'),
   'advanced.debug': flag(['videoConfig', 'debug']),
   'advanced.debugReturn': flag(['videoConfig', 'debugReturn']),
@@ -820,7 +837,7 @@ export const CONTROLS = {
   'advanced.subSource': sourceText('subSource'),
   'advanced.videoFilter': text(['videoConfig', 'videoFilter'], 'hflip'),
   'advanced.vcodec': text(['videoConfig', 'vcodec'], 'libx264'),
-} satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize> | Control<SoundFormat> | Control<OnvifBlock> | Control<TopicRules> | Control<MotionEndChoice> | Control<Speaker>>
+} satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize> | Control<SoundFormat> | Control<OnvifBlock> | Control<TopicRules> | Control<MotionEndChoice> | Control<Speaker> | Control<HomekitForm>>
 
 export type ControlId = keyof typeof CONTROLS
 

@@ -55,6 +55,7 @@ Each camera is published as its own accessory instead of through the Homebridge 
 - `firmwareRevision`: Set the firmware revision for display in the Home app. (Default: current plugin version)
 - `onvif`: The camera's link to ONVIF, and its own motion and doorbell events. See [ONVIF Parameters](#onvif-parameters).
 - `template`: The camera model the settings page set this camera up from, such as `reolink/rlc-410w`. The settings page writes it and shows it on the Camera tab as "Set up from"; the plugin does not read it.
+- `homekitForm`: The form the camera takes in HomeKit: `legacy`, the standard one, which works with every Apple device, or `modern`, HomeKit's newer camera form for iOS 27, which needs `tiers` in `videoConfig`. See [HomeKit's Newer Camera Form](#homekits-newer-camera-form-ios-27). (Default: `legacy`)
 
 #### Config Example with Manufacturer and Model Set
 
@@ -104,6 +105,7 @@ Each camera is published as its own accessory instead of through the Homebridge 
 - `recording`: Enables HomeKit Secure Video recording for this camera. HomeKit records when the camera's motion sensor or doorbell is triggered, so also enable `motion` or `doorbell` and a way to trigger it (the camera's own detection through ONVIF, switches, MQTT, HTTP or FFmpeg motion detection). Requires a home hub and an iCloud+ plan. (Default: `false`)
 - `prebuffer`: Keeps reading the camera stream in the background, so recordings start a few seconds before the motion or doorbell event. This runs one extra FFmpeg process per camera while recording is on in the Home app. Only used with `recording`. (Default: `false`)
 - `debugReturn`: Includes debugging output from the FFmpeg used for return audio in the Homebridge log, and with `talkback`, each step of talking to the camera. (Default: `false`)
+- `tiers`: The encodings of the camera's picture it offers HomeKit in its newer form, when `homekitForm` is `modern`. See [HomeKit's Newer Camera Form](#homekits-newer-camera-form-ios-27).
 
 #### More Complicated Example
 
@@ -277,6 +279,50 @@ What else to know:
 - **No talking back.** The UI's live view sends no sound to the camera. Since the UI watches from the machine that runs Homebridge, a live view to that machine never takes the camera's speaker, so the Home app can still talk through the camera while the UI watches. The Home app on the Mac that runs Homebridge watches from that machine too, and cannot talk through the camera.
 - **A tab in the background keeps streaming.** The UI ends a live view when it is stopped or its window or tab is closed, not when the tab is only hidden; FFmpeg keeps running until then.
 - **`streamTopic`** counts the UI's live views as viewers, as the Home app's.
+
+### HomeKit's Newer Camera Form (iOS 27)
+
+iOS 27 brings a newer form of HomeKit camera, which HAP-NodeJS 2.4 and Homebridge 2.6 support. A camera in it offers HomeKit its video in tiers, each a stream of H.265 at one size, and HomeKit does the rest: every viewer at home and from away shares the tier's one FFmpeg, views from away go over WebRTC, and HomeKit Secure Video records and uploads from the tiers, with no recording FFmpeg of the plugin's. A camera takes it only when you ask for it with `"homekitForm": "modern"`; without that, it stays in the standard form, as before.
+
+**Every Apple device and home hub in the home must be on iOS, iPadOS, tvOS or HomePod software 27 or later.** HomeKit does not fall back to the standard form for an older device, and Homebridge cannot see which versions your devices run: a device on an older version cannot use the camera.
+
+What a camera needs:
+
+- Homebridge 2.6 or later, with HAP-NodeJS 2.4. With an older Homebridge, the camera stays in the standard form, and the log says so.
+- H.265 from the camera: this version passes the camera's own H.265 through and encodes nothing. A camera that sends only H.264 stays in the standard form.
+- A motion sensor (`motion`) or a doorbell (`doorbell`): HomeKit starts its recordings at their events. Recording services are always published in this form, because without them HomeKit offers no view from away; with `recording` off, the camera declines each recording.
+- `tiers` in `videoConfig`, which the settings page fills in from the camera's streams.
+
+Each entry of `tiers`:
+
+- `stream`: `source` or `subSource`, the stream the tier comes from. Each stream gives one tier.
+- `codec`: what the camera sends on it: `hevc` (H.265), the only one passed through, or `h264`.
+- `width`, `height`, `fps`: the stream's size and frame rate.
+- `bitrate`: the average bitrate HomeKit is told, in kbit/s. Apple's highest are 5000 for 4K, 3000 for 2K, 1800 for 1080p, 800 for 720p and 190 for 640x360; a stream well above what its tier states can start rough. An Apple Watch viewing from away plays only a camera whose lowest tier states 225 or less.
+- `peakBitrate`: the highest bitrate HomeKit is told, in kbit/s; Apple's highest for the size without it.
+- `use`: `view` for live view, `record` for HomeKit Secure Video, or `both`. Without it a tier is for live view; when no tier records, the best one records as well, since this form always records from one.
+- `keepRunning`: keeps the tier's FFmpeg running while nobody watches, so a live view opens at once. Leave it off at first: it is a connection to the camera that never ends.
+
+```json
+{
+  "name": "Porch",
+  "motion": true,
+  "homekitForm": "modern",
+  "videoConfig": {
+    "source": "-rtsp_transport tcp -i rtsp://user:password@192.168.1.21/stream1",
+    "subSource": "-rtsp_transport tcp -i rtsp://user:password@192.168.1.21/stream2",
+    "audio": true,
+    "recording": true,
+    "prebuffer": true,
+    "tiers": [
+      { "stream": "source", "codec": "hevc", "width": 1920, "height": 1080, "fps": 20, "bitrate": 1800, "use": "both" },
+      { "stream": "subSource", "codec": "hevc", "width": 640, "height": 360, "fps": 15, "bitrate": 180, "use": "view" }
+    ]
+  }
+}
+```
+
+Set the camera itself to a keyframe every second or two, with its "smart" codec (H.265+, Smart Codec and the like) off, and its bitrates within Apple's: a copied stream is sent as the camera makes it.
 
 ### Audio from a USB Microphone or Webcam
 

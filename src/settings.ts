@@ -3,6 +3,7 @@ import type { Buffer } from 'node:buffer'
 import type { PlatformAccessory, PlatformIdentifier, PlatformName, SRTPCryptoSuites } from 'homebridge'
 import type { Type } from 'pick-port'
 
+import type { HomekitForm, TierSettings } from './config/modernForm.js'
 import type { TalkbackSettings } from './config/talkback.js'
 import type { FfmpegRun } from './ffmpegRunner.js'
 import type { OnvifTopicRule } from './onvif/topics.js'
@@ -83,6 +84,12 @@ export interface CameraConfig {
   mqtt?: MqttCameraConfig
   videoConfig?: VideoConfig
   onvif?: OnvifCameraConfig
+  /**
+   * The form the camera takes in HomeKit: `legacy`, the standard one, which works with every Apple
+   * device, or `modern`, HomeKit's newer form for iOS 27, from `videoConfig.tiers`. Without it, or
+   * with any other value, the standard one.
+   */
+  homekitForm?: HomekitForm
 }
 
 /**
@@ -116,6 +123,7 @@ export interface OnvifCameraConfig {
   }
 }
 
+export type { HomekitForm, TierSettings }
 export type { OnvifTopicRule }
 export type { TalkbackSettings }
 
@@ -144,6 +152,8 @@ export interface VideoConfig {
   debugReturn?: boolean
   recording?: boolean
   prebuffer?: boolean
+  /** The tiers a camera in HomeKit's newer form offers, written by the settings page from its probe. */
+  tiers?: Array<TierSettings>
 }
 
 export interface MqttCameraConfig {

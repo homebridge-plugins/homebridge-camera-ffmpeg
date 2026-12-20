@@ -76,6 +76,40 @@ describe('the talkback block', () => {
   })
 })
 
+describe('the keys of HomeKit\'s newer camera form', () => {
+  const camera = (settings: Record<string, unknown>, tiers?: unknown): unknown => ({
+    platform: file.pluginAlias,
+    cameras: [{ name: 'A', ...settings, videoConfig: { source: '-i x', subSource: '-i y', ...(tiers === undefined ? {} : { tiers }) } }],
+  })
+  const tier = { stream: 'source', codec: 'hevc', width: 1920, height: 1080, fps: 30, bitrate: 1800 }
+
+  it('takes either form, and tiers as the settings page writes them', () => {
+    expect(errors(camera({ homekitForm: 'legacy' }))).toEqual([])
+    expect(errors(camera({ homekitForm: 'modern' }, [
+      { ...tier, peakBitrate: 2000, use: 'both' },
+      { stream: 'subSource', codec: 'hevc', width: 640, height: 360, fps: 15, bitrate: 180, use: 'view', keepRunning: true },
+    ]))).toEqual([])
+    expect(errors(camera({}, [{ ...tier, codec: 'h264', fps: 12.5 }]))).toEqual([])
+  })
+
+  it('refuses what the plugin cannot read', () => {
+    expect(errors(camera({ homekitForm: 'auto' }))).not.toEqual([])
+    expect(errors(camera({}, [{ ...tier, stream: 'stillImageSource' }]))).not.toEqual([])
+    expect(errors(camera({}, [{ ...tier, codec: 'av1' }]))).not.toEqual([])
+    expect(errors(camera({}, [{ ...tier, use: 'snapshot' }]))).not.toEqual([])
+    expect(errors(camera({}, [{ ...tier, width: 0 }]))).not.toEqual([])
+    expect(errors(camera({}, [{ ...tier, fps: 0 }]))).not.toEqual([])
+    expect(errors(camera({}, [{ ...tier, width: undefined }]))).not.toEqual([])
+    expect(errors(camera({}, [tier, tier, tier, tier]))).not.toEqual([])
+  })
+
+  it('gives the form no default to write', () => {
+    const properties = (file.schema.cameras as Schema & { items: { properties: Record<string, Schema> & { videoConfig: { properties: { tiers: Schema } } } } }).items.properties
+    expect(JSON.stringify(properties.homekitForm)).not.toContain('"default"')
+    expect(JSON.stringify(properties.videoConfig.properties.tiers)).not.toContain('"default"')
+  })
+})
+
 describe('every control, over every camera shared in docs/_configs and a few more (RT-6)', () => {
   for (const [id, control] of Object.entries(CONTROLS) as Array<[string, Control<unknown>]>) {
     it(`${id}: a valid camera stays valid, and nothing new is wrong with any other`, () => {

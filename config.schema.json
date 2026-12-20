@@ -361,6 +361,121 @@
                 "required": true,
                 "default": false,
                 "description": "Keeps reading the camera stream while recording is on in the Home app, so recordings start a few seconds before the motion or doorbell event. This runs one extra FFmpeg process per camera."
+              },
+              "tiers": {
+                "title": "Tiers (HomeKit's Newer Camera Form)",
+                "type": "array",
+                "maxItems": 3,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "stream": {
+                      "title": "Stream",
+                      "type": "string",
+                      "required": true,
+                      "oneOf": [
+                        {
+                          "title": "Source",
+                          "enum": [
+                            "source"
+                          ]
+                        },
+                        {
+                          "title": "Sub Source",
+                          "enum": [
+                            "subSource"
+                          ]
+                        }
+                      ],
+                      "description": "The stream the tier comes from."
+                    },
+                    "codec": {
+                      "title": "The Stream's Video",
+                      "type": "string",
+                      "required": true,
+                      "oneOf": [
+                        {
+                          "title": "H.265 (HEVC)",
+                          "enum": [
+                            "hevc"
+                          ]
+                        },
+                        {
+                          "title": "H.264",
+                          "enum": [
+                            "h264"
+                          ]
+                        }
+                      ],
+                      "description": "What the camera sends on that stream. Only H.265 is passed through; a tier of H.264 video needs encoding, which a later version of the plugin brings."
+                    },
+                    "width": {
+                      "title": "Width",
+                      "type": "integer",
+                      "required": true,
+                      "minimum": 1,
+                      "description": "The stream's width in pixels."
+                    },
+                    "height": {
+                      "title": "Height",
+                      "type": "integer",
+                      "required": true,
+                      "minimum": 1,
+                      "description": "The stream's height in pixels."
+                    },
+                    "fps": {
+                      "title": "Frames per Second",
+                      "type": "number",
+                      "required": true,
+                      "exclusiveMinimum": 0,
+                      "maximum": 60
+                    },
+                    "bitrate": {
+                      "title": "Bitrate",
+                      "type": "integer",
+                      "required": true,
+                      "minimum": 1,
+                      "description": "The average bitrate HomeKit is told, in kbit/s. Apple's highest are 1800 for 1080p, 800 for 720p and 190 for 640x360; an Apple Watch viewing from away plays only a camera whose lowest tier states 225 or less."
+                    },
+                    "peakBitrate": {
+                      "title": "Peak Bitrate",
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "The highest bitrate HomeKit is told, in kbit/s. Leave blank for Apple's highest for the size."
+                    },
+                    "use": {
+                      "title": "Use",
+                      "type": "string",
+                      "oneOf": [
+                        {
+                          "title": "Live view",
+                          "enum": [
+                            "view"
+                          ]
+                        },
+                        {
+                          "title": "Recording",
+                          "enum": [
+                            "record"
+                          ]
+                        },
+                        {
+                          "title": "Live view and recording",
+                          "enum": [
+                            "both"
+                          ]
+                        }
+                      ],
+                      "description": "Leave blank for live view. When no tier records, the best one records as well."
+                    },
+                    "keepRunning": {
+                      "title": "Keep Running",
+                      "type": "boolean",
+                      "description": "Keeps the tier's FFmpeg running while nobody watches, so a live view of it opens at once, at the cost of a connection to the camera that never ends."
+                    }
+                  }
+                },
+                "description": "The encodings of the camera's picture it offers HomeKit in its newer form, best first. The settings page fills them in from the camera's streams. Only read when HomeKit Camera Type is Modern."
               }
             }
           },
@@ -609,6 +724,25 @@
             "title": "Set Up From",
             "type": "string",
             "description": "The camera model the settings page set this camera up from. The settings page writes it; the plugin does not read it."
+          },
+          "homekitForm": {
+            "title": "HomeKit Camera Type",
+            "type": "string",
+            "oneOf": [
+              {
+                "title": "Standard: works with every Apple device",
+                "enum": [
+                  "legacy"
+                ]
+              },
+              {
+                "title": "Modern (iOS 27): every Apple device and home hub must be on version 27 or later",
+                "enum": [
+                  "modern"
+                ]
+              }
+            ],
+            "description": "HomeKit's newer camera form passes the camera's H.265 video through in tiers, with live view from away over WebRTC and HomeKit Secure Video recorded by Homebridge itself. It needs Homebridge 2.6 or later, the Tiers below, and a motion sensor or doorbell; otherwise the camera stays Standard and the log says why. Clips recorded before are hidden while it is on and come back when it is off. Takes effect when Homebridge restarts."
           }
         }
       }
@@ -666,6 +800,35 @@
                 },
                 "cameras[].videoConfig.recording",
                 "cameras[].videoConfig.prebuffer"
+              ]
+            },
+            {
+              "key": "cameras[]",
+              "type": "section",
+              "title": "HomeKit Camera Type (iOS 27)",
+              "expandable": true,
+              "expanded": false,
+              "items": [
+                {
+                  "type": "help",
+                  "helpvalue": "Modern needs every Apple device and home hub in the home on iOS, iPadOS, tvOS or HomePod software 27 or later: Homebridge cannot see their versions, and devices on older versions cannot use the camera. Plugin Settings lists the H.265 encoders of this computer; this version passes the camera's own H.265 through and encodes nothing."
+                },
+                "cameras[].homekitForm",
+                {
+                  "key": "cameras[].videoConfig.tiers",
+                  "type": "array",
+                  "items": [
+                    "cameras[].videoConfig.tiers[].stream",
+                    "cameras[].videoConfig.tiers[].codec",
+                    "cameras[].videoConfig.tiers[].width",
+                    "cameras[].videoConfig.tiers[].height",
+                    "cameras[].videoConfig.tiers[].fps",
+                    "cameras[].videoConfig.tiers[].bitrate",
+                    "cameras[].videoConfig.tiers[].peakBitrate",
+                    "cameras[].videoConfig.tiers[].use",
+                    "cameras[].videoConfig.tiers[].keepRunning"
+                  ]
+                }
               ]
             },
             {
