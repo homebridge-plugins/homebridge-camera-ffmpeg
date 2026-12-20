@@ -1,6 +1,6 @@
 import type { Buffer } from 'node:buffer'
 
-import type { CameraController, CameraControllerCapabilitiesOptions, CameraKeyframe, CameraProblem, CameraVideoTier, Service as Hap24Service, MultiTierStreamingDelegate, TierStream } from '@homebridge/hap-nodejs'
+import type { CameraController, CameraControllerCapabilitiesOptions, CameraKeyframe, CameraProblem, CameraSnapshotRequest, CameraVideoTier, Service as Hap24Service, MultiTierStreamingDelegate, TierStream } from '@homebridge/hap-nodejs'
 import type { PlatformAccessory, Service } from 'homebridge'
 
 import type { PlannedTier, TierQuality } from '../config/modernForm.js'
@@ -30,6 +30,12 @@ export interface ModernCameraOptions {
   /** What makes each tier; FFmpeg passing the camera's H.265 through without it. */
   tierSource?: (tier: PlannedTier) => TierSource
 }
+
+/** How long a hub's snapshot waits for a picture from the camera before the last one sent answers it. */
+export const SNAPSHOT_DEADLINE = 4.5 * 1000
+
+/** How old the last picture sent may be, to answer a snapshot that comes too late. */
+export const LAST_SNAPSHOT_MAX_AGE = 30 * 1000
 
 /** The video sensor's UUID: from the accessory's, so it stays the same across restarts. */
 export function sensorUUID(hap: ModernHap, accessoryUUID: string): string {
@@ -62,6 +68,8 @@ export class ModernCamera {
   private streaming = false
   private problems?: Disposable
   private keyframeHolder?: { movie: Buffer, key: object }
+  /** The last picture sent at each size, as `widthxheight`, for a snapshot that comes too late. */
+  private readonly lastSnapshots = new Map<string, { image: Buffer, time: number }>()
 
   /**
    * Builds the camera's controller. It throws as HAP-NodeJS's constructor does, for a camera it
@@ -111,7 +119,7 @@ export class ModernCamera {
     const best = tiers.reduce((a, b) => (b.width * b.height > a.width * a.height ? b : a))
     const capabilities: CameraControllerCapabilitiesOptions = {
       cameraCapabilities: {
-        snapshot: async request => await this.snapshots.handleRequest(request),
+        snapshot: async request => await this.snapshot(request),
         streaming: { delegate },
         videoSensors: [{
           uuid: sensorUUID(hap, accessory.UUID),
@@ -213,6 +221,40 @@ export class ModernCamera {
       return
     }
     await source.start(stream, signal)
+  }
+
+  /**
+   * The picture for a hub's snapshot. A hub waits about five seconds: when a picture from the
+   * camera takes longer than SNAPSHOT_DEADLINE, the last one sent at that size answers instead,
+   * while it is at most LAST_SNAPSHOT_MAX_AGE old, and the slow one answers the next request.
+   * Without one, the request waits for the camera.
+   */
+  private async snapshot(request: CameraSnapshotRequest): Promise<Buffer> {
+    const size = `${request.width}x${request.height}`
+    const fresh = this.snapshots.handleRequest(request).then((image) => {
+      this.lastSnapshots.set(size, { image, time: Date.now() })
+      return image
+    })
+    const last = this.lastSnapshots.get(size)
+    if (!last || Date.now() - last.time > LAST_SNAPSHOT_MAX_AGE) {
+      return await fresh
+    }
+    // A failure after the deadline is the next request's to see.
+    fresh.catch(() => {})
+    let timer: NodeJS.Timeout | undefined
+    const late = new Promise<undefined>((resolve) => {
+      timer = setTimeout(resolve, SNAPSHOT_DEADLINE, undefined)
+    })
+    try {
+      const image = await Promise.race([fresh, late])
+      if (image) {
+        return image
+      }
+    } finally {
+      clearTimeout(timer)
+    }
+    this.log.debug(`The snapshot is taking longer than ${SNAPSHOT_DEADLINE / 1000} seconds: sending the last one, ${((Date.now() - last.time) / 1000).toFixed(1)} seconds old.`, this.cameraName, this.videoConfig.debug)
+    return last.image
   }
 
   /** HomeKit's newest keyframe of the camera, as the snapshot service reads one. */

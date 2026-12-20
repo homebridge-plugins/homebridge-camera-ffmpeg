@@ -328,7 +328,7 @@ What else to know:
 
 - **Talking back** is not yet available in this form: the camera has no speaker in HomeKit, and `returnAudioTarget` and `talkback` are not used.
 - **Settings of the standard form's live view**, such as `vcodec`, `maxWidth`, `maxFPS`, `maxBitrate`, `encoderOptions` and `maxStreams`, do not apply: the tiers say what HomeKit gets. `videoFilter` applies to snapshots only.
-- **Snapshots** come from the newest keyframe of a running tier, up to 10 seconds old, decoded at the size asked; otherwise as in the standard form.
+- **Snapshots** come from the newest keyframe of a running tier, up to 10 seconds old, decoded at the size asked; otherwise as in the standard form. A snapshot from the camera that takes longer than 4.5 seconds is answered with the last one sent at that size, if it is at most 30 seconds old, since a hub waits about 5 seconds.
 - **Changing form** keeps the accessory, its motion sensor and doorbell, and the automations that use them. Clips recorded in one form are hidden while the camera is in the other.
 - **Going back to a Homebridge older than 2.6**: set `homekitForm` back to `legacy` and restart first. An older Homebridge lists the newer form's services of a cached camera with nothing behind them until it is updated again.
 

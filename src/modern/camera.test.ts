@@ -18,7 +18,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 
 import { modernPlan } from '../config/modernForm.js'
 import { Logger } from '../logger.js'
-import { ModernCamera, sensorUUID } from './camera.js'
+import { LAST_SNAPSHOT_MAX_AGE, ModernCamera, sensorUUID, SNAPSHOT_DEADLINE } from './camera.js'
 import { modernHap } from './gate.js'
 
 // A camera in HomeKit's newer form on HAP-NodeJS 2.4's own camera controller, driven through its API.
@@ -228,6 +228,55 @@ describe('the snapshots of a camera in HomeKit\'s newer form', () => {
     const posted = Buffer.from([0xFF, 0xD8, 0xFF, 0xD9])
     built.camera.useSnapshot(posted)
     expect(await built.options.cameraCapabilities.snapshot({ width: 1920, height: 1080, sensorUUID: 'x' }, new AbortController().signal)).toBe(posted)
+  })
+
+  it('are the last one sent at that size when the camera takes too long, while it is recent', async () => {
+    const built = build(config())
+    vi.useFakeTimers()
+    try {
+      const first = Buffer.from('first')
+      const slow = Buffer.from('slow')
+      let finish: (image: Buffer) => void = () => {}
+      const handle = vi.spyOn(built.camera.snapshots, 'handleRequest')
+        .mockResolvedValueOnce(first)
+        .mockImplementationOnce(async () => await new Promise<Buffer>((resolve) => {
+          finish = resolve
+        }))
+      const snapshot = (width: number, height: number): Promise<Buffer> => built.options.cameraCapabilities.snapshot({ width, height, sensorUUID: 'x' }, new AbortController().signal)
+
+      expect(await snapshot(1920, 1080)).toBe(first)
+      const late = snapshot(1920, 1080)
+      let answered: Buffer | undefined
+      void late.then((image) => {
+        answered = image
+      })
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_DEADLINE - 100)
+      expect(answered).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(100)
+      expect(answered).toBe(first)
+      // The slow picture, when it comes, is the one the next late request gets.
+      finish(slow)
+      await vi.advanceTimersByTimeAsync(0)
+      handle.mockImplementationOnce(async () => await new Promise<Buffer>(() => {}))
+      const next = snapshot(1920, 1080)
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_DEADLINE)
+      expect(await next).toBe(slow)
+
+      // Another size, or a last picture too old, waits for the camera.
+      const other = Buffer.from('other')
+      handle.mockImplementationOnce(async () => await new Promise<Buffer>(resolve => setTimeout(resolve, 8000, other)))
+      const otherSize = snapshot(640, 360)
+      await vi.advanceTimersByTimeAsync(8000)
+      expect(await otherSize).toBe(other)
+      await vi.advanceTimersByTimeAsync(LAST_SNAPSHOT_MAX_AGE + 1)
+      const older = Buffer.from('older')
+      handle.mockImplementationOnce(async () => await new Promise<Buffer>(resolve => setTimeout(resolve, 8000, older)))
+      const stale = snapshot(640, 360)
+      await vi.advanceTimersByTimeAsync(8000)
+      expect(await stale).toBe(older)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   // A camera's stream as the camera sends it, played in real time: 640x360 H.265 at 15 frames a
