@@ -537,6 +537,13 @@ export function snapshotFeed(input: string, filter?: string, passthrough: '-fps_
 /** The bitrate of a tier's sound in HomeKit's newer camera form, in kbit/s: Opus, one channel. */
 export const TIER_SOUND_KBPS = 24
 
+/**
+ * libopus's complexity for a tier's sound, of 0 to 10. With the FFmpeg that comes with the plugin,
+ * a minute of mono sound at TIER_SOUND_KBPS, low delay, took 0.62 s of CPU at the default 10, 0.56 s
+ * at 5 and 0.20 s at 4, on every tier with sound for as long as it runs.
+ */
+export const TIER_OPUS_COMPLEXITY = 4
+
 /** One tier of HomeKit's newer camera form, made from the camera's own H.265, passed through. */
 export interface CopyTierRequest {
   /** The camera's stream, as the config writes it. */
@@ -573,7 +580,8 @@ export function copyTier(request: CopyTierRequest): Array<string> {
     'copy',
     // Without mapaudio, a camera that sends no sound gives a tier without it, which HomeKit takes.
     ...(request.sound
-      ? ['-map', request.mapaudio || '0:a:0?', '-codec:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20', '-ar', '48000', '-ac', '1', '-b:a', `${TIER_SOUND_KBPS * 1000}`]
+      // libopus has taken its complexity as -compression_level since well before FFmpeg 4.4.
+      ? ['-map', request.mapaudio || '0:a:0?', '-codec:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20', '-compression_level', `${TIER_OPUS_COMPLEXITY}`, '-ar', '48000', '-ac', '1', '-b:a', `${TIER_SOUND_KBPS * 1000}`]
       : ['-an']),
     '-sn',
     '-dn',
