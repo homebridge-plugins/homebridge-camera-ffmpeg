@@ -39,10 +39,12 @@ function hostOf(address: unknown): string | undefined {
 function whereFrom(camera: unknown, value: string, source: StillSource, ignoresOnvif: boolean): Array<string> {
   switch (source) {
     case 'address': {
-      // The camera's own sign-in, or its ONVIF one on the same host: said only when it is there.
-      const own = /^https?:\/\/[^/?#]*@/i.test(value.trim())
+      // The address's own sign-in, or else the camera's ONVIF one on the same host.
+      if (/^https?:\/\/[^/?#]*@/i.test(value.trim())) {
+        return [t.fromAddress, t.fromAddressOwnSignIn]
+      }
       const onvifHost = isLinked(camera) && hostOf(value) !== undefined && hostOf(value) === hostOf(valueIn(camera, ['onvif', 'address']))
-      return own || onvifHost ? [t.fromAddress, t.fromAddressSignIn] : [t.fromAddress]
+      return onvifHost ? [t.fromAddress, t.fromAddressOnvifSignIn] : [t.fromAddress]
     }
     case 'custom':
       return [FFMPEG_ADDRESS.test(value.trim()) ? t.fromCustomAddress : t.fromCustom]

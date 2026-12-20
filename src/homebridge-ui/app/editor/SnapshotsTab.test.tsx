@@ -50,7 +50,7 @@ describe('the Snapshots tab', () => {
     await page.type(page.field(t.addressLabel), 'http://192.168.1.21/snap.jpg')
     expect(from()).toBe(t.fromAddress)
     await page.type(page.field(t.addressLabel), 'http://admin:pw@192.168.1.21/snap.jpg')
-    expect(from()).toBe(t.fromAddress + t.fromAddressSignIn)
+    expect(from()).toBe(t.fromAddress + t.fromAddressOwnSignIn)
     await page.click(radio(t.custom))
     expect(from()).toBe(t.fromCustomAddress)
     await page.type(page.field(t.customLabel), '-rtsp_transport tcp -i rtsp://192.168.1.21/sub')
@@ -77,7 +77,7 @@ describe('the Snapshots tab', () => {
     // A picture address on the ONVIF host signs in with the camera's ONVIF user name and password.
     await page.click(radio(t.address))
     await page.type(page.field(t.addressLabel), 'http://192.168.1.21/snap.jpg')
-    expect(from()).toBe(t.fromAddress + t.fromAddressSignIn)
+    expect(from()).toBe(t.fromAddress + t.fromAddressOnvifSignIn)
     expect(page.root.querySelector('input[role="switch"]')).toBeNull()
     await page.type(page.field(t.addressLabel), 'http://192.168.1.99/snap.jpg')
     expect(from()).toBe(t.fromAddress)
