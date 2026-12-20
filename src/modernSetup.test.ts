@@ -110,8 +110,9 @@ describe('a camera that asks for HomeKit\'s newer form', () => {
     const services = serviceNames(hap, accessory)
     expect(services).toEqual(expect.arrayContaining([...MODERN, 'CameraRecordingManagement', 'Microphone', 'MotionSensor']))
     expect(services).not.toContain(LEGACY)
-    expect(services).not.toContain('Speaker')
-    expect(log.info).toHaveBeenCalledWith(expect.stringMatching(/^\[Porch\] In HomeKit's newer camera form, with 2 tiers\. Every Apple device and home hub in the home must be on version 27 or later.*Talking back is not yet available/))
+    // Speaker and TelevisionSpeaker share a UUID, which the names above cannot tell apart.
+    expect(accessory.getService(hap.Service.Speaker)).toBeUndefined()
+    expect(log.info).toHaveBeenCalledWith('[Porch] In HomeKit\'s newer camera form, with 2 tiers. Every Apple device and home hub in the home must be on version 27 or later to use this camera. The camera has no speaker in HomeKit, as it has no way to talk back.')
     expect(log.info).toHaveBeenCalledWith('[Porch] videoFilter applies only to snapshots in HomeKit\'s newer form: the tiers pass the camera\'s video through as it is.')
     expect(log.warn).not.toHaveBeenCalled()
 
@@ -124,6 +125,19 @@ describe('a camera that asks for HomeKit\'s newer form', () => {
     // Motion still reaches its sensor.
     platform.cameraEvents(accessory).reportMotion(true)
     expect(accessory.getService(hap.Service.MotionSensor)!.getCharacteristic(hap.Characteristic.MotionDetected).value).toBe(true)
+  })
+
+  it('has a speaker in HomeKit when it has a way to talk back, saying which', async () => {
+    const { hap } = await hap24()
+    const ffmpeg = setUp(hap, camera({}, { returnAudioTarget: '-f rtp rtp://192.0.2.10:5656' }))
+    expect(ffmpeg.accessory.getService(hap.Service.Speaker)).toBeDefined()
+    expect(ffmpeg.log.info).toHaveBeenCalledWith(expect.stringMatching(/^\[Porch\] In HomeKit's newer camera form, with 2 tiers\. .* Viewers talk through returnAudioTarget, one at a time\.$/))
+    const tplink = setUp(hap, camera({ name: 'Yard' }, { talkback: { type: 'tplink' } }))
+    expect(tplink.accessory.getService(hap.Service.Speaker)).toBeDefined()
+    expect(tplink.log.info).toHaveBeenCalledWith(expect.stringMatching(/^\[Yard\] In HomeKit's newer camera form, .* Viewers talk through the camera's speaker \(tplink\), one at a time\.$/))
+    // A talkback block the plugin cannot use talks back to nothing, as in the standard form.
+    const unknown = setUp(hap, camera({ name: 'Shed' }, { talkback: { type: 'reolink' } }))
+    expect(unknown.accessory.getService(hap.Service.Speaker)).toBeUndefined()
   })
 
   it('stays in the standard form with the HAP-NodeJS Homebridge 2.5 brings, saying why', async () => {

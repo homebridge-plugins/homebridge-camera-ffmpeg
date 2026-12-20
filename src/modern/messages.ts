@@ -1,4 +1,5 @@
 import type { ModernRefusal, TierProblem, TierProblemCode } from '../config/modernForm.js'
+import type { TalkbackRoute } from '../config/talkback.js'
 
 // What the log says at start-up about a camera that asks for HomeKit's newer form.
 
@@ -50,10 +51,14 @@ export function refusedByHapMessage(error: unknown): string {
   return `HAP-NodeJS refused the camera in its newer form: ${error instanceof Error ? error.message : String(error)} ${STANDARD}`
 }
 
-/** That the camera is in HomeKit's newer form, and what that asks of the home. */
-export function inUseMessage(tiers: number): string {
-  return `In HomeKit's newer camera form, with ${tiers} ${tiers === 1 ? 'tier' : 'tiers'}. Every Apple device and home hub in the home must be on version 27 or later to use this camera. `
-    + 'Talking back is not yet available in this form, so the camera has no speaker in HomeKit.'
+/** That the camera is in HomeKit's newer form, what that asks of the home, and how it talks back. */
+export function inUseMessage(tiers: number, talkback: TalkbackRoute): string {
+  const speaker = talkback.way === 'ffmpeg'
+    ? 'Viewers talk through returnAudioTarget, one at a time.'
+    : talkback.way === 'built-in'
+      ? `Viewers talk through the camera's speaker (${talkback.target.type}), one at a time.`
+      : 'The camera has no speaker in HomeKit, as it has no way to talk back.'
+  return `In HomeKit's newer camera form, with ${tiers} ${tiers === 1 ? 'tier' : 'tiers'}. Every Apple device and home hub in the home must be on version 27 or later to use this camera. ${speaker}`
 }
 
 /** That videoFilter changes only the snapshots of a camera whose tiers pass its video through. */

@@ -436,7 +436,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     }
     const modern = camera
     this.api.on(APIEvent.SHUTDOWN, () => modern.stop())
-    this.log.info(inUseMessage(plan.tiers.length), name)
+    this.log.info(inUseMessage(plan.tiers.length, modern.talkback), name)
     if (cameraConfig.videoConfig?.videoFilter) {
       this.log.info(VIDEO_FILTER_SNAPSHOTS_ONLY, name)
     }

@@ -4,14 +4,18 @@ import type { CameraController, CameraControllerCapabilitiesOptions, CameraKeyfr
 import type { PlatformAccessory, Service } from 'homebridge'
 
 import type { PlannedTier, TierQuality } from '../config/modernForm.js'
+import type { TalkbackRoute } from '../config/talkback.js'
 import type { Logger } from '../logger.js'
 import type { CameraConfig, VideoConfig } from '../settings.js'
 import type { SnapshotKeyframe } from '../snapshotService.js'
 import type { ModernHap } from './gate.js'
+import type { OpenVoiceRoute, VoiceRoute } from './speaker.js'
 import type { TierSource } from './tierSource.js'
 
+import { talkbackRoute } from '../config/talkback.js'
 import { TIER_SOUND_KBPS } from '../ffmpeg/args.js'
 import { RUNNING_VIDEO_MAX_AGE, SnapshotService } from '../snapshotService.js'
+import { FfmpegVoiceRoute, ModernSpeaker } from './speaker.js'
 import { copyTierCommand, FfmpegTierSource } from './tierSource.js'
 
 export interface ModernCameraOptions {
@@ -29,6 +33,8 @@ export interface ModernCameraOptions {
   doorbell?: Service
   /** What makes each tier; FFmpeg passing the camera's H.265 through without it. */
   tierSource?: (tier: PlannedTier) => TierSource
+  /** What plays a viewer's voice; FFmpeg by the camera's talk-back route without it. */
+  voiceRoute?: OpenVoiceRoute
 }
 
 /** How long a hub's snapshot waits for a picture from the camera before the last one sent answers it. */
@@ -47,13 +53,16 @@ export function sensorUUID(hap: ModernHap, accessoryUUID: string): string {
  * capabilities block, one video sensor with the camera's tiers, and HomeKit Secure Video recorded by
  * HAP-NodeJS from those tiers.
  *
- * The camera takes no talking back yet: its streaming delegate has no `talkbackStarted`, so
- * HAP-NodeJS publishes no Speaker. The constructor marks where it goes.
+ * A camera with a talk-back route, `returnAudioTarget` or `talkback`, has a Speaker in HomeKit:
+ * its streaming delegate takes each viewer who talks ({@link ModernSpeaker}). Without one, the
+ * delegate has no `talkbackStarted`, whose presence alone would publish a Speaker.
  */
 export class ModernCamera {
   readonly controller: CameraController
   /** The camera's snapshots: a posted image, the newest keyframe of a running tier, or one from the camera. */
   readonly snapshots: SnapshotService
+  /** How the camera talks back, if it does: the Speaker is published for `ffmpeg` and `built-in`. */
+  readonly talkback: TalkbackRoute
   /** Called when HomeKit starts or stops watching or recording the camera. */
   onStreamingChange?: (streaming: boolean) => void
 
@@ -63,6 +72,7 @@ export class ModernCamera {
   private readonly hap: ModernHap
   private readonly accessoryUUID: string
   private readonly sources = new Map<number, TierSource>()
+  private readonly speaker?: ModernSpeaker
   private readonly views = new Set<string>()
   private recordings = 0
   private streaming = false
@@ -113,10 +123,14 @@ export class ModernCamera {
     const recording = this.videoConfig.recording === true
     const delegate: MultiTierStreamingDelegate = {
       tierDemandStarted: (stream, signal) => this.tierDemandStarted(stream, signal),
-      // Talking back goes here, in a later version of the plugin: a `talkbackStarted(talker)` that
-      // answers a sink whose `write(packet)` takes the viewer's Opus in RTP and plays it through the
-      // camera's speaker, as talkback/ does for the standard form. Until then there is none, and so
-      // no Speaker in HomeKit: its presence alone would publish one.
+    }
+    this.talkback = talkbackRoute(cameraConfig)
+    const route = this.talkback
+    if (route.way === 'ffmpeg' || route.way === 'built-in') {
+      const open = options.voiceRoute ?? ((after: Promise<void>): VoiceRoute => new FfmpegVoiceRoute({ cameraName: this.cameraName, log, videoProcessor, videoConfig: this.videoConfig, route, after }))
+      const speaker = new ModernSpeaker({ cameraName: this.cameraName, log, debug: this.videoConfig.debugReturn, open })
+      this.speaker = speaker
+      delegate.talkbackStarted = talker => speaker.talkerStarted(talker)
     }
     const best = tiers.reduce((a, b) => (b.width * b.height > a.width * a.height ? b : a))
     const capabilities: CameraControllerCapabilitiesOptions = {
@@ -180,13 +194,14 @@ export class ModernCamera {
   }
 
   /**
-   * Stops listening and the snapshot feed, when Homebridge shuts down or the camera is not used
-   * after all. The tiers' FFmpeg end with their demands, or with Homebridge.
+   * Stops listening, the snapshot feed and the speaker, when Homebridge shuts down or the camera is
+   * not used after all. The tiers' FFmpeg end with their demands, or with Homebridge.
    */
   stop(): void {
     this.problems?.[Symbol.dispose]()
     this.problems = undefined
     this.snapshots.stop()
+    this.speaker?.stop()
   }
 
   /**

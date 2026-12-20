@@ -3,6 +3,7 @@ import type { PlatformAccessory } from 'homebridge'
 
 import type { CameraConfig } from '../settings.js'
 import type { ModernHap } from './gate.js'
+import type { VoiceRoute } from './speaker.js'
 import type { TierSource } from './tierSource.js'
 
 import { Buffer } from 'node:buffer'
@@ -13,6 +14,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import * as hap24 from '@homebridge/hap-nodejs'
+import { CameraReporter } from '@homebridge/hap-nodejs/dist/lib/camera/diagnostics/CameraReporter.js'
+import { SessionTalkback } from '@homebridge/hap-nodejs/dist/lib/camera/session/SessionTalkback.js'
 import ffmpegForHomebridge from 'ffmpeg-for-homebridge'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -57,7 +60,7 @@ function config(settings: Record<string, unknown> = {}, videoConfig: Record<stri
 }
 
 /** The camera on a new accessory, as the platform sets it up, with HAP-NodeJS's options to it kept. */
-function build(cameraConfig: CameraConfig, extra: { tierSource?: (tier: any) => TierSource, videoProcessor?: string } = {}): Built {
+function build(cameraConfig: CameraConfig, extra: { tierSource?: (tier: any) => TierSource, videoProcessor?: string, voiceRoute?: (after: Promise<void>) => VoiceRoute } = {}): Built {
   let options: CameraControllerCapabilitiesOptions | undefined
   const hap = { ...modernHap(hap24 as any)! } as ModernHap
   hap.CameraController = class extends hap24.CameraController {
@@ -88,6 +91,7 @@ function build(cameraConfig: CameraConfig, extra: { tierSource?: (tier: any) => 
     doorbell,
     // The FFmpeg given makes the tiers; without it, the test sees each start.
     tierSource: extra.tierSource ?? (extra.videoProcessor ? undefined : () => ({ start: stream => void starts.push(stream) })),
+    voiceRoute: extra.voiceRoute,
   })
   camera.start()
   accessory.configureController(camera.controller as any)
@@ -207,6 +211,55 @@ describe('a camera in HomeKit\'s newer form', () => {
     report(refused)
     await vi.waitFor(() => expect(built.log.warn).toHaveBeenCalledTimes(4))
     expect(built.log.warn.mock.calls[3]![0]).toMatch(/video tier 1 .* must be H\.265/)
+  })
+
+  it('has a speaker with a way to talk back, and plays one viewer\'s voice at a time through it, as HAP-NodeJS hands it over', async () => {
+    const opened: Array<{ packets: Array<number>, closed: boolean }> = []
+    const voiceRoute = (): VoiceRoute => {
+      const record = { packets: [] as Array<number>, closed: false }
+      opened.push(record)
+      return { write: packet => void record.packets.push(packet.readUInt16BE(2)), close: () => void (record.closed = true), closed: Promise.resolve() }
+    }
+    const built = build(config({}, { returnAudioTarget: '-f rtp rtp://192.0.2.10:5656' }), { voiceRoute })
+    expect(built.accessory.getService(hap24.Service.Speaker as any)).toBeDefined()
+    expect(built.camera.talkback).toMatchObject({ way: 'ffmpeg' })
+    const delegate = built.options.cameraCapabilities.streaming.delegate
+    expect(typeof delegate.talkbackStarted).toBe('function')
+    publish(built)
+
+    // Each viewer's talkback as HAP-NodeJS runs it for a session, its problems on the camera's channel.
+    const reporter = new CameraReporter(() => ({ accessoryUUID: built.accessory.UUID, accessoryInformation: built.accessory.getService(hap24.Service.AccessoryInformation as any) } as any))
+    const viewer = (name: string): { write: (sequence: number) => boolean, end: () => void } => {
+      const stack: Array<() => void> = []
+      const talkback = new SessionTalkback({ defer: release => void stack.push(release), ended: () => false, reporter, sensorUUID: 'x', session: `multi-tier session ${name}`, sessionIdentifier: name, start: talker => delegate.talkbackStarted?.(talker) })
+      const packet = (sequence: number): Buffer => Buffer.from([0x80, 110, sequence >> 8, sequence & 0xFF, 0, 0, 0, 0, 0, 0, 0, 1, 0xFC])
+      return { write: sequence => talkback.write(packet(sequence)), end: () => stack.splice(0).reverse().forEach(release => release()) }
+    }
+    const first = viewer('A')
+    const second = viewer('B')
+    expect(first.write(1)).toBe(true)
+    expect(second.write(100)).toBe(true)
+    first.write(2)
+    expect(opened.map(route => route.packets)).toEqual([[1, 2]])
+    first.end()
+    second.write(101)
+    expect(opened.map(route => [route.packets, route.closed])).toEqual([[[1, 2], true], [[101], false]])
+    built.camera.stop()
+    expect(opened[1]!.closed).toBe(true)
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(built.log.warn).not.toHaveBeenCalled()
+    expect(built.log.error).not.toHaveBeenCalled()
+  })
+
+  it('has no speaker without a way to talk back, or with a talkback block it cannot use', () => {
+    for (const videoConfig of [{}, { talkback: { type: 'reolink' } }, { talkback: { https: false } }]) {
+      const built = build(config({ name: `Shed ${JSON.stringify(videoConfig)}` }, videoConfig))
+      expect(built.accessory.getService(hap24.Service.Speaker as any)).toBeUndefined()
+      expect('talkbackStarted' in built.options.cameraCapabilities.streaming.delegate).toBe(false)
+    }
+    const tplink = build(config({ name: 'Yard' }, { talkback: { type: 'tplink' } }))
+    expect(tplink.accessory.getService(hap24.Service.Speaker as any)).toBeDefined()
+    expect(tplink.camera.talkback).toMatchObject({ way: 'built-in', target: { type: 'tplink', host: '192.0.2.10' } })
   })
 
   it('is a doorbell with the doorbell it is given, without a motion sensor', () => {
