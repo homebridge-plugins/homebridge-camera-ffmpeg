@@ -18,6 +18,8 @@ export interface FfmpegSnapshotOptions {
   input: string
   snapFilter?: string
   onStderrLine?: (line: string) => void
+  /** Stops FFmpeg, failing the fetch, when it aborts: nobody waits for the snapshot any more. */
+  signal?: AbortSignal
 }
 
 export function fetchFfmpegSnapshot(options: FfmpegSnapshotOptions): Promise<Buffer> {
@@ -36,6 +38,8 @@ export function fetchFfmpegSnapshot(options: FfmpegSnapshotOptions): Promise<Buf
     }
     // A camera that stops answering would otherwise hold every later snapshot.
     const deadline = setTimeout(fail, SNAPSHOT_TIMEOUT, `Fetching the snapshot did not finish within ${SNAPSHOT_TIMEOUT / 1000} seconds.`)
+    const abandoned = (): void => fail('No one waits for this snapshot any more.')
+    options.signal?.addEventListener('abort', abandoned, { once: true })
 
     const snapshotChunks: Array<Buffer> = []
     let snapshotLength = 0
@@ -48,6 +52,7 @@ export function fetchFfmpegSnapshot(options: FfmpegSnapshotOptions): Promise<Buf
     })
     run.exited.then(({ error }) => {
       clearTimeout(deadline)
+      options.signal?.removeEventListener('abort', abandoned)
       if (error) {
         reject(new Error(`FFmpeg process creation failed: ${error.message}`))
       } else if (!failure && snapshotLength > 0) {

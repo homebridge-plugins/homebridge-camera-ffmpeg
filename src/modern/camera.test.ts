@@ -22,7 +22,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { modernPlan } from '../config/modernForm.js'
 import { Logger } from '../logger.js'
 import { JPEG, startSnapshotCamera } from '../snapshotServer.test.helper.js'
-import { LAST_SNAPSHOT_MAX_AGE, ModernCamera, sensorUUID, SNAPSHOT_DEADLINE } from './camera.js'
+import { LAST_SNAPSHOT_MAX_AGE, LAST_SNAPSHOT_SIZES, ModernCamera, sensorUUID, SNAPSHOT_DEADLINE } from './camera.js'
 import { modernHap } from './gate.js'
 
 // A camera in HomeKit's newer form on HAP-NodeJS 2.4's own camera controller, driven through its API.
@@ -348,6 +348,28 @@ describe('the snapshots of a camera in HomeKit\'s newer form', () => {
     }
   })
 
+  it('keep the last one sent for the few sizes asked most recently, and hand the service HAP-NodeJS\'s keyframe and signal', async () => {
+    const built = build(config())
+    const handle = vi.spyOn(built.camera.snapshots, 'handleRequest').mockImplementation(async request => Buffer.from(`${request.width}`))
+    const signal = new AbortController().signal
+    const keyframe = { movie: Buffer.from('movie'), age: 500, width: 640, height: 360 }
+    const latest = vi.spyOn(built.camera.controller, 'latestKeyframe')
+    for (let index = 0; index < 10; index++) {
+      await built.options.cameraCapabilities.snapshot({ width: 100 + index, height: 100, sensorUUID: 'x', keyframe: keyframe as any }, signal)
+    }
+    const kept = (built.camera as any).lastSnapshots as Map<string, unknown>
+    expect([...kept.keys()]).toEqual(Array.from({ length: LAST_SNAPSHOT_SIZES }, (_, index) => `${106 + index}x100`))
+    // Asked again, a size is the most recent.
+    await built.options.cameraCapabilities.snapshot({ width: 106, height: 100, sensorUUID: 'x' }, signal)
+    expect([...kept.keys()].at(-1)).toBe('106x100')
+    const [, context] = handle.mock.calls[0]!
+    expect(context!.signal).toBe(signal)
+    const handed = context!.keyframe!()!
+    expect(handed.mp4()).toBe(keyframe.movie)
+    expect(Date.now() - handed.time).toBeGreaterThanOrEqual(500)
+    expect(latest).not.toHaveBeenCalled()
+  })
+
   it('come from the camera\'s own snapshot before the newest keyframe HomeKit holds, also one the camera gives through ONVIF', async () => {
     const own = await startSnapshotCamera({ auth: { scheme: 'digest' } })
     try {
@@ -379,7 +401,8 @@ describe('the snapshots of a camera in HomeKit\'s newer form', () => {
     await vi.waitFor(() => expect(built.camera.controller.latestKeyframe()).toBeDefined(), { timeout: 10_000 })
     expect(built.camera.controller.latestKeyframe()).toMatchObject({ width: 640, height: 360 })
 
-    const image = await built.options.cameraCapabilities.snapshot({ width: 320, height: 180, sensorUUID: built.options.cameraCapabilities.videoSensors[0]!.uuid }, new AbortController().signal)
+    // As HAP-NodeJS calls it: with the newest keyframe, as latestKeyframe() answers it then.
+    const image = await built.options.cameraCapabilities.snapshot({ width: 320, height: 180, sensorUUID: built.options.cameraCapabilities.videoSensors[0]!.uuid, keyframe: built.camera.controller.latestKeyframe() }, new AbortController().signal)
     expect([...image.subarray(0, 3)]).toEqual([0xFF, 0xD8, 0xFF])
     const probe = spawnSync(ffmpeg!, ['-hide_banner', '-i', 'pipe:', '-f', 'null', '-'], { input: image })
     expect(probe.stderr.toString()).toMatch(/mjpeg.*320x180/)

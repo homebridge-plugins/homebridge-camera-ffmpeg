@@ -18,7 +18,7 @@ import { redactCredentials } from './logger.js'
 import { SnapshotDownloadError } from './snapshotDownload.js'
 import { takeJpegs } from './snapshotFeeder.js'
 import { JPEG, startSnapshotCamera } from './snapshotServer.test.helper.js'
-import { CAMERA_SNAPSHOT_WAIT, FETCHED_SNAPSHOT_KEEP, RUNNING_VIDEO_MAX_AGE, SnapshotService } from './snapshotService.js'
+import { CAMERA_SNAPSHOT_WAIT, FETCHED_SNAPSHOT_KEEP, RUNNING_VIDEO_MAX_AGE, SIZES_PER_PICTURE, SNAPSHOT_FFMPEG_LIMIT, SnapshotAbandoned, SnapshotService } from './snapshotService.js'
 
 // Stands in for FFmpeg: a snapshot fetched from the camera, a keyframe decoded from the prebuffer,
 // or a resize, each answering with what it is and the filter it was given; or a snapshot feed,
@@ -33,6 +33,10 @@ interface FakeProcess extends EventEmitter {
   closed: boolean
 }
 const spawned: Array<FakeProcess> = []
+// The most FFmpegs that filter, resize or decode a picture that ran at once.
+let mostAtOnce = 0
+// How long those take, in (fake) milliseconds.
+let pictureTime = 0
 let failKeyframes = false
 let failFilters = false
 // How long a fetch takes, in (fake) milliseconds.
@@ -69,6 +73,9 @@ vi.mock('node:child_process', () => ({
       return true
     })
     spawned.push(process)
+    if (kind(args) === 'resize' || kind(args) === 'keyframe') {
+      mostAtOnce = Math.max(mostAtOnce, spawned.filter(other => (kind(other.args) === 'resize' || kind(other.args) === 'keyframe') && !other.closed).length)
+    }
     if (kind(args) === 'feed') {
       // FFmpeg quits on "q".
       process.stdin.on('data', (data: Buffer) => {
@@ -98,6 +105,8 @@ vi.mock('node:child_process', () => ({
     }
     if (kind(args) === 'fetch' && fetchTime > 0) {
       setTimeout(finish, fetchTime)
+    } else if (kind(args) !== 'fetch' && pictureTime > 0) {
+      setTimeout(finish, pictureTime)
     } else {
       setImmediate(finish)
     }
@@ -1038,5 +1047,134 @@ describe('the camera\'s own snapshot', () => {
 
   it('waits CAMERA_SNAPSHOT_WAIT for the camera by default', () => {
     expect(CAMERA_SNAPSHOT_WAIT).toBe(3000)
+  })
+})
+
+describe('the FFmpegs a camera\'s snapshots start', () => {
+  let log: Logger
+  let camera: FakeSnapshotCamera
+  const services: Array<SnapshotService> = []
+
+  beforeEach(async () => {
+    spawned.splice(0)
+    mostAtOnce = 0
+    pictureTime = 0
+    fetchTime = 0
+    failKeyframes = false
+    failFilters = false
+    log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as any
+    camera = await startSnapshotCamera()
+  })
+
+  afterEach(async () => {
+    for (const service of services.splice(0)) {
+      service.stop()
+    }
+    vi.useRealTimers()
+    await camera.close()
+  })
+
+  function service(videoConfig: VideoConfig = {}, keyframe?: () => PrebufferKeyframe | undefined): SnapshotService {
+    const snapshots = new SnapshotService({ log, cameraName: 'Cam', videoConfig: { source: '-i rtsp://camera/stream', ...videoConfig }, videoProcessor: 'ffmpeg', keyframe })
+    services.push(snapshots)
+    return snapshots
+  }
+  const sizes = Array.from({ length: 40 }, (_, index) => ({ width: 320 + 8 * index, height: 180 + 2 * index }))
+  const scaleOf = (width: number, height: number): string => `scale='min(${width},iw)':'min(${height},ih)':force_original_aspect_ratio=decrease`
+  const working = (): Array<FakeProcess> => spawned.filter(process => kind(process.args) === 'resize' || kind(process.args) === 'keyframe')
+
+  it('filter the camera\'s own snapshot in a few sizes, a few at a time, and never send it unfiltered', async () => {
+    pictureTime = 20
+    const snapshots = service({ stillImageSource: `${camera.base}/snap.jpg`, videoFilter: 'hflip' })
+    const answers = await Promise.all(sizes.map(async size => (await snapshots.handleRequest(size as SnapshotRequest)).toString()))
+    expect(working()).toHaveLength(SIZES_PER_PICTURE)
+    expect(mostAtOnce).toBe(SNAPSHOT_FFMPEG_LIMIT)
+    expect(answers.every(answer => answer.startsWith('resize hflip,scale='))).toBe(true)
+    // The first sizes asked are made; a larger one takes the largest of them, a smaller the nearest above it.
+    expect(answers[0]).toBe(`resize hflip,${scaleOf(320, 180)}`)
+    expect(answers[39]).toBe(`resize hflip,${scaleOf(344, 186)}`)
+    expect((await snapshots.handleRequest({ width: 100, height: 50 } as SnapshotRequest)).toString()).toBe(`resize hflip,${scaleOf(320, 180)}`)
+  })
+
+  it('resize a fetched snapshot and decode a keyframe in a few sizes, a few at a time', async () => {
+    pictureTime = 20
+    const fetched = service()
+    await Promise.all(sizes.map(async size => await fetched.handleRequest(size as SnapshotRequest)))
+    expect(spawned.filter(process => kind(process.args) === 'fetch')).toHaveLength(1)
+    expect(working()).toHaveLength(SIZES_PER_PICTURE)
+    expect(mostAtOnce).toBe(SNAPSHOT_FFMPEG_LIMIT)
+
+    spawned.splice(0)
+    mostAtOnce = 0
+    const keyframe = { time: Date.now(), fragment: {}, mp4: () => Buffer.from('fragmented mp4') } as any
+    const decoded = service({}, () => keyframe)
+    const answers = await Promise.all(sizes.map(async size => (await decoded.handleRequest(size as SnapshotRequest)).toString()))
+    expect(spawned).toHaveLength(SIZES_PER_PICTURE)
+    expect(mostAtOnce).toBe(SNAPSHOT_FFMPEG_LIMIT)
+    expect(answers.every(answer => answer.startsWith('keyframe scale='))).toBe(true)
+  })
+
+  it('answer a request whose asker is gone at once, and stop the work nobody else waits on', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    fetchTime = 10_000
+    const snapshots = service()
+    const gone = new AbortController()
+    const asked = snapshots.handleRequest({ width: 640, height: 360, reason: PERIODIC } as SnapshotRequest, { signal: gone.signal })
+    await vi.advanceTimersByTimeAsync(0)
+    const fetch = spawned.find(process => kind(process.args) === 'fetch')!
+    expect(fetch.kill).not.toHaveBeenCalled()
+    gone.abort()
+    await expect(asked).rejects.toBeInstanceOf(SnapshotAbandoned)
+    // The fetch was its alone: FFmpeg is stopped, and the next request fetches anew.
+    expect(fetch.kill).toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(0)
+    const next = snapshots.handleRequest({ width: 640, height: 360, reason: PERIODIC } as SnapshotRequest)
+    await vi.advanceTimersByTimeAsync(fetchTime)
+    expect((await next).toString()).toMatch(/^resize scale=/)
+    expect(spawned.filter(process => kind(process.args) === 'fetch')).toHaveLength(2)
+
+    // Shared with a request that still waits: it goes on.
+    spawned.splice(0)
+    const other = new AbortController()
+    const shared = service()
+    const leaving = shared.handleRequest({ width: 640, height: 360, reason: PERIODIC } as SnapshotRequest, { signal: other.signal })
+    const staying = shared.handleRequest({ width: 640, height: 360, reason: PERIODIC } as SnapshotRequest)
+    await vi.advanceTimersByTimeAsync(0)
+    other.abort()
+    await expect(leaving).rejects.toBeInstanceOf(SnapshotAbandoned)
+    await vi.advanceTimersByTimeAsync(fetchTime)
+    expect((await staying).toString()).toMatch(/^resize scale=/)
+    expect(spawned.find(process => kind(process.args) === 'fetch')!.kill).not.toHaveBeenCalled()
+
+    // One already gone is not started at all.
+    spawned.splice(0)
+    await expect(shared.handleRequest({ width: 640, height: 360 } as SnapshotRequest, { signal: AbortSignal.abort() })).rejects.toBeInstanceOf(SnapshotAbandoned)
+    expect(spawned).toHaveLength(0)
+  })
+
+  it('do not start a filter, resize or decode that waits its turn once nobody waits on it', async () => {
+    pictureTime = 50
+    const keyframe = { time: Date.now(), fragment: {}, mp4: () => Buffer.from('fragmented mp4') } as any
+    const snapshots = service({}, () => keyframe)
+    const kept = [snapshots.handleRequest({ width: 320, height: 180 } as SnapshotRequest), snapshots.handleRequest({ width: 480, height: 270 } as SnapshotRequest)]
+    const gone = new AbortController()
+    const waiting = snapshots.handleRequest({ width: 640, height: 360 } as SnapshotRequest, { signal: gone.signal })
+    await new Promise(resolve => setImmediate(resolve))
+    expect(spawned).toHaveLength(SNAPSHOT_FFMPEG_LIMIT)
+    gone.abort()
+    await expect(waiting).rejects.toBeInstanceOf(SnapshotAbandoned)
+    await Promise.all(kept)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(spawned).toHaveLength(SNAPSHOT_FFMPEG_LIMIT)
+    // Asked again, it is made.
+    expect((await snapshots.handleRequest({ width: 640, height: 360 } as SnapshotRequest)).toString()).toBe(`keyframe ${scaleOf(640, 360)}`)
+  })
+
+  it('take the keyframe that comes with a request in place of their own', async () => {
+    const own = vi.fn(() => undefined)
+    const snapshots = service({}, own)
+    const handed = { time: Date.now(), fragment: {}, mp4: () => Buffer.from('fragmented mp4') } as any
+    expect((await snapshots.handleRequest({ width: 640, height: 360, reason: PERIODIC } as SnapshotRequest, { keyframe: () => handed })).toString()).toBe(`keyframe ${scaleOf(640, 360)}`)
+    expect(own).not.toHaveBeenCalled()
   })
 })

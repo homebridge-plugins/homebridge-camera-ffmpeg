@@ -70,6 +70,12 @@ export const POSTED_SNAPSHOT_LIFETIME = 30 * 1000
 // How long a request waits for the camera's own snapshot before the others race it. Longer counts
 // as a failure of the camera's snapshot, as one that fails does.
 export const CAMERA_SNAPSHOT_WAIT = 3 * 1000
+// How many FFmpegs that make a snapshot from a picture the plugin has, filtering, resizing or
+// decoding it, run at once for a camera; the others wait their turn. A request names any size.
+export const SNAPSHOT_FFMPEG_LIMIT = 2
+// How many sizes one picture is made in. HomeKit asks for a few; a request for yet another takes
+// the nearest of those, at least its size where there is one, as HomeKit scales a picture anyway.
+export const SIZES_PER_PICTURE = 4
 
 /**
  * A keyframe a snapshot can be decoded from, such as the prebuffer's newest. `fragment` is the same
@@ -97,10 +103,169 @@ export interface SnapshotServiceOptions {
   cameraWait?: number
 }
 
+/** What a request hands the service besides its size. */
+export interface SnapshotContext {
+  /** The newest keyframe that came with the request, in place of the service's own `keyframe`. */
+  keyframe?: () => SnapshotKeyframe | undefined
+  /** Aborted when whoever asked no longer waits: the request fails at once, and work nobody else waits on stops. */
+  signal?: AbortSignal
+}
+
+/** The failure of a request whose asker is gone, and of work nobody waits on any more. */
+export class SnapshotAbandoned extends Error {
+  constructor() {
+    super('No one waits for this snapshot any more.')
+    this.name = 'SnapshotAbandoned'
+  }
+}
+
 /** A snapshot request's picture, and where it came from, for the log. */
 interface Answer {
   image: Buffer
   from: string
+}
+
+/**
+ * The requests that wait on one piece of work. Once every one of them is gone before the work is
+ * done, its signal aborts: work that has not started does not start, and a fetch stops. A request
+ * without a signal waits for good.
+ */
+class Demand {
+  private waiting = 0
+  private settled = false
+  private readonly controller = new AbortController()
+  readonly signal = this.controller.signal
+
+  /** The work is done: nothing aborts from now on. */
+  settle(): void {
+    this.settled = true
+  }
+
+  /** Counts a request in until it leaves, by the function returned, or its signal aborts. */
+  join(signal?: AbortSignal): () => void {
+    this.waiting++
+    let gone = false
+    const leave = (): void => {
+      if (gone) {
+        return
+      }
+      gone = true
+      signal?.removeEventListener('abort', leave)
+      this.waiting--
+      if (this.waiting === 0 && !this.settled) {
+        this.controller.abort()
+      }
+    }
+    signal?.addEventListener('abort', leave, { once: true })
+    return leave
+  }
+}
+
+/** The camera's snapshot FFmpegs that work on a picture the plugin has: SNAPSHOT_FFMPEG_LIMIT at once. */
+class FfmpegQueue {
+  private running = 0
+  private readonly waiting: Array<() => void> = []
+
+  /** Starts `start` once fewer than the limit run; never, failing with SnapshotAbandoned, when `signal` aborts first. */
+  run<T>(start: () => Promise<T>, signal: AbortSignal): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      if (signal.aborted) {
+        reject(new SnapshotAbandoned())
+        return
+      }
+      let go: () => void = () => {}
+      const drop = (): void => {
+        const index = this.waiting.indexOf(go)
+        if (index >= 0) {
+          this.waiting.splice(index, 1)
+          reject(new SnapshotAbandoned())
+        }
+      }
+      go = (): void => {
+        signal.removeEventListener('abort', drop)
+        this.running++
+        start().then(resolve, reject).finally(() => {
+          this.running--
+          this.waiting.shift()?.()
+        })
+      }
+      if (this.running < SNAPSHOT_FFMPEG_LIMIT) {
+        go()
+        return
+      }
+      this.waiting.push(go)
+      signal.addEventListener('abort', drop, { once: true })
+    })
+  }
+}
+
+/** One copy of a picture, at a size asked of it, and the requests that wait on it. */
+interface Copy {
+  width: number
+  height: number
+  image: Promise<Buffer>
+  demand: Demand
+}
+
+/** A size as large as can be: 0, the picture's own size, is larger than any other. */
+function extent(size: number): number {
+  return size > 0 ? size : Number.POSITIVE_INFINITY
+}
+
+/**
+ * The copies of one picture at the sizes asked of it, by key. At most SIZES_PER_PICTURE are made;
+ * a request for yet another size takes the smallest copy at least that size, or else the largest.
+ * Every copy has the same filters but for its size, so none is less filtered than asked.
+ */
+class Copies {
+  private readonly made = new Map<string, Copy>()
+
+  constructor(private readonly keepFailures: boolean) {}
+
+  take(key: string, width: number, height: number, make: (signal: AbortSignal) => Promise<Buffer>): Copy {
+    const found = this.made.get(key)
+    if (found) {
+      return found
+    }
+    if (this.made.size >= SIZES_PER_PICTURE) {
+      const copies = [...this.made.values()]
+      const area = (copy: Copy): number => extent(copy.width) * extent(copy.height)
+      const covering = copies.filter(copy => extent(copy.width) >= extent(width) && extent(copy.height) >= extent(height))
+      return (covering.length > 0 ? covering : copies).reduce((best, copy) => covering.length > 0
+        ? (area(copy) < area(best) ? copy : best)
+        : (area(copy) > area(best) ? copy : best))
+    }
+    const demand = new Demand()
+    const copy: Copy = { width, height, image: make(demand.signal), demand }
+    this.made.set(key, copy)
+    copy.image.then(() => demand.settle(), (error: unknown) => {
+      demand.settle()
+      // Work nobody waited for is made again for the next request.
+      if ((!this.keepFailures || error instanceof SnapshotAbandoned) && this.made.get(key) === copy) {
+        this.made.delete(key)
+      }
+    })
+    return copy
+  }
+}
+
+/** A copy's picture for one request, which waits on it until it is done or the request's signal aborts. */
+async function waitFor(copy: { image: Promise<Buffer>, demand: Demand }, signal?: AbortSignal): Promise<Buffer> {
+  const leave = copy.demand.join(signal)
+  try {
+    return await copy.image
+  } finally {
+    leave()
+  }
+}
+
+/** `work`'s outcome, or SnapshotAbandoned as soon as `signal` aborts. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const abort = (): void => reject(new SnapshotAbandoned())
+    signal.addEventListener('abort', abort, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+  })
 }
 
 /** The size the Homebridge UI's camera tiles ask for (Homebridge UI 5.31). */
@@ -142,17 +307,20 @@ export class SnapshotService {
    */
   private readonly lastPolls = new Map<string, number>()
   private stopped = false
-  private snapshotPromise?: Promise<Buffer>
+  /** The snapshot FFmpeg fetches, while it runs and for FETCHED_SNAPSHOT_KEEP after. */
+  private fetched?: { image: Promise<Buffer>, demand: Demand }
   /** An image posted with a motion or doorbell event, while it is the camera's snapshot. */
   private posted?: { image: Buffer }
   /** The prebuffer's keyframes as JPEGs, by filter. They go away with their fragment. */
-  private readonly keyframeSnapshots = new WeakMap<object, Map<string, Promise<Buffer>>>()
+  private readonly keyframeSnapshots = new WeakMap<object, Copies>()
   /** When the log last warned about a slow snapshot. */
   private slowSnapshotWarned?: number
   // The resized copies of a snapshot, by filter. They go away with the snapshot they came from.
-  private readonly resizedSnapshots = new WeakMap<Buffer, Map<string, Promise<Buffer>>>()
+  private readonly resizedSnapshots = new WeakMap<Buffer, Copies>()
   // The camera's own snapshots through videoFilter, by filter.
-  private readonly filteredSnapshots = new WeakMap<Buffer, Map<string, Promise<Buffer>>>()
+  private readonly filteredSnapshots = new WeakMap<Buffer, Copies>()
+  /** The FFmpegs that filter, resize or decode a picture, a few at a time. */
+  private readonly queue = new FfmpegQueue()
 
   constructor(options: SnapshotServiceOptions) {
     this.log = options.log
@@ -220,26 +388,31 @@ export class SnapshotService {
   }
 
   /** The picture for a snapshot request, at the size it asks for. */
-  async handleRequest(request: SnapshotRequest): Promise<Buffer> {
+  async handleRequest(request: SnapshotRequest, context: SnapshotContext = {}): Promise<Buffer> {
+    const { signal } = context
+    if (signal?.aborted) {
+      throw new SnapshotAbandoned()
+    }
     const resolution = this.resolution(request)
     const ui = fromHomebridgeUi(request)
 
     this.log.debug(`Snapshot requested: ${request.width} x ${request.height}${hasReason(request) ? '' : ' (no reason given)'}${ui ? ', as the Homebridge UI asks' : ''}`, this.cameraName, this.videoConfig.debug)
 
-    const answer = await this.answer(resolution, ui)
+    const answering = this.answer(resolution, ui, context)
+    const answer = signal ? await untilAborted(answering, signal) : await answering
 
     this.log.debug(`Sending snapshot: ${resolution.width > 0 ? resolution.width : 'native'} x ${resolution.height > 0 ? resolution.height : 'native'
     }${answer.from}`, this.cameraName, this.videoConfig.debug)
     return answer.image
   }
 
-  private async answer(resolution: ResolutionInfo, ui: boolean): Promise<Answer> {
+  private async answer(resolution: ResolutionInfo, ui: boolean, context: SnapshotContext): Promise<Answer> {
     if (this.posted) {
       const image = this.posted.image
-      return { image: resolution.resizeFilter ? await this.cachedResize(image, resolution.resizeFilter) : image, from: ' (posted image)' }
+      return { image: resolution.resizeFilter ? await this.cachedResize(image, resolution, context.signal) : image, from: ' (posted image)' }
     }
     if (!this.stopped && this.camera.available()) {
-      const fromCamera = this.fromCamera(resolution)
+      const fromCamera = this.fromCamera(resolution, context.signal)
       let timer: NodeJS.Timeout | undefined
       const slow = new Promise<'slow'>((resolve) => {
         timer = setTimeout(resolve, this.cameraWait, 'slow')
@@ -247,20 +420,20 @@ export class SnapshotService {
       const first = await Promise.race([fromCamera, slow]).finally(() => clearTimeout(timer))
       if (first === 'slow') {
         this.log.debug(`The camera's own snapshot is taking longer than ${this.cameraWait / 1000} seconds: trying the others as well.`, this.cameraName, this.videoConfig.debug)
-        return await firstAnswer(fromCamera, this.fromOthers(resolution, ui))
+        return await firstAnswer(fromCamera, this.fromOthers(resolution, ui, context))
       }
       if (first) {
         return first
       }
     }
-    return await this.fromOthers(resolution, ui)
+    return await this.fromOthers(resolution, ui, context)
   }
 
   /**
    * The camera's own snapshot, as the camera gives it, or through one FFmpeg with `videoFilter` and
    * the size asked. Undefined when it failed, for the others to answer.
    */
-  private async fromCamera(resolution: ResolutionInfo): Promise<Answer | undefined> {
+  private async fromCamera(resolution: ResolutionInfo, signal?: AbortSignal): Promise<Answer | undefined> {
     const started = Date.now()
     const { image, fresh } = this.camera.take(this.cameraWait)
     if (fresh) {
@@ -270,7 +443,7 @@ export class SnapshotService {
       const snapshot = await image
       const filter = resolution.snapFilter ? args.snapshotFilters(resolution) : undefined
       return {
-        image: filter ? await this.cachedFilter(snapshot, filter) : snapshot,
+        image: filter ? await this.cachedFilter(snapshot, filter, resolution, signal) : snapshot,
         from: ` (the camera's own snapshot${fresh ? '' : ', cached'}${filter ? ', filtered' : ''})`,
       }
     } catch (error) {
@@ -280,10 +453,10 @@ export class SnapshotService {
   }
 
   /** The picture from the prebuffer, the feed, or fetched by FFmpeg. */
-  private async fromOthers(resolution: ResolutionInfo, ui: boolean): Promise<Answer> {
-    const resize = async (snapshot: Buffer): Promise<Buffer> => resolution.resizeFilter ? await this.cachedResize(snapshot, resolution.resizeFilter) : snapshot
+  private async fromOthers(resolution: ResolutionInfo, ui: boolean, context: SnapshotContext): Promise<Answer> {
+    const resize = async (snapshot: Buffer): Promise<Buffer> => resolution.resizeFilter ? await this.cachedResize(snapshot, resolution, context.signal) : snapshot
     const maxAge = ui ? RUNNING_VIDEO_MAX_AGE : FETCHED_SNAPSHOT_KEEP
-    const fromPrebuffer = await this.fromPrebuffer(resolution, this.keyframeMaxAge ?? maxAge)
+    const fromPrebuffer = await this.fromPrebuffer(resolution, this.keyframeMaxAge ?? maxAge, context)
     if (fromPrebuffer) {
       return fromPrebuffer
     }
@@ -297,10 +470,13 @@ export class SnapshotService {
       return fromFeed
     }
 
-    const cachedSnapshot = !!this.snapshotPromise
+    const cachedSnapshot = !!this.fetched
     const started = Date.now()
     try {
-      const snapshot = await (this.snapshotPromise || this.fetchSnapshot(resolution.snapFilter))
+      if (!this.fetched) {
+        this.fetchSnapshot(resolution.snapFilter)
+      }
+      const snapshot = await waitFor(this.fetched!, context.signal)
       return { image: await resize(snapshot), from: cachedSnapshot ? ' (cached)' : '' }
     } finally {
       if (ui) {
@@ -405,8 +581,8 @@ export class SnapshotService {
    * runs and the keyframe is no older than `maxAge`. Not while FFmpeg fetches `stillImageSource`:
    * the snapshots come from there. Anything that goes wrong leaves the request to a fetch.
    */
-  private async fromPrebuffer(resolution: ResolutionInfo, maxAge: number): Promise<Answer | undefined> {
-    const keyframe = this.stillForFfmpeg() ? undefined : this.keyframe?.()
+  private async fromPrebuffer(resolution: ResolutionInfo, maxAge: number, context: SnapshotContext): Promise<Answer | undefined> {
+    const keyframe = this.stillForFfmpeg() ? undefined : (context.keyframe ?? this.keyframe)?.()
     const age = keyframe ? Date.now() - keyframe.time : Number.POSITIVE_INFINITY
     if (!keyframe || age > maxAge) {
       return undefined
@@ -414,17 +590,17 @@ export class SnapshotService {
     const filter = args.snapshotFilters(resolution) ?? ''
     let sizes = this.keyframeSnapshots.get(keyframe.fragment)
     if (!sizes) {
-      sizes = new Map()
+      // A keyframe that cannot be decoded at one size is not tried again at that size.
+      sizes = new Copies(true)
       this.keyframeSnapshots.set(keyframe.fragment, sizes)
     }
-    let decoded = sizes.get(filter)
-    if (!decoded) {
-      decoded = this.decodeKeyframe(keyframe.mp4(), filter)
-      sizes.set(filter, decoded)
-    }
+    const decoded = sizes.take(filter, resolution.width, resolution.height, signal => this.queue.run(() => this.decodeKeyframe(keyframe.mp4(), filter), signal))
     try {
-      return { image: await decoded, from: ` (${this.keyframeFrom}, ${(age / 1000).toFixed(1)} seconds old)` }
+      return { image: await waitFor(decoded, context.signal), from: ` (${this.keyframeFrom}, ${(age / 1000).toFixed(1)} seconds old)` }
     } catch (error) {
+      if (error instanceof SnapshotAbandoned) {
+        throw error
+      }
       this.log.debug(`Could not take the snapshot from ${this.keyframeFrom} (${(error as Error).message}). Fetching one.`, this.cameraName, this.videoConfig.debug)
       return undefined
     }
@@ -469,23 +645,32 @@ export class SnapshotService {
     })
   }
 
-  /** A snapshot fetched by FFmpeg, from {@link fetchInput}. */
+  /**
+   * A snapshot fetched by FFmpeg, from {@link fetchInput}. The requests that come while it runs, and
+   * for FETCHED_SNAPSHOT_KEEP after, take it; once every request that waits on it is gone, FFmpeg
+   * is stopped.
+   */
   fetchSnapshot(snapFilter?: string): Promise<Buffer> {
     const startTime = Date.now()
-    const snapshotPromise = this.fetchFfmpegSnapshot(this.fetchInput(), snapFilter).finally(() => this.reportFetchTime(startTime))
+    const demand = new Demand()
+    const image = this.fetchFfmpegSnapshot(this.fetchInput(), snapFilter, demand.signal).finally(() => {
+      demand.settle()
+      this.reportFetchTime(startTime)
+    })
+    const fetched = { image, demand }
 
     // Keep a successful snapshot for a few seconds, but never keep a failure:
     // the next request should try the camera again.
-    this.snapshotPromise = snapshotPromise
+    this.fetched = fetched
     const forget = (): void => {
-      if (this.snapshotPromise === snapshotPromise) {
-        this.snapshotPromise = undefined
+      if (this.fetched === fetched) {
+        this.fetched = undefined
       }
     }
-    snapshotPromise.then(() => {
+    image.then(() => {
       setTimeout(forget, FETCHED_SNAPSHOT_KEEP)
     }, forget)
-    return snapshotPromise
+    return image
   }
 
   /**
@@ -522,30 +707,28 @@ export class SnapshotService {
     }
   }
 
-  /** The camera's own snapshot through videoFilter, once for each filter and size. */
-  private cachedFilter(snapshot: Buffer, filter: string): Promise<Buffer> {
+  /** The camera's own snapshot through videoFilter, once for each filter and size, of a few sizes. */
+  private async cachedFilter(snapshot: Buffer, filter: string, resolution: ResolutionInfo, signal?: AbortSignal): Promise<Buffer> {
     let filters = this.filteredSnapshots.get(snapshot)
     if (!filters) {
-      filters = new Map()
+      // A failure is not kept: the next request tries again.
+      filters = new Copies(false)
       this.filteredSnapshots.set(snapshot, filters)
     }
-    let filtered = filters.get(filter)
-    if (!filtered) {
+    const filtered = filters.take(filter, resolution.width, resolution.height, abandoned => this.queue.run(() => {
       this.log.debug(`Filter command: ${this.videoProcessor} ${args.resizeSnapshot(filter).join(' ')}`, this.cameraName, this.videoConfig.debug)
-      filtered = filterSnapshot({ path: this.videoProcessor, image: snapshot, filter })
-      // A failure is not kept: the next request tries again.
-      filtered.catch(() => filters.delete(filter))
-      filters.set(filter, filtered)
-    }
-    return filtered
+      return filterSnapshot({ path: this.videoProcessor, image: snapshot, filter })
+    }, abandoned))
+    return await waitFor(filtered, signal)
   }
 
-  private fetchFfmpegSnapshot(input: string, snapFilter?: string): Promise<Buffer> {
+  private fetchFfmpegSnapshot(input: string, snapFilter: string | undefined, signal: AbortSignal): Promise<Buffer> {
     this.log.debug(`Snapshot command: ${this.videoProcessor} ${args.snapshot(input, snapFilter).join(' ')}`, this.cameraName, this.videoConfig.debug)
     return fetchFfmpegSnapshot({
       path: this.videoProcessor,
       input,
       snapFilter,
+      signal,
       onStderrLine: (line: string) => {
         if (this.videoConfig.debug && line.length > 0) { // For now only write anything out when debug is set
           this.log.error(line, `${this.cameraName}] [Snapshot`)
@@ -556,20 +739,16 @@ export class SnapshotService {
 
   /**
    * Resizes a snapshot once per size: HomeKit often asks for the same size several times, and for
-   * several sizes at once.
+   * several sizes at once. Of a few sizes; a request for yet another takes the nearest of those.
    */
-  private cachedResize(snapshot: Buffer, resizeFilter: string): Promise<Buffer> {
+  private async cachedResize(snapshot: Buffer, resolution: ResolutionInfo, signal?: AbortSignal): Promise<Buffer> {
     let sizes = this.resizedSnapshots.get(snapshot)
     if (!sizes) {
-      sizes = new Map()
+      sizes = new Copies(true)
       this.resizedSnapshots.set(snapshot, sizes)
     }
-    let resized = sizes.get(resizeFilter)
-    if (!resized) {
-      resized = this.resizeSnapshot(snapshot, resizeFilter)
-      sizes.set(resizeFilter, resized)
-    }
-    return resized
+    const resized = sizes.take(resolution.resizeFilter!, resolution.width, resolution.height, abandoned => this.queue.run(() => this.resizeSnapshot(snapshot, resolution.resizeFilter), abandoned))
+    return await waitFor(resized, signal)
   }
 
   resizeSnapshot(snapshot: Buffer, resizeFilter?: string): Promise<Buffer> {

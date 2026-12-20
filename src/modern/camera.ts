@@ -47,6 +47,9 @@ export const SNAPSHOT_DEADLINE = 4.5 * 1000
 /** How old the last picture sent may be, to answer a snapshot that comes too late. */
 export const LAST_SNAPSHOT_MAX_AGE = 30 * 1000
 
+/** How many sizes the last picture sent is kept for: those asked most recently. */
+export const LAST_SNAPSHOT_SIZES = 4
+
 /** The video sensor's UUID: from the accessory's, so it stays the same across restarts. */
 export function sensorUUID(hap: ModernHap, accessoryUUID: string): string {
   return hap.uuid.generate(`${accessoryUUID}:main`)
@@ -90,7 +93,7 @@ export class ModernCamera {
   private keyframeHolder?: { movie: Buffer, key: object }
   /** The tiers whose stream HAP-NodeJS refused, told of once until the tier gives a picture again. */
   private readonly refusedTiers = new Set<number>()
-  /** The last picture sent at each size, as `widthxheight`, for a snapshot that comes too late. */
+  /** The last picture sent at each of the sizes asked most recently, as `widthxheight`, for a snapshot that comes too late. */
   private readonly lastSnapshots = new Map<string, { image: Buffer, time: number }>()
 
   /**
@@ -153,7 +156,7 @@ export class ModernCamera {
     const best = tiers.reduce((a, b) => (b.width * b.height > a.width * a.height ? b : a))
     const capabilities: CameraControllerCapabilitiesOptions = {
       cameraCapabilities: {
-        snapshot: async request => await this.snapshot(request),
+        snapshot: async (request, signal) => await this.snapshot(request, signal),
         streaming: { delegate },
         videoSensors: [{
           uuid: sensorUUID(hap, accessory.UUID),
@@ -264,10 +267,11 @@ export class ModernCamera {
    * while it is at most LAST_SNAPSHOT_MAX_AGE old, and the slow one answers the next request.
    * Without one, the request waits for the camera.
    */
-  private async snapshot(request: CameraSnapshotRequest): Promise<Buffer> {
+  private async snapshot(request: CameraSnapshotRequest, signal?: AbortSignal): Promise<Buffer> {
     const size = `${request.width}x${request.height}`
-    const fresh = this.snapshots.handleRequest(request).then((image) => {
-      this.lastSnapshots.set(size, { image, time: Date.now() })
+    // HAP-NodeJS hands the newest keyframe with the request, as latestKeyframe() answers it then.
+    const fresh = this.snapshots.handleRequest(request, { keyframe: () => this.asSnapshotKeyframe(request.keyframe), signal }).then((image) => {
+      this.remember(size, image)
       return image
     })
     const last = this.lastSnapshots.get(size)
@@ -292,9 +296,25 @@ export class ModernCamera {
     return last.image
   }
 
+  /** Keeps the picture sent at a size, for the sizes asked most recently, while it is young enough to answer a late one. */
+  private remember(size: string, image: Buffer): void {
+    const now = Date.now()
+    this.lastSnapshots.delete(size)
+    this.lastSnapshots.set(size, { image, time: now })
+    // Oldest first: the one just kept is the last, and stays.
+    for (const [other, last] of this.lastSnapshots) {
+      if (this.lastSnapshots.size > LAST_SNAPSHOT_SIZES || now - last.time > LAST_SNAPSHOT_MAX_AGE) {
+        this.lastSnapshots.delete(other)
+      }
+    }
+  }
+
   /** HomeKit's newest keyframe of the camera, as the snapshot service reads one. */
   private keyframe(): SnapshotKeyframe | undefined {
-    const keyframe: CameraKeyframe | undefined = this.controller.latestKeyframe()
+    return this.asSnapshotKeyframe(this.controller.latestKeyframe())
+  }
+
+  private asSnapshotKeyframe(keyframe: CameraKeyframe | undefined): SnapshotKeyframe | undefined {
     if (!keyframe) {
       return undefined
     }
