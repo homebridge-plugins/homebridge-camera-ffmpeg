@@ -16,6 +16,7 @@ import ffmpegForHomebridge from 'ffmpeg-for-homebridge'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { talkbackRoute } from '../config/talkback.js'
+import { killAllFfmpeg, runningFfmpegCount } from '../ffmpegRunner.js'
 import { startFakeMultitrans } from '../talkback/fakeTplink.test.helper.js'
 import { FfmpegVoiceRoute, FLOOR_IDLE_MS, isTalkbackPacket, MAX_QUEUED_PACKETS, ModernSpeaker } from './speaker.js'
 
@@ -29,6 +30,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 afterAll(() => rmSync(home, { recursive: true, force: true }))
+// An FFmpeg that waits for a voice with -listen_timeout -1 outlives a test that ends before it is
+// killed, two seconds after it was asked to stop: the plugin kills it as Homebridge exits.
+afterAll(() => killAllFfmpeg())
 
 function logger(): Logger & Record<'debug' | 'info' | 'warn' | 'error', ReturnType<typeof vi.fn>> {
   return { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), success: vi.fn() } as any
@@ -258,6 +262,8 @@ describe.skipIf(!ffmpeg)('a viewer\'s voice through the camera\'s speaker, with 
       viewer.end()
       await ((speaker as any).lastClosed as Promise<void>)
       await camera.until(() => camera.open() === 0)
+      // The camera's speaker is let go at once; its FFmpeg ends within the two seconds it gets.
+      await vi.waitFor(() => expect(runningFfmpegCount()).toBe(0), { timeout: 5000 })
       expect(log.warn).not.toHaveBeenCalled()
       expect(log.error).not.toHaveBeenCalled()
     } finally {
