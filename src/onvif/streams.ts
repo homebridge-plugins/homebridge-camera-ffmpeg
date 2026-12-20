@@ -131,6 +131,8 @@ export interface OnvifChoice {
   main: { profile: string, uri: string }
   small?: { profile: string, uri: string }
   snapshot?: string
+  /** Snapshots from the video, not the snapshot address the camera gives: the box left unticked. */
+  ignoreSnapshot?: boolean
   sound: boolean
   motion: boolean
   doorbell: boolean
@@ -166,6 +168,7 @@ export function onvifCamera(choice: OnvifChoice): Record<string, unknown> {
       ...(choice.deviceId && { deviceId: choice.deviceId }),
       profile: choice.main.profile,
       ...(choice.small && { subProfile: choice.small.profile }),
+      ...(choice.ignoreSnapshot && { ignoreSnapshot: true }),
       ...(choice.events && { events: true }),
     },
   }

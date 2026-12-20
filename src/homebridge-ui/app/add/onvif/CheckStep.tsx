@@ -68,7 +68,7 @@ export function CheckStep({ store, host, playerOptions, target, signedIn, stream
       ...(addresses.snapshot && { stillImageSource: snapshotSource(addresses.snapshot) }),
     },
     // Test Snapshot signs in to the snapshot address with these, as the plugin does.
-    onvif: { address: target.address, ...(username && { username, password }), profile: streams.main },
+    onvif: { address: target.address, ...(username && { username, password }), profile: streams.main, ...(!streams.snapshot && { ignoreSnapshot: true }) },
   }
 
   const add = (): void => {
@@ -89,6 +89,7 @@ export function CheckStep({ store, host, playerOptions, target, signedIn, stream
         main: { profile: streams.main, uri: addresses.main.uri },
         ...(addresses.small && streams.small && { small: { profile: streams.small, uri: addresses.small.uri } }),
         snapshot: addresses.snapshot,
+        ignoreSnapshot: !streams.snapshot,
         sound,
         motion: events && motion,
         doorbell,

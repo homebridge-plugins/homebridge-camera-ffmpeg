@@ -99,6 +99,12 @@ describe('the camera the add flow puts into the draft', () => {
     expect(checkCamera(onvifCamera(choice))).toEqual([])
   })
 
+  it('takes snapshots from the video when the snapshot address was not wanted', () => {
+    const camera = onvifCamera({ ...choice, snapshot: undefined, ignoreSnapshot: true }) as { videoConfig: object, onvif: object }
+    expect(camera.videoConfig).not.toHaveProperty('stillImageSource')
+    expect(Object.keys(camera.onvif)).toEqual(['address', 'username', 'password', 'deviceId', 'profile', 'subProfile', 'ignoreSnapshot', 'events'])
+  })
+
   it('writes the least for a camera with no password, one stream and nothing turned on', () => {
     const plain = onvifCamera({ ...choice, username: undefined, password: undefined, deviceId: undefined, small: undefined, snapshot: undefined, sound: false, motion: false, events: false, device: { manufacturer: '', model: '', firmwareVersion: '', serialNumber: '', hardwareId: '' } })
     expect(plain).toEqual({ name: 'Porch', videoConfig: { source: '-rtsp_transport tcp -i rtsp://192.168.1.21:554/main' }, onvif: { address: 'http://192.168.1.21/onvif/device_service', profile: 'Profile_1' } })
