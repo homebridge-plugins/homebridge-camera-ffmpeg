@@ -33,6 +33,10 @@ The plugin asks the FFmpeg in use for its options once at start-up, never by its
 - **The snapshot feed for the Homebridge UI's camera tiles.**
   - Needs: the Homebridge UI 5.31, which asks for the tiles' snapshots, and FFmpeg 4.4.
   - With less: FFmpeg 4.4 and 5.0 have no `-fps_mode`, which came with 5.1, so the feed uses `-vsync passthrough` in its place, and the log says so once. FFmpeg 9 has `-fps_mode` only.
+- **[The camera's own snapshot]({{ site.baseurl }}/configuration/#most-important-parameters)**, from a plain `stillImageSource` URL or the picture address a camera linked to ONVIF gives.
+  - Needs: a URL that answers with a JPEG, over `http://`, or over `https://` with a certificate Node.js trusts.
+  - With less: FFmpeg fetches a `stillImageSource` URL, as before 4.5.0, and the log says why; a picture address from ONVIF is not used, and snapshots come from the video.
+  - Going back to a version before 4.5.0: a `stillImageSource` without a user name and password that the plugin signs in to with the camera's ONVIF ones, as the settings page writes it from 4.5.0, gets no picture there. Put them in the URL, as `-i http://user:password@…`, or leave it empty.
 - **[Camera tiles and live view in the Homebridge UI]({{ site.baseurl }}/configuration/#watching-in-the-homebridge-ui).**
   - Needs: the Homebridge UI 5.31, Homebridge in insecure mode, and the UI's camera setting on.
 - **HomeKit Camera Type on the settings page.**

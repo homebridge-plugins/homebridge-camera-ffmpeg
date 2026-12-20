@@ -41,6 +41,10 @@ A camera added another way can be linked later, on its **Camera** tab:
 
 A linked camera can also fill in its manufacturer, model, serial number and firmware version (**FILL FROM CAMERA**), and its picture address on the Snapshots tab (**USE THE CAMERA'S ADDRESS**).
 
+### Snapshots
+
+A linked camera without a picture address (`stillImageSource`) takes its snapshots from the one it gives through ONVIF. At start-up, in the background, the plugin asks the camera for the picture address of the main stream's profile, and uses it once a JPEG came from it, signed in with the ONVIF user name and password; the log says so in one line. Until then, snapshots come from the video. A camera that cannot be reached is asked again after a minute, then less often; one whose address answers with something other than a JPEG is not used, and the log says why. The settings page writes a picture address without the user name and password, for the plugin to sign in with the ONVIF ones. To use the video instead, turn off **Use the picture address the camera gives through ONVIF** on the Snapshots tab (`onvif.ignoreSnapshot`).
+
 ### The Camera's Own Motion and Doorbell Events
 
 On the **Motion & Doorbell** tab of a linked camera, turn on the **Motion sensor** or the **Doorbell**, then **Use the camera's own detection** under **The camera's own detection (ONVIF)**. The camera's motion detection has to be turned on in its own settings.

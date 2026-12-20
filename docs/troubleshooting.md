@@ -52,7 +52,9 @@ Since 4.5.0 the plugin declares that script in its own `package.json`. The Homeb
 
 ### Snapshots are slow or old
 
-Set `stillImageSource` to the camera's snapshot URL, such as `http://camera/snapshot.jpg`. The plugin downloads such an image directly, which is faster than taking a frame from the video stream.
+Set `stillImageSource` to the camera's snapshot URL, such as `http://camera/snapshot.jpg`, with the user name and password in it if the camera asks for them. The plugin downloads such an image directly and asks it first, which is faster than taking a frame from the video stream and starts no FFmpeg. A camera linked to ONVIF does this by itself with the picture address it gives there, once a picture came from it. **TEST SNAPSHOT** on the Snapshots tab of the settings page shows where the picture comes from and how long it takes.
+
+When the log says that Still Image Source answers with a web page or an MJPEG video stream, not a JPEG, the URL is not the camera's snapshot: it asks for a sign-in on a page of its own, or sends video. FFmpeg then fetches it, as before 4.5.0. Look in the camera's manual for its snapshot address, often with `snapshot`, `snap` or `picture` in it, or leave `stillImageSource` empty on a camera linked to ONVIF. When the log says the camera's certificate could not be verified, use its `http://` address, if it has one: Node.js checks certificates, so FFmpeg fetches an `https://` address with a certificate the camera made itself.
 
 The log warns when a snapshot takes 5 seconds or more, at most once every 5 minutes for each camera; turn on `debug` for the camera to see the time of each.
 
