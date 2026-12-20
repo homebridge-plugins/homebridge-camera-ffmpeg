@@ -651,6 +651,27 @@ describe('runtime facts', () => {
   })
 })
 
+describe('the FFmpeg that comes with the plugin, when it is missing', () => {
+  afterEach(() => {
+    vi.doUnmock('ffmpeg-for-homebridge')
+    vi.resetModules()
+  })
+
+  it('is named once at start-up, unless another FFmpeg is set up', async () => {
+    vi.resetModules()
+    vi.doMock('ffmpeg-for-homebridge', () => ({ default: undefined }))
+    const { FfmpegPlatform: Platform } = await import('./platform.js')
+    const api: any = { on: vi.fn(), hap: { uuid: { generate: (name: string) => name } } }
+    const warnings = (config: Record<string, unknown>): Array<string> => {
+      const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+      void new Platform(log as any, { platform: 'Camera-ffmpeg', cameras: [{ name: 'Cam', videoConfig: { source: '-i rtsp://camera' } }], ...config } as any, api)
+      return log.warn.mock.calls.map(([message]) => message)
+    }
+    expect(warnings({})).toEqual([expect.stringContaining('"allowScripts": { "ffmpeg-for-homebridge": true }')])
+    expect(warnings({ videoProcessor: '/usr/local/bin/ffmpeg' })).toEqual([])
+  })
+})
+
 describe('ffmpeg when Homebridge exits', () => {
   it('is killed if it still runs, even after a request to stop', () => {
     const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }

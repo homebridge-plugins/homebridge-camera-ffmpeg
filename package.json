@@ -96,6 +96,9 @@
     "pick-port": "^2.2.1",
     "re2js": "^2.11.0"
   },
+  "allowScripts": {
+    "ffmpeg-for-homebridge": true
+  },
   "devDependencies": {
     "@antfu/eslint-config": "^10.0.0",
     "@homebridge/hap-nodejs": "^2.4.0",

@@ -15,8 +15,26 @@ export const PLUGIN_NAME = '@homebridge-plugins/homebridge-camera-ffmpeg'
 
 export const PLATFORM_NAME = 'Camera-ffmpeg'
 
+// The FFmpeg that ffmpeg-for-homebridge installed, or undefined when its install script did not
+// download it, which npm 12 and later skip unless they are allowed to run it.
+export const bundledFfmpeg: string | undefined = ffmpegForHomebridge || undefined
+
 // The FFmpeg that ffmpeg-for-homebridge installed, or the one on the PATH where it has none.
-export const ffmpegPathString: string = ffmpegForHomebridge || 'ffmpeg'
+export const ffmpegPathString: string = bundledFfmpeg || 'ffmpeg'
+
+/**
+ * What the log says at start-up when the plugin runs the FFmpeg on the PATH because the one that
+ * comes with it is missing; nothing when another FFmpeg is set up (videoProcessor).
+ */
+export function missingBundledFfmpegNotice(bundled: string | undefined, videoProcessor: string | undefined): string | undefined {
+  if (bundled || videoProcessor) {
+    return undefined
+  }
+  return 'The FFmpeg that comes with the plugin (ffmpeg-for-homebridge) is not installed, so the ffmpeg on the PATH is used, '
+    + 'which may lack the AAC-ELD encoder (libfdk_aac) that live audio uses by default. An install script downloads it, which npm 12 and later '
+    + 'skip unless it is allowed: add "allowScripts": { "ffmpeg-for-homebridge": true } to the package.json in the Homebridge storage folder, '
+    + 'then reinstall the plugin.'
+}
 
 // Kept here for the modules that import them from settings; they live in ffmpeg/args.ts.
 export { softwareVideoFilters, withInputOptions } from './ffmpeg/args.js'

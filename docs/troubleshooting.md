@@ -20,10 +20,23 @@ Since 4.3.0, when a live view fails, the log shows FFmpeg's first error messages
 
 - `401 Unauthorized`: the user name or password in `source` is wrong. Characters such as `@`, `:` or `#` in the password must be URL-encoded, for example `%40` for `@`.
 - `Connection refused` or `Connection timed out`: wrong address or port, or the camera does not allow that many connections at once.
-- `Unknown encoder 'libfdk_aac'`: the FFmpeg in use has no AAC-ELD encoder. Use the FFmpeg that comes with the plugin, or set `acodec` to `libopus`.
+- `Unknown encoder 'libfdk_aac'`: the FFmpeg in use has no AAC-ELD encoder. Use [the FFmpeg that comes with the plugin](#the-log-says-the-ffmpeg-that-comes-with-the-plugin-is-not-installed), or set `acodec` to `libopus`.
 - `Unknown input format: 'alsa'`: see [audio from a USB microphone]({{ site.baseurl }}/configuration/#audio-from-a-usb-microphone-or-webcam).
 
 To test a source outside Homebridge, run FFmpeg with it, for example `ffmpeg -rtsp_transport tcp -i rtsp://user:password@camera/stream -t 10 -f null -`.
+
+### The log says the FFmpeg that comes with the plugin is not installed
+
+The plugin comes with its own FFmpeg, from the ffmpeg-for-homebridge package, with the AAC-ELD encoder (libfdk_aac) that live audio uses by default. An install script downloads it when the plugin is installed. npm 12 and later skip install scripts unless they are allowed. Without it, the plugin uses the `ffmpeg` on the PATH, if there is one, and says at start-up:
+
+> The FFmpeg that comes with the plugin (ffmpeg-for-homebridge) is not installed, so the ffmpeg on the PATH is used, which may lack the AAC-ELD encoder (libfdk_aac) that live audio uses by default. An install script downloads it, which npm 12 and later skip unless it is allowed: add "allowScripts": { "ffmpeg-for-homebridge": true } to the package.json in the Homebridge storage folder, then reinstall the plugin.
+
+To install it:
+
+1. Add `"allowScripts": { "ffmpeg-for-homebridge": true }` to the `package.json` in the Homebridge storage folder, the folder that holds `config.json`, beside its `"dependencies"`.
+2. Reinstall the plugin.
+
+Since 4.5.0 the plugin declares that script in its own `package.json`. The Homebridge UI allows the scripts a plugin declares when it installs the plugin globally; when it installs plugins into the storage folder, as on most Homebridge servers and in Docker, it names them in a warning instead, and step 1 is still needed. Reinstalling also helps when the download itself failed. To use another FFmpeg instead, turn on Use a different FFmpeg in Plugin Settings (`videoProcessor`); the line is then not logged.
 
 ### Live view works on the iPhone but not on an Apple TV, iPad or Mac, or stays black
 

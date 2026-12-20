@@ -25,7 +25,7 @@ import { Logger } from './logger.js'
 import { mqttConnection } from './mqttConnection.js'
 import { mayCarryImage, postedJpeg, readBody } from './postedImage.js'
 import { RUNTIME_FACTS_SCHEMA, runtimeFactsPath, writeRuntimeFacts } from './runtimeFacts.js'
-import { ffmpegPathString, getVersion, PLATFORM_NAME, PLUGIN_NAME, withInputOptions } from './settings.js'
+import { bundledFfmpeg, ffmpegPathString, getVersion, missingBundledFfmpegNotice, PLATFORM_NAME, PLUGIN_NAME, withInputOptions } from './settings.js'
 import { StreamingDelegate } from './streamingDelegate.js'
 
 const version = getVersion()
@@ -196,6 +196,11 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
         this.cameraConfigs.set(this.api.hap.uuid.generate(name), cameraConfig)
       }
     })
+
+    const ffmpegNotice = missingBundledFfmpegNotice(bundledFfmpeg, this.config.videoProcessor)
+    if (ffmpegNotice) {
+      this.log.warn(ffmpegNotice)
+    }
 
     api.on(APIEvent.DID_FINISH_LAUNCHING, this.didFinishLaunching.bind(this))
     // No FFmpeg may outlive Homebridge, even one that ignores the request to stop at shutdown.

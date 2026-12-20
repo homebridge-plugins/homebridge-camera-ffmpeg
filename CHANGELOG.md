@@ -4,10 +4,22 @@ All notable changes to this project will be documented in this file. This projec
 
 ## 4.5.0 (unreleased)
 
+### Changes in behaviour
+
+* When the FFmpeg that comes with the plugin is not installed, and no other FFmpeg is set up, the log says so once at start-up, with why and what to do: npm 12 and later skip the install script that downloads it unless it is allowed.
+
 ### Bug Fixes
 
 * no FFmpeg outlives Homebridge or the plugin's child bridge: one still running when the process exits, such as one that was still connecting to the camera when it was asked to stop, is killed
 * "Stopped video stream." is logged once per live view; HomeKit stops a live view again after it has already ended, such as when FFmpeg failed at the start, which logged it a second time
+
+### Documentation
+
+* troubleshooting explains the start-up line about the FFmpeg that comes with the plugin, and how to install it with npm 12
+
+### Package
+
+* `package.json` declares `"allowScripts": { "ffmpeg-for-homebridge": true }`, so that npm 12 and later may run the script that downloads the plugin's FFmpeg; the Homebridge UI allows it on a global install and names it in a warning otherwise
 
 ## [4.4.0](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/compare/v4.3.0...v4.4.0) (2026-12-20)
 
