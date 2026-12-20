@@ -3,7 +3,7 @@ import type { OnvifProfile } from './client.js'
 import { describe, expect, it, vi } from 'vitest'
 
 import { checkCamera } from '../config/validate.js'
-import { atReachedHost, isAdded, linkOf, offersDoorbell, offersMotion, onlyH265, onvifCamera, pickMain, pickSmall, profileOfSource, readsStream, refreshedSource, snapshotSource, streamSource, suggestedName, withCredentials, withNewPassword } from './streams.js'
+import { atReachedHost, isAdded, linkOf, offersDoorbell, offersMotion, onlyH265, onvifCamera, pickMain, pickSmall, pinnedSnapshotAddress, profileOfSource, readsStream, refreshedSource, snapshotSource, streamSource, suggestedName, withCredentials, withNewPassword } from './streams.js'
 
 // The settings page runs this module in the browser.
 vi.mock('homebridge', () => {
@@ -60,6 +60,63 @@ describe('addresses', () => {
     expect(atReachedHost('rtsp://0.0.0.0:554/live', 'http://192.168.1.21/onvif/device_service')).toEqual({ uri: 'rtsp://192.168.1.21:554/live', given: '0.0.0.0' })
     expect(atReachedHost('rtsp://10.0.0.5/live', 'http://203.0.113.7:8000/onvif/device_service')).toEqual({ uri: 'rtsp://203.0.113.7/live', given: '10.0.0.5' })
     expect(atReachedHost('rtsp://192.168.1.21/live', 'http://192.168.1.21/onvif/device_service')).toEqual({ uri: 'rtsp://192.168.1.21/live' })
+    // An IPv6 host keeps one pair of brackets, given or reached.
+    expect(atReachedHost('rtsp://10.0.0.5:554/live', 'http://[fd00::21]/onvif/device_service')).toEqual({ uri: 'rtsp://[fd00::21]:554/live', given: '10.0.0.5' })
+    expect(atReachedHost('rtsp://[FD00::21]/live', 'http://[fd00::21]/onvif/device_service')).toEqual({ uri: 'rtsp://[FD00::21]/live' })
+  })
+
+  it('uses no address that its readers could take for another host, nor one they cannot read', () => {
+    const device = 'http://192.168.1.21/onvif/device_service'
+    for (const uri of [
+      // A backslash: the WHATWG parser ends an http host there, FFmpeg and the plugin's readers do not.
+      'http://192.168.1.21\\@evil.invalid/snap.jpg',
+      'http://evil.invalid\\::@192.168.1.21/snap.jpg',
+      'rtsp://192.168.1.21\\@evil.invalid/live',
+      // Whitespace and control characters.
+      'http://192.168.1.21 @evil.invalid/snap.jpg',
+      'http://192.168.1.21\t@evil.invalid/snap.jpg',
+      'http://192.168.1.21/snap.jpg\u0000',
+      // Not an address at all.
+      'http://',
+      'http://[::1/snap.jpg',
+      'snapshot.jpg',
+    ]) {
+      expect(atReachedHost(uri, device), uri).toBeUndefined()
+      expect(pinnedSnapshotAddress(uri, device), uri).toBeUndefined()
+    }
+    // A device address with no host to put in.
+    expect(atReachedHost('rtsp://10.0.0.5/live', 'not an address')).toBeUndefined()
+  })
+})
+
+describe('the snapshot address a camera gives through ONVIF, as the plugin takes it', () => {
+  const device = 'http://192.168.1.21:8000/onvif/device_service'
+
+  it('is at the host the camera was reached at, with the port it gave, without user info or a fragment', () => {
+    expect(pinnedSnapshotAddress('http://192.168.1.21/onvif-http/snapshot?Profile_1', device)).toBe('http://192.168.1.21/onvif-http/snapshot?Profile_1')
+    expect(pinnedSnapshotAddress('http://10.0.0.5:8080/snap.jpg#x', device)).toBe('http://192.168.1.21:8080/snap.jpg')
+    expect(pinnedSnapshotAddress('https://admin:pw@192.168.1.21/snap.jpg', device)).toBe('https://192.168.1.21/snap.jpg')
+    // Mixed case, as one URL writes it.
+    expect(pinnedSnapshotAddress('HTTP://Camera.LOCAL/Snap.jpg', device)).toBe('http://192.168.1.21/Snap.jpg')
+    expect(pinnedSnapshotAddress('http://192.168.1.21/snap.jpg', 'HTTP://192.168.1.21/onvif/device_service')).toBe('http://192.168.1.21/snap.jpg')
+    // IPv6, reached or given.
+    expect(pinnedSnapshotAddress('http://10.0.0.5/snap.jpg', 'http://[fd00::21]/onvif/device_service')).toBe('http://[fd00::21]/snap.jpg')
+    expect(pinnedSnapshotAddress('http://[fd00::99]:81/snap.jpg', device)).toBe('http://192.168.1.21:81/snap.jpg')
+  })
+
+  it('is at the camera\'s host whatever an @ in it says', () => {
+    // User info naming the camera's host, before another.
+    expect(pinnedSnapshotAddress('http://192.168.1.21@evil.invalid/snap.jpg', device)).toBe('http://192.168.1.21/snap.jpg')
+    expect(pinnedSnapshotAddress('http://a@b@evil.invalid/snap.jpg', device)).toBe('http://192.168.1.21/snap.jpg')
+    expect(pinnedSnapshotAddress('http://evil.invalid@192.168.1.21/snap.jpg', device)).toBe('http://192.168.1.21/snap.jpg')
+    // An @ in the path or query is not user info.
+    expect(pinnedSnapshotAddress('http://192.168.1.21/snap@evil.invalid?to=a@evil.invalid', device)).toBe('http://192.168.1.21/snap@evil.invalid?to=a@evil.invalid')
+  })
+
+  it('is http or https only', () => {
+    for (const uri of ['rtsp://192.168.1.21/snap', 'ftp://192.168.1.21/snap.jpg', 'file:///etc/passwd', 'javascript:alert(1)', 'data:image/jpeg;base64,AA==']) {
+      expect(pinnedSnapshotAddress(uri, device), uri).toBeUndefined()
+    }
   })
 })
 

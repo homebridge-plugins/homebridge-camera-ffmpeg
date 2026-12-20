@@ -289,6 +289,29 @@ describe('adding a camera through ONVIF', () => {
     })
   })
 
+  it('takes no stream or snapshot address its readers could take for another host than the camera\'s', async () => {
+    let streams: Record<string, string> = { Profile_1: 'rtsp://192.168.1.24\\@evil.invalid:554/live' }
+    answers = {
+      [ONVIF_PATHS.connect]: () => ({ ok: true, session: session([H264_MAIN], { device: { manufacturer: 'Acme', model: 'X1', firmwareVersion: '', serialNumber: '', hardwareId: '' } }), eventTopics: [] }),
+      [ONVIF_PATHS.addresses]: () => ({ ok: true, streams, snapshot: 'http://192.168.1.24\\@evil.invalid/snap.jpg' }),
+    }
+    await open()
+    found(FOUND)
+    await page.click(page.root.querySelector<HTMLElement>('.cf-onvif-device')!)
+    await signIn('', '')
+    await page.click(page.button(t.continue)!)
+    await settle()
+    expect(page.root.querySelector('[role="alert"]')!.textContent).toContain(t.unusableStream)
+    expect(page.button(addText.add)).toBeUndefined()
+    // A usable stream, with the same snapshot address: the camera is added without that address.
+    streams = { Profile_1: 'rtsp://192.168.1.24:554/live' }
+    await page.click(page.button(t.continue)!)
+    await settle()
+    await page.click(page.button(addText.add)!)
+    expect(page.camera(1)).toMatchObject({ videoConfig: { source: '-rtsp_transport tcp -i rtsp://192.168.1.24:554/live' } })
+    expect(page.camera(1).videoConfig).not.toHaveProperty('stillImageSource')
+  })
+
   it('adds a camera whose model the catalogue does not have as ONVIF gives it', async () => {
     answers = {
       [ONVIF_PATHS.connect]: () => ({ ok: true, session: session([H264_MAIN], { device: { manufacturer: 'Acme', model: 'X1', firmwareVersion: '', serialNumber: '', hardwareId: '' } }), eventTopics: [] }),

@@ -131,6 +131,48 @@ describe('the snapshot address a camera gives through ONVIF', () => {
     expect(log.info).toHaveBeenCalledTimes(1)
   })
 
+  it('is not used, nor asked again, when its readers could take it for another host', async () => {
+    // The camera puts a host in its address that the WHATWG parser and FFmpeg would end in different places.
+    device = await startFakeDevice({ password: PASSWORD, snapshot: true, snapshotPort: picture.port, reportedHost: '127.0.0.1\\@evil.invalid' })
+    const { snapshots, config } = camera()
+    const lookup = await lookUp(snapshots.camera, config)
+    expect(snapshots.camera.origin).toBeUndefined()
+    expect(log.info).toHaveBeenCalledWith('The camera gives a picture address through ONVIF that is not one http or https address the plugin can read as the camera\'s host, so it is not used. Snapshots come from the video.', 'Porch')
+    expect((lookup as any).timer.hasRef()).toBe(false)
+    expect(picture.requests).toEqual([])
+  })
+
+  it('signs in only on the camera\'s ONVIF host, and not after a redirect to another', async () => {
+    const elsewhere = await startSnapshotCamera({ auth: { scheme: 'digest' }, username: 'admin', password: PASSWORD })
+    try {
+      // The picture moves to another host, which asks for a sign-in.
+      picture.respond = (request, response) => {
+        if (!request.url?.startsWith('/onvif/snapshot')) {
+          return false
+        }
+        response.writeHead(302, { Location: `http://localhost:${elsewhere.port}/snap.jpg` })
+        response.end()
+      }
+      device = await startFakeDevice({ password: PASSWORD, snapshot: true, snapshotPort: picture.port })
+      const { snapshots, config } = camera()
+      await lookUp(snapshots.camera, config)
+      expect(snapshots.camera.origin).toBeUndefined()
+      expect(elsewhere.requests.length).toBeGreaterThan(0)
+      expect(elsewhere.requests.every(request => request.authorization === undefined)).toBe(true)
+
+      // An address on another host is neither signed in to nor used, however it is handed in.
+      const download = vi.fn()
+      const snapshot = new CameraSnapshot({ log, cameraName: 'Porch', onvif: config.onvif, download })
+      expect(await snapshot.tryOnvif(`http://localhost:${picture.port}/onvif/snapshot`)).toEqual({ result: 'not-snapshot' })
+      expect(snapshot.useOnvif(`http://localhost:${picture.port}/onvif/snapshot`)).toBe(false)
+      expect(snapshot.useOnvif(`http://admin:x@127.0.0.1:${picture.port}/onvif/snapshot`)).toBe(false)
+      expect(download).not.toHaveBeenCalled()
+      expect(log.info).toHaveBeenCalledWith('The snapshot address the camera gives through ONVIF is not on the host of its ONVIF address: snapshots come from the video.', 'Porch')
+    } finally {
+      await elsewhere.close()
+    }
+  })
+
   it('is asked again after a failure, waiting twice as long each time, and never logs the password', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const connect = vi.fn(async () => {

@@ -192,4 +192,16 @@ describe('the ONVIF panel', () => {
     expect(page.videoConfig().stillImageSource).toBe('http://192.168.1.21/ISAPI/Streaming/channels/101/picture')
     expect(page.root.querySelector('.cf-actions [role="status"]')!.textContent).toBe(t.snapshotSignIn)
   })
+
+  it('writes no snapshot address its readers could take for another host than the camera\'s', async () => {
+    await open('Front Door', {
+      [ONVIF_PATHS.addresses]: (asked: any) => ({ ok: true, streams: Object.fromEntries(asked.profiles.map((token: string) => [token, STREAMS[token as keyof typeof STREAMS]])), snapshot: 'http://192.168.1.21\\@evil.invalid/picture' }),
+    })
+    await page.tab('Snapshots')
+    const before = page.videoConfig().stillImageSource
+    await page.click(page.button(t.useCameraAddress)!)
+    await settle()
+    expect(page.videoConfig().stillImageSource).toBe(before)
+    expect(page.root.querySelector('.cf-actions [role="status"]')!.textContent).toBe(t.unusableSnapshot)
+  })
 })

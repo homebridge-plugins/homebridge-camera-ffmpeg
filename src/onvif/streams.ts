@@ -50,27 +50,104 @@ function hostOf(address: string): string | undefined {
   }
 }
 
+/** A host as two readers can compare it: without IPv6 brackets, in lowercase. */
+function bareHost(host: string): string {
+  return host.replace(/^\[|\]$/g, '').toLowerCase()
+}
+
+/**
+ * Whether readers of an address may disagree on where its host ends: it has a backslash, which the
+ * WHATWG parser takes as a slash in http and FFmpeg and the plugin's own readers do not, whitespace
+ * or a control character.
+ */
+function ambiguous(uri: string): boolean {
+  if (/[\\\s]/.test(uri)) {
+    return true
+  }
+  for (let index = 0; index < uri.length; index++) {
+    const code = uri.charCodeAt(index)
+    if (code < 0x20 || code === 0x7F) {
+      return true
+    }
+  }
+  return false
+}
+
 /**
  * The address a camera gave, at the host it was reached at. A camera behind NAT, or one that does
  * not know its own address, gives a host that cannot be reached; `given` keeps the one it gave.
+ *
+ * Fails closed: undefined for an address with a backslash, whitespace or a control character,
+ * one the WHATWG parser or the page's own reader cannot read, one they read as naming different
+ * hosts, and for a device address with no host. The host comes from one parsed URL, and the text
+ * written with the reached host in place, kept in the page's own form so that the addresses the
+ * page wrote before still match, must read as that host to both again.
  */
-export function atReachedHost(uri: string, deviceAddress: string): { uri: string, given?: string } {
-  const reached = hostOf(deviceAddress)
+export function atReachedHost(uri: string, deviceAddress: string): { uri: string, given?: string } | undefined {
+  if (ambiguous(uri)) {
+    return undefined
+  }
   let url: URL
+  const reached = hostOf(deviceAddress)
   try {
     url = new URL(uri)
   } catch {
-    return { uri }
+    return undefined
   }
-  if (!reached || url.hostname === reached) {
+  const fields = parseSource(`-i ${uri}`).fields
+  if (!reached || fields?.kind !== 'url' || bareHost(fields.host) !== bareHost(url.hostname)) {
+    return undefined
+  }
+  if (bareHost(url.hostname) === bareHost(reached)) {
     return { uri }
   }
   const given = url.hostname
-  const fields = parseSource(`-i ${uri}`).fields
-  if (fields?.kind !== 'url') {
-    return { uri }
+  url.hostname = reached
+  if (bareHost(url.hostname) !== bareHost(reached)) {
+    return undefined
   }
-  return { uri: serializeSource({ ...fields, host: reached.includes(':') ? `[${reached}]` : reached }).replace(/^-i /, ''), given }
+  // The WHATWG parser keeps the brackets of an IPv6 host, as the page's form of an address does.
+  const rewritten = serializeSource({ ...fields, host: url.hostname }).replace(/^-i /, '')
+  const again = parseSource(`-i ${rewritten}`).fields
+  let check: URL
+  try {
+    check = new URL(rewritten)
+  } catch {
+    return undefined
+  }
+  if (again?.kind !== 'url' || bareHost(again.host) !== bareHost(reached) || bareHost(check.hostname) !== bareHost(reached)) {
+    return undefined
+  }
+  return { uri: rewritten, given }
+}
+
+/**
+ * The snapshot address a camera gives through ONVIF, as the plugin downloads it and signs in to it
+ * with the camera's ONVIF user name and password: http or https only, at the host the camera was
+ * reached at (see {@link atReachedHost}), without user info or a fragment, as one URL writes it.
+ * Undefined for any other: it is not used, never passed on as it came.
+ */
+export function pinnedSnapshotAddress(uri: string, deviceAddress: string): string | undefined {
+  const pinned = atReachedHost(uri, deviceAddress)
+  if (!pinned) {
+    return undefined
+  }
+  let url: URL
+  try {
+    url = new URL(pinned.uri)
+  } catch {
+    return undefined
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return undefined
+  }
+  url.username = ''
+  url.password = ''
+  url.hash = ''
+  const reached = hostOf(deviceAddress)
+  // Whatever reads it, its authority is the host and port alone.
+  const authority = /^https?:\/\/([^/?#]*)/i.exec(url.href)?.[1]
+  return reached && bareHost(url.hostname) === bareHost(reached) && authority !== undefined && !authority.includes('@') ? url.href : undefined
 }
 
 function asFields(uri: string): UrlSource | undefined {

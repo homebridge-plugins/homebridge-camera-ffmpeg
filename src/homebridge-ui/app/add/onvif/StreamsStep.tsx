@@ -7,7 +7,7 @@ import type { Addresses, SignedIn, Streams, Target } from './OnvifAdd.js'
 
 import { useId, useState } from 'preact/hooks'
 
-import { atReachedHost, isH264, isH265, onlyH265, pickMain, pickSmall } from '../../../../onvif/streams.js'
+import { atReachedHost, isH264, isH265, onlyH265, pickMain, pickSmall, pinnedSnapshotAddress } from '../../../../onvif/streams.js'
 import { ONVIF_PATHS } from '../../../protocol.js'
 import { ChoiceCard } from '../../editor/rows.js'
 import { Icon } from '../../icons.js'
@@ -82,10 +82,18 @@ export function StreamsStep({ host, target, signedIn, streams, onBack, onStreams
       setFailure({ kind: 'refused', message: t.noVideo })
       return
     }
+    // Each at the host the camera was reached at, or not used: the camera's sign-in goes with them.
+    const mainAt = atReachedHost(mainUri, target.address)
+    const smallAt = smallUri ? atReachedHost(smallUri, target.address) : undefined
+    if (!mainAt || (smallUri && !smallAt)) {
+      setFailure({ kind: 'refused', message: t.unusableStream })
+      return
+    }
+    const picture = answer.snapshot ? pinnedSnapshotAddress(answer.snapshot, target.address) : undefined
     onStreams({ main, small, snapshot }, {
-      main: atReachedHost(mainUri, target.address),
-      ...(small && smallUri && { small: atReachedHost(smallUri, target.address) }),
-      ...(answer.snapshot && { snapshot: atReachedHost(answer.snapshot, target.address).uri }),
+      main: mainAt,
+      ...(smallAt && { small: smallAt }),
+      ...(picture && { snapshot: picture }),
     })
   }
 

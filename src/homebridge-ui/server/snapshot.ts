@@ -11,11 +11,11 @@ import type { SnapshotFetchedBy, SnapshotTestAnswer } from '../protocol.js'
 
 import { Buffer } from 'node:buffer'
 
-import { addressSignIn, ffmpegAddress, handsToFfmpeg, onvifSignIn, withholdsSignIn } from '../../cameraSnapshot.js'
+import { addressSignIn, ffmpegAddress, handsToFfmpeg, onHost, onvifHost, onvifSignIn, withholdsSignIn } from '../../cameraSnapshot.js'
 import { snapshotSource, softwareVideoFilters } from '../../ffmpeg/args.js'
 import { jpegSize } from '../../jpeg.js'
 import { redactCredentials } from '../../logger.js'
-import { findOnvifSnapshot, wantsOnvifSnapshot } from '../../onvif/snapshotLookup.js'
+import { findOnvifSnapshot, UnusableSnapshotAddress, wantsOnvifSnapshot } from '../../onvif/snapshotLookup.js'
 import { downloadSnapshot, SnapshotDownloadError } from '../../snapshotDownload.js'
 import { fetchFfmpegSnapshot, filterSnapshot } from '../../snapshotFetch.js'
 import { sourceHost } from './failures.js'
@@ -98,12 +98,15 @@ export class SnapshotTester {
       try {
         found = await findOnvifSnapshot(this.options.client, onvif)
       } catch (error) {
-        fellBack = hide(`The camera could not be asked for its picture address through ONVIF: ${(error as Error).message}`)
+        fellBack = error instanceof UnusableSnapshotAddress ? error.message : hide(`The camera could not be asked for its picture address through ONVIF: ${(error as Error).message}`)
       }
-      if (found) {
+      if (found && !onHost(found, onvifHost(onvif))) {
+        // As the plugin takes it: only on the camera's ONVIF host, where its sign-in may go.
+        fellBack = `The picture address the camera gives through ONVIF is not on the host of its ONVIF address, so it is not used.`
+      } else if (found) {
         try {
-          const sign = onvifSignIn(onvif)
-          const downloaded = await downloadSnapshot(found, { ...(sign && { signIn: { username: sign.username, password: sign.password } }) })
+          const signIn = addressSignIn(found, onvif)
+          const downloaded = await downloadSnapshot(found, { ...(signIn && { signIn }) })
           const image = snapFilter ? await filterSnapshot({ path: await this.options.ffmpegPath(), image: downloaded.image, filter: snapFilter }) : downloaded.image
           return this.answer(image, now() - started, 'onvif', sourceHost(found), downloaded.auth)
         } catch (error) {

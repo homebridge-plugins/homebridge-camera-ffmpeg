@@ -56,12 +56,39 @@ function hostOf(address: string): string | undefined {
   }
 }
 
+/** The host of the camera's ONVIF address, bare and in lowercase; undefined without one. */
+export function onvifHost(onvif: unknown): string | undefined {
+  const block = section(onvif)
+  return typeof block.address === 'string' ? hostOf(block.address.trim()) : undefined
+}
+
 /** The camera's ONVIF sign-in, from its `onvif` block; undefined without an address or a user name. */
 export function onvifSignIn(onvif: unknown): OnvifSignIn | undefined {
   const block = section(onvif)
-  const host = typeof block.address === 'string' ? hostOf(block.address.trim()) : undefined
+  const host = onvifHost(onvif)
   const username = typeof block.username === 'string' && block.username !== '' ? block.username : undefined
   return host && username ? { host, username, password: typeof block.password === 'string' ? block.password : '' } : undefined
+}
+
+/**
+ * Whether an address, as the download reads it, has no user info and names `host`, the camera's
+ * ONVIF host: the only one the camera's ONVIF sign-in goes to.
+ */
+export function onHost(address: string, host: string | undefined): boolean {
+  if (!host) {
+    return false
+  }
+  try {
+    const split = splitAddress(address)
+    return !split.signIn && split.url.hostname.replace(/^\[|\]$/g, '').toLowerCase() === host
+  } catch {
+    return false
+  }
+}
+
+/** The camera's ONVIF sign-in for an address on its ONVIF host without user info of its own; none for any other. */
+function signInAt(address: string, camera: OnvifSignIn | undefined): SignIn | undefined {
+  return camera && onHost(address, camera.host) ? { username: camera.username, password: camera.password } : undefined
 }
 
 /**
@@ -69,19 +96,7 @@ export function onvifSignIn(onvif: unknown): OnvifSignIn | undefined {
  * its own; the camera's ONVIF sign-in for one on the host of the camera's ONVIF address.
  */
 export function addressSignIn(address: string, onvif: unknown): SignIn | undefined {
-  const camera = onvifSignIn(onvif)
-  if (!camera) {
-    return undefined
-  }
-  let split: ReturnType<typeof splitAddress>
-  try {
-    split = splitAddress(address)
-  } catch {
-    return undefined
-  }
-  return !split.signIn && split.url.hostname.replace(/^\[|\]$/g, '').toLowerCase() === camera.host
-    ? { username: camera.username, password: camera.password }
-    : undefined
+  return signInAt(address, onvifSignIn(onvif))
 }
 
 function isPlainHttp(address: string): boolean {
@@ -202,6 +217,7 @@ export class CameraSnapshot {
   private readonly cameraName: string
   private readonly debug?: boolean
   private readonly onvif?: OnvifSignIn
+  private readonly onvifHost?: string
   private readonly download: (address: string, options: DownloadOptions) => Promise<Downloaded>
   /** Where the camera's snapshot is; undefined while it has none. */
   private current?: { address: string, origin: CameraSnapshotOrigin, signIn?: SignIn }
@@ -221,6 +237,7 @@ export class CameraSnapshot {
     this.cameraName = options.cameraName
     this.debug = options.debug
     this.onvif = onvifSignIn(options.onvif)
+    this.onvifHost = onvifHost(options.onvif)
     this.download = options.download ?? downloadSnapshot
     this.form = options.form ?? 'plain'
     if (options.address) {
@@ -258,13 +275,15 @@ export class CameraSnapshot {
 
   /**
    * Uses an address the camera gave through ONVIF, once a JPEG came from it. A `stillImageSource`
-   * always comes first: this changes nothing for a camera that has one.
+   * always comes first: this changes nothing for a camera that has one. One that is not on the
+   * camera's ONVIF host, as the download reads it, is not used.
    */
   useOnvif(address: string): boolean {
-    if (this.current?.origin === 'configured' || this.configuredForFfmpeg) {
+    if (this.current?.origin === 'configured' || this.configuredForFfmpeg || !onHost(address, this.onvifHost)) {
       return false
     }
-    this.current = { address, origin: 'onvif', ...(this.onvif && { signIn: { username: this.onvif.username, password: this.onvif.password } }) }
+    const signIn = signInAt(address, this.onvif)
+    this.current = { address, origin: 'onvif', ...(signIn && { signIn }) }
     this.failures = 0
     this.stoppedUntil = undefined
     this.backoff = CAMERA_SNAPSHOT_BACKOFF
@@ -281,9 +300,15 @@ export class CameraSnapshot {
     if (this.current?.origin === 'configured' || this.configuredForFfmpeg) {
       return { result: 'configured' }
     }
+    // The ONVIF lookup gives only an address on the camera's ONVIF host; anything else is not used.
+    if (!onHost(address, this.onvifHost)) {
+      this.log.info('The snapshot address the camera gives through ONVIF is not on the host of its ONVIF address: snapshots come from the video.', this.cameraName)
+      return { result: 'not-snapshot' }
+    }
+    const signIn = signInAt(address, this.onvif)
     try {
       await this.download(address, {
-        ...(this.onvif && { signIn: { username: this.onvif.username, password: this.onvif.password } }),
+        ...(signIn && { signIn }),
         session: this.session,
         signal: this.aborts.signal,
       })

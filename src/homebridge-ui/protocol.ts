@@ -397,6 +397,8 @@ export type OnvifAddressesAnswer = OnvifAnswer<{
   /** Each profile's RTSP address, as the camera gives it: with no user name or password. */
   streams: Record<string, string>
   snapshot?: string
+  /** The camera gave a snapshot address that is not on its host, as the plugin reads it: none is used. */
+  unusableSnapshot?: boolean
 }>
 
 export interface OnvifListenBody extends OnvifTargetBody {

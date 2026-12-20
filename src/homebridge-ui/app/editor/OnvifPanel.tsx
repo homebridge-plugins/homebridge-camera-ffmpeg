@@ -13,7 +13,7 @@ import { useId, useState } from 'preact/hooks'
 import { cameraAt, CONTROLS, valueIn } from '../../../config/controls.js'
 import { originalAt } from '../../../config/patch.js'
 import { hidePasswords } from '../../../config/secrets.js'
-import { atReachedHost, linkOf, pickMain, pickSmall, profileOfSource, readsStream, refreshedSource, snapshotSource, suggestedName, withNewPassword } from '../../../onvif/streams.js'
+import { atReachedHost, linkOf, pickMain, pickSmall, pinnedSnapshotAddress, profileOfSource, readsStream, refreshedSource, snapshotSource, suggestedName, withNewPassword } from '../../../onvif/streams.js'
 import { ONVIF_PATHS } from '../../protocol.js'
 import { Icon } from '../icons.js'
 import { ask, problemText, readCamera } from '../onvifRequests.js'
@@ -47,10 +47,11 @@ export function cameraChanges(camera: unknown, link: OnvifLink, read: CameraRead
   for (const [key, profile] of [['source', link.profile], ['subSource', link.subProfile]] as const) {
     const uri = profile ? read.streams[profile] : undefined
     const current = valueIn(camera, ['videoConfig', key])
-    if (!uri) {
+    // An address not on the camera's host, as the page reads it, is never offered.
+    const reached = uri ? atReachedHost(uri, link.address)?.uri : undefined
+    if (!reached) {
       continue
     }
-    const reached = atReachedHost(uri, link.address).uri
     if (!readsStream(current, reached)) {
       found.push({ key, from: typeof current === 'string' ? current : '', to: refreshedSource(current, reached, link.username, link.password) })
     }
@@ -182,7 +183,10 @@ function LinkForm({ store, host, index, onLinked, onCancel }: {
     // The profiles the camera's addresses already read, or the ones the add flow would choose.
     const now = cameraAt(store.draft.value, index)
     const video = read.session.profiles.filter(profile => profile.video)
-    const reached = Object.fromEntries(Object.entries(read.streams).map(([token, uri]) => [token, atReachedHost(uri, checked.address).uri]))
+    const reached = Object.fromEntries(Object.entries(read.streams).flatMap(([token, uri]) => {
+      const at = atReachedHost(uri, checked.address)
+      return at ? [[token, at.uri]] : []
+    }))
     const profile = profileOfSource(valueIn(now, ['videoConfig', 'source']), reached) ?? pickMain(video)
     const hasSmall = valueIn(now, ['videoConfig', 'subSource']) !== undefined
     const subProfile = profileOfSource(valueIn(now, ['videoConfig', 'subSource']), reached) ?? (hasSmall ? pickSmall(video, profile) : undefined)
@@ -469,11 +473,12 @@ export function UseCameraAddress({ store, host, index }: { store: Store, host: H
       setNote(problemText(answer.error, hostOf(link.address)))
       return
     }
-    if (!answer.snapshot) {
-      setNote(t.noSnapshot)
+    const pinned = answer.snapshot ? pinnedSnapshotAddress(answer.snapshot, link.address) : undefined
+    if (!pinned) {
+      setNote(answer.snapshot || answer.unusableSnapshot ? t.unusableSnapshot : t.noSnapshot)
       return
     }
-    const address = snapshotSource(atReachedHost(answer.snapshot, link.address).uri)
+    const address = snapshotSource(pinned)
     store.edit(next => CONTROLS['snapshots.still'].write(next, index, address))
     if (link.username) {
       setNote(t.snapshotSignIn)

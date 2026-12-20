@@ -14,7 +14,7 @@ import type { CameraSnapshot } from '../cameraSnapshot.js'
 import type { OnvifClient } from './client.js'
 
 import { hidePasswords } from '../config/secrets.js'
-import { atReachedHost, pickMain, withoutUserInfo } from './streams.js'
+import { pickMain, pinnedSnapshotAddress } from './streams.js'
 
 // Ask again after this long, then twice as long each time, up to the most.
 export const LOOKUP_RETRY = 60 * 1000
@@ -51,6 +51,18 @@ export function wantsOnvifSnapshot(camera: OnvifSnapshotCamera): boolean {
   return address !== undefined && /^https?:\/\/\S+$/i.test(address) && onvif.ignoreSnapshot !== true && text(camera.videoConfig?.stillImageSource) === undefined
 }
 
+/**
+ * A snapshot address the camera gave that the plugin does not use: not one http or https address
+ * that reads as the host the camera was reached at, whatever reads it. Never retried, as the camera
+ * gives the same one again.
+ */
+export class UnusableSnapshotAddress extends Error {
+  constructor() {
+    super('The camera gives a picture address through ONVIF that is not one http or https address the plugin can read as the camera\'s host, so it is not used.')
+    this.name = 'UnusableSnapshotAddress'
+  }
+}
+
 /** A message without the camera's password, whether in an address or on its own. */
 function withoutPassword(message: string, password: string | undefined): string {
   return hidePasswords(password ? message.split(password).join('\u2022\u2022\u2022\u2022\u2022\u2022') : message, '\u2022\u2022\u2022\u2022\u2022\u2022')
@@ -59,7 +71,8 @@ function withoutPassword(message: string, password: string | undefined): string 
 /**
  * The snapshot address a camera linked to ONVIF gives, for the profile its `onvif` block names or
  * its main stream, at the host the camera was reached at and without user info; undefined when it
- * gives none. Throws when the camera cannot be asked.
+ * gives none. Throws when the camera cannot be asked, and UnusableSnapshotAddress for an address
+ * that cannot be pinned to that host (see pinnedSnapshotAddress).
  */
 export async function findOnvifSnapshot(client: OnvifClient, onvif: unknown): Promise<string | undefined> {
   const link = section(onvif)
@@ -78,7 +91,14 @@ export async function findOnvifSnapshot(client: OnvifClient, onvif: unknown): Pr
     const named = text(link.profile)
     const profile = named && profiles.some(entry => entry.token === named) ? named : pickMain(profiles)
     const uri = profile ? await connection.snapshotUri(profile) : undefined
-    return uri ? withoutUserInfo(atReachedHost(uri, address).uri) : undefined
+    if (!uri) {
+      return undefined
+    }
+    const pinned = pinnedSnapshotAddress(uri, address)
+    if (!pinned) {
+      throw new UnusableSnapshotAddress()
+    }
+    return pinned
   } finally {
     await connection.close().catch(() => {})
   }
@@ -161,6 +181,10 @@ export class OnvifSnapshotLookup {
     } catch (error) {
       if ((error as { kind?: unknown }).kind === 'auth') {
         this.refused()
+        return
+      }
+      if (error instanceof UnusableSnapshotAddress) {
+        this.options.log.info(`${error.message} Snapshots come from the video.`, this.options.camera.name)
         return
       }
       this.again(withoutPassword((error as Error).message.replace(/\.$/, ''), password))
