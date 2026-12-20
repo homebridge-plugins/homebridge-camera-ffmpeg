@@ -435,7 +435,7 @@
                       "type": "integer",
                       "required": true,
                       "minimum": 1,
-                      "description": "The average bitrate HomeKit is told, in kbit/s. Apple's highest are 1800 for 1080p, 800 for 720p and 190 for 640x360; an Apple Watch viewing from away plays only a camera whose lowest tier states 225 or less."
+                      "description": "The average bitrate HomeKit is told, in kbit/s: the stream's own. Apple's highest are 5000 for 4K, 3000 for 2K, 1800 for 1080p, 800 for 720p and 190 for 640x360; lower the camera's bitrate to stay within them. An Apple Watch viewing from away plays only a camera whose lowest tier states 225 or less."
                     },
                     "peakBitrate": {
                       "title": "Peak Bitrate",
@@ -475,7 +475,7 @@
                     }
                   }
                 },
-                "description": "The encodings of the camera's picture it offers HomeKit in its newer form, best first. The settings page fills them in from the camera's streams. Only read when HomeKit Camera Type is Modern."
+                "description": "The camera's H.265 streams it offers HomeKit in its newer form, best first. The settings page writes them on the Recording tab from what its preview finds in the camera's streams. Only read when HomeKit Camera Type is Modern."
               }
             }
           },

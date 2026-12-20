@@ -110,6 +110,54 @@ describe('the keys of HomeKit\'s newer camera form', () => {
   })
 })
 
+describe('the classic form', () => {
+  const layout = (file as unknown as { layout: Array<unknown> }).layout
+
+  /** The property of the schema a layout key names, such as cameras[].videoConfig.tiers[].fps; undefined when there is none. */
+  function property(key: string): Schema | undefined {
+    let node: Schema | undefined = { properties: file.schema }
+    for (const part of key.split('.')) {
+      const list = part.endsWith('[]')
+      node = (node?.properties as Record<string, Schema> | undefined)?.[list ? part.slice(0, -2) : part]
+      if (list) {
+        node = node?.items as Schema | undefined
+      }
+    }
+    return node
+  }
+
+  /** Every key the layout names, with the sections it is in. */
+  function keys(items: Array<unknown>, sections: Array<Schema> = []): Array<{ key: string, sections: Array<Schema> }> {
+    return items.flatMap((item) => {
+      if (typeof item === 'string') {
+        return [{ key: item, sections }]
+      }
+      const entry = item as Schema
+      const inside = Array.isArray(entry.items) ? keys(entry.items, entry.type === 'section' ? [...sections, entry] : sections) : []
+      return typeof entry.key === 'string' ? [{ key: entry.key, sections }, ...inside] : inside
+    })
+  }
+
+  it('names only keys the schema has, as the Homebridge UI needs to draw it', () => {
+    const named = keys(layout)
+    expect(named.length).toBeGreaterThan(50)
+    expect(named.filter(({ key }) => property(key) === undefined).map(({ key }) => key)).toEqual([])
+  })
+
+  it('shows the keys of HomeKit\'s newer form in a section of their own, closed until it is opened, with what each is for', () => {
+    const named = keys(layout)
+    for (const key of ['cameras[].homekitForm', 'cameras[].videoConfig.tiers', ...['stream', 'codec', 'width', 'height', 'fps', 'bitrate', 'peakBitrate', 'use', 'keepRunning'].map(name => `cameras[].videoConfig.tiers[].${name}`)]) {
+      const found = named.find(entry => entry.key === key)
+      expect(found, key).toBeDefined()
+      expect(found!.sections.at(-1), key).toMatchObject({ title: 'HomeKit Camera Type (iOS 27)', expandable: true, expanded: false })
+      expect(property(key)!.title, key).toBeTruthy()
+    }
+    for (const key of ['cameras[].homekitForm', 'cameras[].videoConfig.tiers', 'cameras[].videoConfig.tiers[].codec', 'cameras[].videoConfig.tiers[].bitrate']) {
+      expect(property(key)!.description, key).toBeTruthy()
+    }
+  })
+})
+
 describe('every control, over every camera shared in docs/_configs and a few more (RT-6)', () => {
   for (const [id, control] of Object.entries(CONTROLS) as Array<[string, Control<unknown>]>) {
     it(`${id}: a valid camera stays valid, and nothing new is wrong with any other`, () => {
