@@ -1,7 +1,7 @@
 import type { Socket } from 'node:dgram'
 import type { NetworkInterfaceInfo } from 'node:os'
 
-import type { API, AudioRecordingCodec, CameraController, CameraControllerOptions, CameraStreamingDelegate, HAP, PlatformAccessory, PrepareStreamCallback, PrepareStreamRequest, PrepareStreamResponse, SnapshotRequest, SnapshotRequestCallback, StartStreamRequest, StreamingRequest, StreamRequestCallback } from 'homebridge'
+import type { API, AudioRecordingCodec, CameraController, CameraControllerOptions, CameraStreamingDelegate, HAP, PlatformAccessory, PrepareStreamCallback, PrepareStreamRequest, PrepareStreamResponse, Service, SnapshotRequest, SnapshotRequestCallback, StartStreamRequest, StreamingRequest, StreamRequestCallback } from 'homebridge'
 
 import type { TalkbackRoute } from './config/talkback.js'
 import type { Logger } from './logger.js'
@@ -108,7 +108,11 @@ export class StreamingDelegate implements CameraStreamingDelegate {
   /** The last talk-back, until it has let the speaker go. */
   private lastTalkback: Promise<void> = Promise.resolve()
 
-  constructor(log: Logger, cameraConfig: CameraConfig, api: API, hap: HAP, accessory: PlatformAccessory, videoProcessor?: string) {
+  /**
+   * The camera's controller is built here. `motionSensor`, the camera's motion sensor, goes to it:
+   * the controller links it to recording, so that HomeKit Secure Video records at its motion.
+   */
+  constructor(log: Logger, cameraConfig: CameraConfig, api: API, hap: HAP, accessory: PlatformAccessory, videoProcessor?: string, motionSensor?: Service) {
     this.log = log
     this.hap = hap
     this.api = api
@@ -235,6 +239,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
             },
             delegate: this.recordingDelegate!,
           },
+      sensors: motionSensor ? { motion: motionSensor } : undefined,
     }
     this.controller = new hap.CameraController(options)
     this.recordingDelegate?.setController(this.controller)

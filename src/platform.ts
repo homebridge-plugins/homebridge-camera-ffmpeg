@@ -1,6 +1,6 @@
 import type { Buffer } from 'node:buffer'
 
-import type { API, CharacteristicSetCallback, CharacteristicValue, DynamicPlatformPlugin, Logging, PlatformAccessory, PlatformConfig } from 'homebridge'
+import type { API, CharacteristicSetCallback, CharacteristicValue, DynamicPlatformPlugin, Logging, PlatformAccessory, PlatformConfig, Service } from 'homebridge'
 import type { MqttClient } from 'mqtt'
 
 import type { CameraEvents, EventSource } from './automation/cameraEvents.js'
@@ -295,15 +295,12 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       accInfo.setCharacteristic(this.api.hap.Characteristic.FirmwareRevision, cameraConfig.firmwareRevision || version)
     }
 
-    const motionSensor = accessory.getService(this.api.hap.Service.MotionSensor)
+    const motionSensor = this.motionSensor(accessory, cameraConfig)
     const doorbell = accessory.getService(this.api.hap.Service.Doorbell)
     const doorbellTrigger = accessory.getServiceById(this.api.hap.Service.Switch, 'DoorbellTrigger')
     const motionTrigger = accessory.getServiceById(this.api.hap.Service.Switch, 'MotionTrigger')
     const doorbellSwitch = accessory.getServiceById(this.api.hap.Service.StatelessProgrammableSwitch, 'DoorbellSwitch')
 
-    if (motionSensor) {
-      accessory.removeService(motionSensor)
-    }
     if (doorbell) {
       accessory.removeService(doorbell)
     }
@@ -317,7 +314,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       accessory.removeService(doorbellSwitch)
     }
 
-    const delegate = new StreamingDelegate(this.log, cameraConfig, this.api, this.api.hap, accessory, this.config.videoProcessor)
+    const delegate = new StreamingDelegate(this.log, cameraConfig, this.api, this.api.hap, accessory, this.config.videoProcessor, motionSensor)
 
     accessory.configureController(delegate.controller)
     this.delegates.set(accessory.UUID, delegate)
@@ -327,16 +324,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     // The prebuffer runs while recording is on in the Home app.
     delegate.recordingDelegate?.startPreBufferIfRecording()
 
-    // add motion sensor after accessory.configureController. Secure Video creates it own linked motion service
     if (cameraConfig.motion) {
-      this.log.debug('add motion stuff', cameraConfig.name)
-      const motionSensor = new this.api.hap.Service.MotionSensor(cameraConfig.name)
-
-      if (!accessory.getService(this.api.hap.Service.MotionSensor)) {
-        accessory.addService(motionSensor)
-      } else {
-        this.log.debug('found motion sensor service', cameraConfig.name)
-      }
       if (cameraConfig.switches) {
         const motionTrigger = new this.api.hap.Service.Switch(`${cameraConfig.name} Motion Trigger`, 'MotionTrigger')
         motionTrigger
@@ -388,6 +376,29 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     if (this.config.mqtt && cameraConfig.mqtt) {
       this.addMqttActions(accessory, cameraConfig)
     }
+  }
+
+  /**
+   * The camera's motion sensor, when it has one, on the accessory before its camera controller is
+   * configured: the controller links it to recording, so HomeKit Secure Video records at its motion,
+   * and shows it inactive while the camera is switched off in the Home app. A sensor the accessory
+   * already has, from Homebridge's cache, is kept as it is: the same service, with the same type,
+   * no subtype and the same name, keeps its place in HomeKit and the automations that use it. Its
+   * motion is cleared, as a new sensor's is. A camera whose motion is turned off loses its sensor.
+   */
+  private motionSensor(accessory: PlatformAccessory, cameraConfig: CameraConfig): Service | undefined {
+    const cached = accessory.getService(this.api.hap.Service.MotionSensor)
+    if (!cameraConfig.motion) {
+      if (cached) {
+        accessory.removeService(cached)
+      }
+      return undefined
+    }
+    if (cached) {
+      cached.updateCharacteristic(this.api.hap.Characteristic.MotionDetected, false)
+      return cached
+    }
+    return accessory.addService(new this.api.hap.Service.MotionSensor(cameraConfig.name))
   }
 
   configureAccessory(accessory: PlatformAccessory): void {
