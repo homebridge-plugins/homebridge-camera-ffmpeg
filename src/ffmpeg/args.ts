@@ -142,6 +142,13 @@ export interface LiveVideo {
   args: Array<string>
 }
 
+/**
+ * How often an encoded live view gets a keyframe, in seconds, unless the user set encoderOptions.
+ * The plugin cannot answer a viewer's request for a keyframe, so after a lost packet the picture
+ * waits for the next one, which is about 8 seconds away with libx264's own default.
+ */
+export const LIVE_KEYFRAME_SECONDS = 2
+
 /** The source and video encoder of a live view, within the camera's limits. */
 export function liveVideo(videoConfig: VideoConfig, request: LiveVideoRequest): LiveVideo {
   const vcodec = videoConfig.vcodec || 'libx264'
@@ -183,6 +190,9 @@ export function liveVideo(videoConfig: VideoConfig, request: LiveVideoRequest): 
     args.push('-pix_fmt', 'yuv420p', '-color_range', 'mpeg', ...(fps > 0 ? ['-r', `${fps}`] : []), '-f', 'rawvideo')
   }
   args.push(...splitArgs(encoderOptions))
+  if (!videoConfig.encoderOptions && vcodec !== 'copy' && fps > 0) {
+    args.push('-g', `${Math.max(1, Math.round(fps * LIVE_KEYFRAME_SECONDS))}`)
+  }
   if (size.videoFilter) {
     args.push('-filter:v', size.videoFilter)
   }

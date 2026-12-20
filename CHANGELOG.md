@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file. This projec
 
 * When the FFmpeg that comes with the plugin is not installed, and no other FFmpeg is set up, the log says so once at start-up, with why and what to do: npm 12 and later skip the install script that downloads it unless it is allowed.
 
+* An encoded live view gets a keyframe at least every 2 seconds (`-g` at twice the frame rate) when `encoderOptions` is not set, so the picture recovers within 2 seconds after a lost packet; it could take about 8 seconds with libx264's own default. This costs a little more bitrate at the same quality. `encoderOptions` still replaces it, and `copy` keeps the camera's keyframes.
 * Live video is sent in packets no larger than the MTU the viewer asks for, such as 1200 bytes for the Homebridge UI's live view and, conventionally, 1228 for the Home app over IPv6. It used 1316 bytes, or `packetSize`, whatever was asked; a smaller `packetSize` still applies. The debug log names the MTU asked for.
 
 ### Bug Fixes

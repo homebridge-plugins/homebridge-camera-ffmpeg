@@ -23,6 +23,27 @@ describe('ffmpeg/args', () => {
     expect(video.args).not.toContain('-filter:v')
   })
 
+  it('gives an encoded live view a keyframe every 2 seconds unless encoderOptions are set', async () => {
+    const args = await import('./args.js')
+    const request = { width: 1280, height: 720, fps: 30, maxBitrate: 299 }
+    const gop = (videoConfig: Record<string, unknown>, fps = 30): string | undefined => {
+      const video = args.liveVideo({ source: '-i rtsp://camera/stream', ...videoConfig }, { ...request, fps })
+      const index = video.args.indexOf('-g')
+      expect(video.args.lastIndexOf('-g')).toBe(index)
+      return index >= 0 ? video.args[index + 1] : undefined
+    }
+    expect(gop({})).toBe('60')
+    expect(gop({}, 15)).toBe('30')
+    expect(gop({ maxFPS: 10 })).toBe('20')
+    expect(gop({ vcodec: 'h264_vaapi' })).toBe('60')
+    expect(gop({ vcodec: 'h264_v4l2m2m' })).toBe('60')
+    // The user's own options decide, and a copied stream keeps the camera's keyframes.
+    expect(gop({ encoderOptions: '-preset veryfast' })).toBeUndefined()
+    expect(gop({ vcodec: 'copy' })).toBeUndefined()
+    // No frame rate, no interval in frames.
+    expect(gop({ maxFPS: 0, forceMax: true })).toBeUndefined()
+  })
+
   it('keeps video packets within the MTU HomeKit asks for', async () => {
     const args = await import('./args.js')
     // The Home app over IPv4, over IPv6, and the Homebridge UI's live view.
