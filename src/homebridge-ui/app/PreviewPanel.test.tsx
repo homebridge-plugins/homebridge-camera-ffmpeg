@@ -390,6 +390,59 @@ describe('the preview panel', () => {
       expect(onBitrate).toHaveBeenLastCalledWith('-i rtsp://cam/sub', 180)
     })
 
+    it('checks the sound of the main stream, whatever stream was chosen', async () => {
+      await show(both, undefined, {}, { chooseStream: true })
+      await act(async () => {
+        root.querySelector<HTMLInputElement>('input[value="camera"]')!.click()
+      })
+      await act(async () => {
+        streamSelect()!.value = 'subSource'
+        streamSelect()!.dispatchEvent(new Event('change'))
+      })
+      await show(both, { count: 1, mode: 'camera' }, {}, { chooseStream: true })
+      await vi.waitFor(() => expect(starts()).toHaveLength(1))
+      expect(starts()[0]).toMatchObject({ mode: 'camera', videoConfig: both.videoConfig })
+      expect(streamSelect()!.value).toBe('source')
+    })
+
+    it('says nothing of a preview it replaced under the stream it reads now', async () => {
+      let next = 0
+      vi.mocked(homebridge.request).mockImplementation(async (path: string, body?: unknown) => {
+        requests.push([path, body])
+        return path === PREVIEW_PATHS.start
+          ? { id: `p${++next}`, limitSeconds: 60, maxSeconds: 300, video: { vcodec: 'copy', width: 0, height: 0, fps: 0, bitrate: 0 } }
+          : { running: true, remainingSeconds: 58 }
+      })
+      const onReport = vi.fn()
+      const onBitrate = vi.fn()
+      await show(both, undefined, {}, { chooseStream: true, onReport, onBitrate })
+      await show(both, undefined, {}, { chooseStream: true, onReport, onBitrate, streamCheck: { count: 1, stream: 'subSource' } })
+      await vi.waitFor(() => expect(starts()).toHaveLength(1))
+      await show(both, undefined, {}, { chooseStream: true, onReport, onBitrate, streamCheck: { count: 2, stream: 'source' } })
+      await vi.waitFor(() => expect(starts()).toHaveLength(2))
+      await act(async () => {
+        await Promise.resolve()
+      })
+      // The small stream's preview, p1, says something late: it is not the main stream's.
+      const late = { inputFormats: ['rtsp'], streams: [{ direction: 'input', file: 0, stream: 0, kind: 'video', codec: 'hevc', width: 640, height: 360, fps: 15 }, { direction: 'output', file: 0, stream: 0, kind: 'video', codec: 'hevc' }], mappings: [{ input: { file: 0, stream: 0 }, output: { file: 0, stream: 0 }, copy: true }] }
+      await act(async () => {
+        homebridge.dispatchEvent(new MessageEvent(PREVIEW_EVENT, { data: { id: 'p1', t: 'stats', stats: { report: late, dropped: 0, sent: 9, progress: { bitrate: 180, outTimeUs: 9_000_000, continuing: true } } } }))
+      })
+      expect(onReport).not.toHaveBeenCalled()
+      expect(onBitrate).not.toHaveBeenCalled()
+    })
+
+    it('does not take a check asked for another camera before it was shown', async () => {
+      await show(both, undefined, {}, { chooseStream: true, streamCheck: { count: 4, stream: 'subSource' } })
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(starts()).toEqual([])
+      expect(root.querySelector<HTMLInputElement>('input[value="homekit"]')!.checked).toBe(true)
+      await show(both, undefined, {}, { chooseStream: true, streamCheck: { count: 5, stream: 'subSource' } })
+      await vi.waitFor(() => expect(starts()).toHaveLength(1))
+    })
+
     it('checks a stream when asked, unless it already shows it', async () => {
       await show(both, undefined, {}, { chooseStream: true })
       await show(both, undefined, {}, { chooseStream: true, streamCheck: { count: 1, stream: 'source' } })

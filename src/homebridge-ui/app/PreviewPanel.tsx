@@ -231,15 +231,20 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, onBitrate,
     wantsMeter.current = true
     root.current?.scrollIntoView?.({ block: 'nearest' })
     if (!running) {
+      // The sound checked is the main stream's, which the camera sends to HomeKit.
       setMode(soundCheck.mode)
-      start({ mode: soundCheck.mode, simulate, stream })
+      setChosenStream('source')
+      start({ mode: soundCheck.mode, simulate, stream: 'source' })
     }
   }, [soundCheck?.count])
 
+  // A check asked for before this panel was made, such as for another camera, is not this one's.
+  const streamChecked = useRef(streamCheck?.count)
   useEffect(() => {
-    if (!streamCheck?.count) {
+    if (!streamCheck?.count || streamCheck.count === streamChecked.current) {
       return
     }
+    streamChecked.current = streamCheck.count
     root.current?.scrollIntoView?.({ block: 'nearest' })
     const wanted = hasSmall ? streamCheck.stream : 'source'
     if (running && mode === 'camera' && stream === wanted) {

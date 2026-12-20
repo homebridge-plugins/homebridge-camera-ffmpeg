@@ -161,6 +161,8 @@ describe('the HomeKit camera type on the Recording tab', () => {
     expect(document.activeElement?.textContent).toBe(t.cancel)
     expect(shown.store.changed.value).toBe(false)
     expect(need(t.hevc).className).toContain('cf-need-met')
+    // Each stream says to a screen reader whether it gives a tier, not by its icon alone.
+    expect([...section()!.querySelectorAll('.cf-stream-check .visually-hidden')].map(state => state.textContent)).toEqual([`: ${t.met}`, `: ${t.met}`])
 
     await shown.click(shown.button(t.switchToModern)!)
     expect(question()).toBeNull()
@@ -184,6 +186,7 @@ describe('the HomeKit camera type on the Recording tab', () => {
     // H.265 found, but no bitrate yet: still no tier.
     await previewed(MAIN, 'hevc', 2560, 1440, 20)
     expect(text()).toContain(t.bitrateUnknown)
+    expect([...section()!.querySelectorAll('.cf-stream-check .visually-hidden')].map(state => state.textContent)).toEqual([`: ${t.unknown}`, `: ${t.unknown}`])
     expect((shown.button(t.switchToModern) as HTMLButtonElement).disabled).toBe(true)
     await shown.click(shown.button(t.cancel)!)
     expect(question()).toBeNull()
@@ -304,20 +307,23 @@ describe('the HomeKit camera type on the Recording tab', () => {
     expect(text()).not.toContain(t.useChecked)
   })
 
-  it.each([['legacy'], ['modern'], ['a form from a later version'], [{ kept: ['as', 'is'] }], [undefined]])(
+  it.each([['legacy'], ['modern'], ['a form from a later version'], [{ kept: ['as', 'is'] }], ['none']])(
     'keeps homekitForm %j and the tiers as they were, where they were, through an edit',
     async (homekitForm) => {
-      const shown = await visit([camera({ homekitForm }, { tiers: homekitForm === 'modern' ? [MAIN_TIER] : undefined })], runtime(true))
+      // A camera without the keys has neither, not keys without values.
+      const loaded = homekitForm === 'none' ? camera() : camera({ homekitForm }, homekitForm === 'modern' ? { tiers: [MAIN_TIER] } : {})
+      const shown = await visit([loaded], runtime(true))
       await previewed(MAIN, 'hevc', 2560, 1440, 20, 3100)
+      await shown.tab(editorText.tabs.video)
+      await shown.tab(editorText.tabs.recording)
       expect(shown.store.changed.value).toBe(false)
       await shown.tab(editorText.tabs.camera)
       await shown.type(shown.field(cameraTabText.name), 'Porch')
       await act(async () => {
         await vi.advanceTimersByTimeAsync(PUSH_DELAY_MS)
       })
-      const saved = (shown.homebridge.mockPluginConfig as Array<{ cameras: Array<Record<string, unknown>> }>)[0]!.cameras[0]!
-      expect(saved).toEqual({ ...camera({ homekitForm }, { tiers: homekitForm === 'modern' ? [MAIN_TIER] : undefined }), name: 'Porch' })
-      expect(Object.keys(saved)).toEqual(Object.keys(camera({ homekitForm })))
+      const saved = (shown.homebridge.mockPluginConfig as Array<{ cameras: Array<Record<string, unknown>> }>)[0]!
+      expect(JSON.stringify(saved)).toBe(JSON.stringify({ platform: 'Camera-ffmpeg', cameras: [{ ...loaded, name: 'Porch' }] }))
     },
   )
 

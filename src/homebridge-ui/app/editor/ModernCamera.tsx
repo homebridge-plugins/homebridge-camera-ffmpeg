@@ -77,11 +77,15 @@ function skippedNote(skipped: StreamTier['skipped']): string | undefined {
 function StreamRow({ stream, found, made, onCheck }: { stream: TierStreamKey, found: CheckedStream | undefined, made: StreamTier, onCheck?: () => void }): JSX.Element {
   const note = skippedNote(made.skipped)
   const icon = made.tier ? 'check' : made.skipped === 'notHevc' ? 'warning' : 'info'
+  const state = made.tier ? t.met : made.skipped === 'notHevc' ? t.notMet : t.unknown
   return (
     <li class={`cf-stream-check${made.tier ? ' cf-stream-check-tier' : ''}`}>
       <Icon name={icon} />
       <span class="cf-stream-check-text">
-        <span>{t.streamRow(t.streamNames[stream], found ? streamLine(found) : t.notChecked)}</span>
+        <span>
+          {t.streamRow(t.streamNames[stream], found ? streamLine(found) : t.notChecked)}
+          <span class="visually-hidden">{`: ${state}`}</span>
+        </span>
         {note && <span class="cf-row-hint">{note}</span>}
       </span>
       {onCheck && (
