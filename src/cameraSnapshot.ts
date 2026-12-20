@@ -226,6 +226,13 @@ export class CameraSnapshot {
   private readonly form: 'plain' | 'ffmpeg'
   private readonly session: AuthSession = {}
   private failures = 0
+  /**
+   * A download worked since start-up, so its certificate, if any, was trusted: a certificate error
+   * after it is a failure, never a reason to hand the address to FFmpeg, which checks none.
+   */
+  private verifiedOnce = false
+  /** The log said the certificate changed, until a download works again. */
+  private certificateWarned = false
   /** While the camera's snapshot is stopped: until when, and how long the next wait is. */
   private stoppedUntil?: number
   private backoff = CAMERA_SNAPSHOT_BACKOFF
@@ -323,7 +330,9 @@ export class CameraSnapshot {
     if (this.aborts.signal.aborted) {
       return { result: 'failed', why: 'Homebridge is shutting down' }
     }
-    this.useOnvif(address)
+    if (this.useOnvif(address)) {
+      this.verifiedOnce = true
+    }
     return { result: 'used' }
   }
 
@@ -339,6 +348,9 @@ export class CameraSnapshot {
     const current = this.current!
     const started = Date.now()
     const image = this.download(current.address, { signIn: current.signIn, session: this.session, signal: this.aborts.signal }).then((downloaded) => {
+      if (this.current === current) {
+        this.verifiedOnce = true
+      }
       if (Date.now() - started > slowAfter) {
         this.failed(current, `it took ${((Date.now() - started) / 1000).toFixed(1)} seconds`)
       } else {
@@ -371,6 +383,7 @@ export class CameraSnapshot {
     this.failures = 0
     this.stoppedUntil = undefined
     this.backoff = CAMERA_SNAPSHOT_BACKOFF
+    this.certificateWarned = false
   }
 
   private failedWith(current: NonNullable<CameraSnapshot['current']>, error: unknown): void {
@@ -379,6 +392,15 @@ export class CameraSnapshot {
     }
     const failure = error instanceof SnapshotDownloadError ? error : undefined
     if (failure?.kind === 'aborted') {
+      return
+    }
+    if (failure?.kind === 'certificate' && this.verifiedOnce) {
+      // It was trusted before: a changed certificate is not a reason to stop checking it.
+      if (!this.certificateWarned) {
+        this.certificateWarned = true
+        this.log.warn(`The camera's snapshot address now has a certificate Node.js does not trust, where it was trusted before: the certificate changed, or something else answers there. Snapshots come from the video until it is trusted again; the plugin keeps trying, less often.`, this.cameraName)
+      }
+      this.failed(current, failure.message.replace(/\.$/, ''))
       return
     }
     if (failure && (current.origin === 'configured' ? handsToFfmpeg(failure, this.form, current.address) : notSnapshot(failure))) {

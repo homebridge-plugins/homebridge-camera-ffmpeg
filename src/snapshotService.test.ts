@@ -878,6 +878,63 @@ describe('the camera\'s own snapshot', () => {
     expect(own.handedToFfmpeg).toBe(true)
   })
 
+  it('counts an untrusted certificate as a failure, and never hands the address to FFmpeg, once a download there worked', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    let trusted = true
+    const download = vi.fn(async () => {
+      if (trusted) {
+        return { image: JPEG, type: 'image/jpeg' }
+      }
+      throw new SnapshotDownloadError('certificate', 'The camera\'s certificate could not be verified (self-signed certificate).', { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' })
+    })
+    const snapshot = new CameraSnapshot({ log, cameraName: 'Cam', address: 'https://admin:S3ntinel@192.0.2.5/snap.jpg', download: download as any })
+    expect(await snapshot.take(1000).image).toEqual(JPEG)
+    trusted = false
+    for (let index = 0; index < 3; index++) {
+      vi.advanceTimersByTime(CAMERA_SNAPSHOT_KEEP)
+      await expect(snapshot.take(1000).image).rejects.toThrow('certificate')
+    }
+    expect(snapshot.handedToFfmpeg).toBe(false)
+    // Three in a row: the address waits, as for any failure.
+    expect(snapshot.available()).toBe(false)
+    expect(log.warn).toHaveBeenCalledTimes(1)
+    expect(log.warn).toHaveBeenCalledWith('The camera\'s snapshot address now has a certificate Node.js does not trust, where it was trusted before: the certificate changed, or something else answers there. Snapshots come from the video until it is trusted again; the plugin keeps trying, less often.', 'Cam')
+    expect(log.info).toHaveBeenCalledWith('The camera\'s own snapshot failed 3 times in a row (last: The camera\'s certificate could not be verified (self-signed certificate)). Taking snapshots from the video for now, and trying the camera\'s again in 1 minute.', 'Cam')
+    // Trusted again after the wait: it works, and a later change is told again.
+    vi.advanceTimersByTime(CAMERA_SNAPSHOT_BACKOFF)
+    trusted = true
+    expect(snapshot.available()).toBe(true)
+    expect(await snapshot.take(1000).image).toEqual(JPEG)
+    trusted = false
+    vi.advanceTimersByTime(CAMERA_SNAPSHOT_KEEP)
+    await expect(snapshot.take(1000).image).rejects.toThrow('certificate')
+    expect(log.warn).toHaveBeenCalledTimes(2)
+    expect(snapshot.handedToFfmpeg).toBe(false)
+
+    // One never trusted since start-up, as a camera with its own certificate, goes to FFmpeg as before.
+    const selfSigned = new CameraSnapshot({ log, cameraName: 'Cam', address: 'https://admin:S3ntinel@192.0.2.5/snap.jpg', download: download as any })
+    await expect(selfSigned.take(1000).image).rejects.toThrow('certificate')
+    expect(selfSigned.handedToFfmpeg).toBe(true)
+  })
+
+  it('keeps an address from ONVIF that worked when its certificate is no longer trusted, as a failure', async () => {
+    let trusted = true
+    const download = vi.fn(async () => {
+      if (trusted) {
+        return { image: JPEG, type: 'image/jpeg' }
+      }
+      throw new SnapshotDownloadError('certificate', 'The camera\'s certificate could not be verified (certificate has expired).', { code: 'CERT_HAS_EXPIRED' })
+    })
+    const onvif = { address: 'http://192.0.2.5/onvif/device_service', username: 'admin', password: 'S3ntinel' }
+    const snapshot = new CameraSnapshot({ log, cameraName: 'Cam', onvif, download: download as any })
+    expect(await snapshot.tryOnvif('https://192.0.2.5/snap.jpg')).toEqual({ result: 'used' })
+    trusted = false
+    await expect(snapshot.take(1000).image).rejects.toThrow('certificate')
+    expect(snapshot.origin).toBe('onvif')
+    expect(snapshot.available()).toBe(true)
+    expect(log.warn).toHaveBeenCalledTimes(1)
+  })
+
   describe('in FFmpeg\'s form', () => {
     const form = (options = ''): string => `${options} -i http://admin:S3ntinel@127.0.0.1:${camera.port}/snap.jpg`.trim()
 
