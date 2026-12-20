@@ -10,7 +10,7 @@ import { createServer } from 'node:https'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { decodeLeniently, digestAuthorization, downloadSnapshot, keepsSignIn, parseChallenges, pickDigest, SnapshotDownloadError, splitAddress } from './snapshotDownload.js'
 import { JPEG, startSnapshotCamera } from './snapshotServer.test.helper.js'
@@ -286,6 +286,43 @@ describe('downloading the snapshot', () => {
     const controller = new AbortController()
     setTimeout(() => controller.abort(), 50)
     expect((await failure(downloadSnapshot(`${camera.base}/slow.jpg`, { signal: controller.signal }))).kind).toBe('aborted')
+  })
+
+  it('closes the connection of an error, a sign-in request or a redirect whose body never ends', async () => {
+    const closed: Array<string> = []
+    const timers = new Set<NodeJS.Timeout>()
+    camera.respond = (request, response) => {
+      const head: Record<string, [number, Record<string, string>]> = {
+        '/error': [500, {}],
+        '/sign-in': [401, { 'WWW-Authenticate': 'Basic realm="cam"' }],
+        '/moved': [302, { Location: '/snap.jpg' }],
+      }
+      const answer = head[request.url!]
+      if (!answer) {
+        return false
+      }
+      response.writeHead(answer[0], answer[1])
+      // A body that never ends, as an MJPEG stream behind an error status sends.
+      const timer = setInterval(() => response.write(Buffer.alloc(16 * 1024)), 10)
+      timers.add(timer)
+      response.on('close', () => {
+        clearInterval(timer)
+        closed.push(request.url!)
+      })
+    }
+    try {
+      expect(await failure(downloadSnapshot(`${camera.base}/error`))).toMatchObject({ kind: 'status', details: { status: 500 } })
+      await vi.waitFor(() => expect(closed).toContain('/error'), { timeout: 1000 })
+      expect(await failure(downloadSnapshot(`${camera.base}/sign-in`, { signIn: { username: 'admin', password: 'S3ntinel' } }))).toMatchObject({ kind: 'auth' })
+      await vi.waitFor(() => expect(closed).toContain('/sign-in'), { timeout: 1000 })
+      // The redirect is followed, and its own connection is closed.
+      expect(await downloadSnapshot(`${camera.base}/moved`)).toMatchObject({ image: JPEG })
+      await vi.waitFor(() => expect(closed).toContain('/moved'), { timeout: 1000 })
+    } finally {
+      for (const timer of timers) {
+        clearInterval(timer)
+      }
+    }
   })
 
   it('reports HTTP errors and a camera that is not there', async () => {

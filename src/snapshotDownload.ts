@@ -494,7 +494,9 @@ export async function downloadSnapshot(address: string, options: DownloadOptions
       const status = response.statusCode ?? 0
 
       if (status === 401) {
-        response.resume()
+        // Nothing of the body is needed, and agent: false means the connection is never reused:
+        // closing it stops a body that never ends from keeping it open after the download.
+        response.destroy()
         if (!signIn) {
           throw new SnapshotDownloadError('auth', split.signIn || options.signIn
             ? 'The snapshot address sent the request on to another host, which asks for a sign-in; the camera\'s is not sent there.'
@@ -519,7 +521,7 @@ export async function downloadSnapshot(address: string, options: DownloadOptions
       }
 
       if (status >= 300 && status < 400 && response.headers.location) {
-        response.resume()
+        response.destroy()
         if (++redirects > MAX_REDIRECTS) {
           throw new SnapshotDownloadError('redirects', `The snapshot address sent the request on more than ${MAX_REDIRECTS} times.`)
         }
@@ -544,7 +546,7 @@ export async function downloadSnapshot(address: string, options: DownloadOptions
       }
 
       if (status !== 200) {
-        response.resume()
+        response.destroy()
         throw new SnapshotDownloadError('status', `Failed to fetch snapshot, HTTP status: ${status}`, { status })
       }
 
