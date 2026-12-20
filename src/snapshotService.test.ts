@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CAMERA_SNAPSHOT_BACKOFF, CAMERA_SNAPSHOT_KEEP, CameraSnapshot } from './cameraSnapshot.js'
 import { snapshotFeedInput } from './ffmpeg/args.js'
 import { knownCapabilities } from './ffmpeg/capabilities.js'
+import { SnapshotDownloadError } from './snapshotDownload.js'
 import { takeJpegs } from './snapshotFeeder.js'
 import { JPEG, startSnapshotCamera } from './snapshotServer.test.helper.js'
 import { CAMERA_SNAPSHOT_WAIT, FETCHED_SNAPSHOT_KEEP, RUNNING_VIDEO_MAX_AGE, SnapshotService } from './snapshotService.js'
@@ -801,6 +802,22 @@ describe('the camera\'s own snapshot', () => {
     expect(snapshots.camera.handedToFfmpeg).toBe(true)
     expect(snapshots.fetchInput()).toBe(`-i ${camera.base.replace('http://', 'http://admin:S3ntinel@')}/snap.jpg`)
     expect(JSON.stringify(vi.mocked(log.info).mock.calls)).not.toContain('S3ntinel')
+  })
+
+  it('does not hand FFmpeg the camera\'s ONVIF password for an address whose certificate Node did not trust', async () => {
+    const untrusted = async (): Promise<never> => {
+      throw new SnapshotDownloadError('certificate', 'The camera\'s certificate could not be verified (self-signed certificate).', { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' })
+    }
+    const onvif = { address: 'http://192.0.2.5/onvif/device_service', username: 'admin', password: 'S3ntinel' }
+    const signedByOnvif = new CameraSnapshot({ log, cameraName: 'Cam', address: 'https://192.0.2.5/snap.jpg', onvif, download: untrusted })
+    await expect(signedByOnvif.take(1000).image).rejects.toThrow('certificate')
+    expect(signedByOnvif.handedToFfmpeg).toBe(false)
+    expect(signedByOnvif.available()).toBe(false)
+    expect(log.info).toHaveBeenCalledWith('Still Image Source has a certificate Node.js does not trust (self-signed certificate): snapshots come from the video, as the camera\'s ONVIF password is not sent to a host whose certificate could not be checked. With the user name and password in the address, FFmpeg fetches it.', 'Cam')
+    // Its own user name and password, or none: FFmpeg fetches it, as before.
+    const own = new CameraSnapshot({ log, cameraName: 'Cam', address: 'https://admin:S3ntinel@192.0.2.5/snap.jpg', onvif, download: untrusted })
+    await expect(own.take(1000).image).rejects.toThrow('certificate')
+    expect(own.handedToFfmpeg).toBe(true)
   })
 
   it('waits CAMERA_SNAPSHOT_WAIT for the camera by default', () => {

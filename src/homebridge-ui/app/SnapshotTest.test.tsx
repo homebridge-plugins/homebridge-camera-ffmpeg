@@ -100,7 +100,7 @@ describe('test Snapshot', () => {
     expect(status()).toContain('Not the camera\'s own snapshot, so FFmpeg fetched it, as the plugin then does: The snapshot address answers with a web page')
     answer = async () => ({ ok: true, ms: 900, how: 'stream', fellBack: 'The camera gives no picture address through ONVIF.', image: '/9j/', type: 'image/jpeg', bytes: 2048 })
     await act(async () => button().click())
-    await vi.waitFor(() => expect(status()).toContain('A frame of the video, as the plugin takes until the camera\'s picture address works: The camera gives no picture address through ONVIF.'))
+    await vi.waitFor(() => expect(status()).toContain('A frame of the video, as the plugin takes while the camera\'s picture address cannot be used: The camera gives no picture address through ONVIF.'))
   })
 
   it('writes sizes as people read them', () => {

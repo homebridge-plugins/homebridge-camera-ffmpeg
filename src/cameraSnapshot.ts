@@ -17,7 +17,9 @@
  * An address that answers with something other than a JPEG, such as a web page or an MJPEG stream,
  * or over https with a certificate Node does not trust, is not the camera's snapshot. FFmpeg
  * fetches a `stillImageSource` like that from then on, as before 4.5.0, since FFmpeg decodes a
- * stream and does not check certificates; one from ONVIF is no longer used. The log says so once.
+ * stream and does not check certificates; one from ONVIF is no longer used, nor is a
+ * `stillImageSource` with an untrusted certificate that would sign in with the camera's ONVIF
+ * password. The log says so once.
  */
 import type { Buffer } from 'node:buffer'
 
@@ -85,7 +87,8 @@ export function addressSignIn(address: string, onvif: unknown): SignIn | undefin
 /**
  * A snapshot address as FFmpeg fetches it once it is not the camera's snapshot: with the camera's
  * ONVIF sign-in put in when the plugin would have signed in with it, as FFmpeg signs in only with
- * user info in the address.
+ * user info in the address. Only for an address that answered with something other than a JPEG:
+ * one whose certificate Node did not trust is not handed to FFmpeg with the ONVIF sign-in.
  */
 export function ffmpegAddress(address: string, onvif: unknown): string {
   const signIn = addressSignIn(address, onvif)
@@ -314,7 +317,10 @@ export class CameraSnapshot {
     const what = failure.kind === 'certificate'
       ? `has a certificate Node.js does not trust (${failure.message.replace(/^The camera's certificate could not be verified \((.*)\)\.$/, '$1')})`
       : `answers with ${NOT_JPEG[failure.details.notJpeg ?? 'other']}, not a JPEG`
-    if (current.origin === 'configured') {
+    if (current.origin === 'configured' && failure.kind === 'certificate' && current.signIn) {
+      // FFmpeg would have to send the camera's ONVIF password where no certificate vouches for it.
+      this.log.info(`Still Image Source ${what}: snapshots come from the video, as the camera's ONVIF password is not sent to a host whose certificate could not be checked. With the user name and password in the address, FFmpeg fetches it.`, this.cameraName)
+    } else if (current.origin === 'configured') {
       this.configuredForFfmpeg = true
       this.log.info(`Still Image Source ${what}: FFmpeg fetches it from now on${failure.kind === 'certificate' ? ', as FFmpeg does not check certificates' : ''}.`, this.cameraName)
     } else {

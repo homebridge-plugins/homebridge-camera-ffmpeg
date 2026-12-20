@@ -1020,7 +1020,7 @@ export const snapshotText = {
   },
   signedIn: (scheme: 'basic' | 'digest') => `signed in with ${scheme === 'digest' ? 'Digest' : 'Basic'}`,
   handedOver: 'Not the camera\'s own snapshot, so FFmpeg fetched it, as the plugin then does:',
-  fellBack: 'A frame of the video, as the plugin takes until the camera\'s picture address works:',
+  fellBack: 'A frame of the video, as the plugin takes while the camera\'s picture address cannot be used:',
 }
 
 export const previewText = {

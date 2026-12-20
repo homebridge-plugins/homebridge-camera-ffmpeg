@@ -153,14 +153,20 @@ export class SnapshotTester {
         if (!(error instanceof SnapshotDownloadError) || (error.kind !== 'not-jpeg' && error.kind !== 'certificate')) {
           return failed('address', host, error)
         }
-        // Not the camera's snapshot: FFmpeg fetches the address, as the plugin then does.
-        handedOver = redactCredentials(error.message)
-        input = `-i ${ffmpegAddress(source.address, onvif)}`
+        if (error.kind === 'certificate' && addressSignIn(source.address, onvif)) {
+          // The plugin sends the camera's ONVIF password nowhere a certificate does not vouch for.
+          fellBack = redactCredentials(error.message)
+          input = videoConfig.source!
+        } else {
+          // Not the camera's snapshot: FFmpeg fetches the address, as the plugin then does.
+          handedOver = redactCredentials(error.message)
+          input = `-i ${ffmpegAddress(source.address, onvif)}`
+        }
       }
     } else {
       input = source.ffmpegInput
     }
-    const how: SnapshotFetchedBy = videoConfig.stillImageSource ? 'ffmpeg' : 'stream'
+    const how: SnapshotFetchedBy = videoConfig.stillImageSource && !fellBack ? 'ffmpeg' : 'stream'
     const host = sourceHost(input)
     const lines: Array<string> = []
     try {

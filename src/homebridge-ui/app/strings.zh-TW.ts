@@ -957,7 +957,7 @@ export const zhTW: Translation = {
     },
     signedIn: scheme => `以 ${scheme === 'digest' ? 'Digest' : 'Basic'} 登入`,
     handedOver: '這不是攝影機自己的快照，因此由 FFmpeg 取得，外掛之後也會這樣做：',
-    fellBack: '改用視訊的一格畫面，外掛在攝影機的影像網址可用之前也是如此：',
+    fellBack: '改用視訊的一格畫面，攝影機的影像網址無法使用時，外掛也是如此：',
   },
 
   previewText: {

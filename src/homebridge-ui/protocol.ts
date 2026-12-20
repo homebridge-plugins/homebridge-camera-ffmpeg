@@ -170,7 +170,7 @@ interface SnapshotTestCommon {
   host?: string
   /** Why FFmpeg fetched a plain picture address: it is not the camera's snapshot, as the plugin then finds too. */
   handedOver?: string
-  /** Why the picture address the camera gives through ONVIF was not used, for a frame of the video. */
+  /** Why the camera's picture address, or the one it gives through ONVIF, was not used, for a frame of the video. */
   fellBack?: string
 }
 
