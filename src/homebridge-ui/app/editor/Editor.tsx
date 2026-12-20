@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { cameraList, originalAt, revertCamera } from '../../../config/patch.js'
 import { CameraState } from '../CameraList.js'
 import { DeleteButton } from '../deletion.js'
-import { rememberReport } from '../facts.js'
+import { rememberBitrate, rememberReport } from '../facts.js'
 import { Icon } from '../icons.js'
 import { PreviewPanel } from '../PreviewPanel.js'
 import { useQuestionFocus } from '../questionFocus.js'
@@ -130,7 +130,9 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
         host={host}
         camera={{ name: row.name, videoConfig }}
         playerOptions={playerOptions}
-        onReport={report => rememberReport(videoConfig?.source, report)}
+        chooseStream
+        onReport={(report, address) => rememberReport(address, report)}
+        onBitrate={rememberBitrate}
         soundCheck={soundCheck}
       />
       <Tabs selected={tab} onSelect={onTab} withErrors={withErrors}>

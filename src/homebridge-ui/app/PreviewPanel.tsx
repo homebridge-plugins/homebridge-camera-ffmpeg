@@ -13,7 +13,7 @@ import { copyText } from './clipboard.js'
 import { Icon } from './icons.js'
 import { PreviewPlayer } from './player/client.js'
 import { SILENCE_DB } from './player/sound.js'
-import { statRows } from './previewStats.js'
+import { copiedBitrate, statRows } from './previewStats.js'
 import { SnapshotTest } from './SnapshotTest.js'
 import { failureText, previewText } from './strings.js'
 
@@ -23,6 +23,22 @@ const OUTPUT_LINES = 20
 export interface PreviewCamera {
   name: string
   videoConfig: Record<string, unknown> | undefined
+}
+
+/** The camera's stream a preview reads: the main one, `source`, or the small one, `subSource`. */
+export type PreviewedStream = 'source' | 'subSource'
+
+/**
+ * The videoConfig a preview sends for a stream, and the stream address it reads. The small stream
+ * is read in place of `source`, without `mapvideo` and `mapaudio`, which pick tracks of `source`.
+ */
+export function previewedConfig(videoConfig: Record<string, unknown> | undefined, stream: PreviewedStream): { videoConfig: Record<string, unknown>, address: unknown } {
+  const config = videoConfig ?? {}
+  if (stream === 'subSource' && typeof config.subSource === 'string' && config.subSource.trim() !== '') {
+    const rest = Object.fromEntries(Object.entries(config).filter(([key]) => key !== 'mapvideo' && key !== 'mapaudio'))
+    return { videoConfig: { ...rest, source: config.subSource }, address: config.subSource }
+  }
+  return { videoConfig: config, address: config.source }
 }
 
 function clock(seconds: number): string {
@@ -103,16 +119,22 @@ function CompatNotice({ reason, mode }: { reason: CompatReason, mode: PreviewMod
  * The preview: one camera at a time, nothing until START PREVIEW, and every state saying what
  * happened and what to do next.
  */
-export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck, failureActions, restart, initialMode = 'homekit' }: {
+export function PreviewPanel({ host, camera, playerOptions, onReport, onBitrate, soundCheck, streamCheck, chooseStream = false, failureActions, restart, initialMode = 'homekit' }: {
   host: Host
   camera: PreviewCamera
   playerOptions?: PlayerOptions
   /** The mode the panel starts in. */
   initialMode?: PreviewMode
-  /** Called with what FFmpeg found in the camera's stream, once it says. */
-  onReport?: (report: StreamReport) => void
+  /** Called with what FFmpeg found in the camera's stream, once it says, and the stream address it read. */
+  onReport?: (report: StreamReport, address: unknown) => void
+  /** Called with the bitrate of the camera's video, in kbit/s, as measured while the preview passes it through. */
+  onBitrate?: (address: unknown, kbps: number) => void
   /** Each new count starts the preview in this mode, if it is not running, and moves the focus to its sound meter. */
   soundCheck?: { count: number, mode: PreviewMode }
+  /** Each new count shows this stream of the camera as it is, unless the preview already does. */
+  streamCheck?: { count: number, stream: PreviewedStream }
+  /** Offers the camera's small stream, subSource, beside its main one, for Camera stream only. */
+  chooseStream?: boolean
   /** Shown under a failure: other things to try, such as another address. */
   failureActions?: ComponentChildren
   /** Each new count starts the preview again, with the camera as it is then. */
@@ -126,6 +148,12 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck
   const [player, setPlayer] = useState<PreviewPlayer>()
   const [mode, setMode] = useState<PreviewMode>(initialMode)
   const [simulate, setSimulate] = useState<PreviewSimulation>('phone')
+  const [chosenStream, setChosenStream] = useState<PreviewedStream>('source')
+  const subSource = camera.videoConfig?.subSource
+  const hasSmall = chooseStream && typeof subSource === 'string' && subSource.trim() !== ''
+  const stream: PreviewedStream = hasSmall ? chosenStream : 'source'
+  // The stream address the running preview reads, for what it finds.
+  const address = useRef<unknown>(undefined)
   const [settingsChanged, setSettingsChanged] = useState(false)
   const [showOutput, setShowOutput] = useState(false)
   const [copied, setCopied] = useState<boolean>()
@@ -142,7 +170,7 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck
   const phase = player?.phase.value ?? 'idle'
   const running = phase === 'loading' || phase === 'connecting' || phase === 'playing'
 
-  const start = (options: { mode: PreviewMode, simulate: PreviewSimulation } = { mode, simulate }): void => {
+  const start = (options: { mode: PreviewMode, simulate: PreviewSimulation, stream?: PreviewedStream } = { mode, simulate, stream }): void => {
     if (!player || !canvas.current) {
       return
     }
@@ -154,7 +182,10 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck
     setCopied(undefined)
     setElapsed(0)
     setGranted(0)
-    void player.start({ videoConfig: camera.videoConfig ?? {}, ...options })
+    // What HomeKit gets is the main stream's; the small one is shown only as it is.
+    const previewed = previewedConfig(camera.videoConfig, options.mode === 'camera' ? options.stream ?? stream : 'source')
+    address.current = previewed.address
+    void player.start({ videoConfig: previewed.videoConfig, mode: options.mode, simulate: options.simulate })
   }
 
   // A change to the camera's settings ends the preview: what it shows is no longer what they say.
@@ -177,9 +208,10 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck
     return () => clearInterval(timer)
   }, [phase])
 
-  const changeOptions = (next: { mode: PreviewMode, simulate: PreviewSimulation }): void => {
+  const changeOptions = (next: { mode: PreviewMode, simulate: PreviewSimulation, stream: PreviewedStream }): void => {
     setMode(next.mode)
     setSimulate(next.simulate)
+    setChosenStream(next.stream)
     // The options are the preview's own: it starts again with them.
     if (running) {
       start(next)
@@ -200,9 +232,23 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck
     root.current?.scrollIntoView?.({ block: 'nearest' })
     if (!running) {
       setMode(soundCheck.mode)
-      start({ mode: soundCheck.mode, simulate })
+      start({ mode: soundCheck.mode, simulate, stream })
     }
   }, [soundCheck?.count])
+
+  useEffect(() => {
+    if (!streamCheck?.count) {
+      return
+    }
+    root.current?.scrollIntoView?.({ block: 'nearest' })
+    const wanted = hasSmall ? streamCheck.stream : 'source'
+    if (running && mode === 'camera' && stream === wanted) {
+      return
+    }
+    setMode('camera')
+    setChosenStream(wanted)
+    start({ mode: 'camera', simulate, stream: wanted })
+  }, [streamCheck?.count])
   // The sound meter appears once the sound plays; the focus waits for it.
   useEffect(() => {
     if (!wantsMeter.current) {
@@ -220,9 +266,15 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck
   const report = player?.stats.value?.report
   useEffect(() => {
     if (report) {
-      onReport?.(report)
+      onReport?.(report, address.current)
     }
   }, [report])
+  const measured = copiedBitrate(player?.stats.value)
+  useEffect(() => {
+    if (measured !== undefined) {
+      onBitrate?.(address.current, measured)
+    }
+  }, [measured])
 
   const started = player?.started.value
   const failure = player?.failure.value
@@ -355,7 +407,7 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck
           <legend class="cf-hidden">{previewText.mode}</legend>
           {(['homekit', 'camera'] as const).map(value => (
             <label class="cf-radio" key={value} title={previewText.modeHints[value]}>
-              <input type="radio" name="cf-preview-mode" value={value} checked={mode === value} onChange={() => changeOptions({ mode: value, simulate })} />
+              <input type="radio" name="cf-preview-mode" value={value} checked={mode === value} onChange={() => changeOptions({ mode: value, simulate, stream })} />
               {previewText.modes[value]}
             </label>
           ))}
@@ -365,13 +417,28 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, soundCheck
               class="form-select form-select-sm"
               value={simulate}
               disabled={mode === 'camera'}
-              onChange={event => changeOptions({ mode, simulate: event.currentTarget.value as PreviewSimulation })}
+              onChange={event => changeOptions({ mode, simulate: event.currentTarget.value as PreviewSimulation, stream })}
             >
               {(Object.keys(PREVIEW_SIMULATIONS) as Array<PreviewSimulation>).map(value => (
                 <option key={value} value={value}>{previewText.simulations[value]}</option>
               ))}
             </select>
           </label>
+          {hasSmall && (
+            <label class="cf-select">
+              <span>{previewText.stream}</span>
+              <select
+                class="form-select form-select-sm"
+                value={stream}
+                disabled={mode !== 'camera'}
+                onChange={event => changeOptions({ mode, simulate, stream: event.currentTarget.value as PreviewedStream })}
+              >
+                {(['source', 'subSource'] as const).map(value => (
+                  <option key={value} value={value}>{previewText.streams[value]}</option>
+                ))}
+              </select>
+            </label>
+          )}
         </fieldset>
         <dl class="cf-stats">
           {rows.map(row => (

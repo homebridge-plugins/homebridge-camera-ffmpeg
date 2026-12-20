@@ -976,6 +976,11 @@ export const previewText = {
     homekit: 'Runs the same FFmpeg command as a live view in the Home app.',
     camera: 'Shows the camera\'s own stream, passed through, with nothing converted.',
   },
+  stream: 'Stream',
+  streams: {
+    source: 'Main stream',
+    subSource: 'Small stream',
+  },
   simulations: {
     phone: 'iPhone or iPad · 1920 × 1080',
     away: 'Away from home · 1280 × 720',

@@ -914,6 +914,11 @@ export const zhTW: Translation = {
       homekit: '執行與「家庭」App 即時影像相同的 FFmpeg 指令。',
       camera: '直接顯示攝影機本身的串流，不做任何轉換。',
     },
+    stream: '串流',
+    streams: {
+      source: '主串流',
+      subSource: '子串流',
+    },
     simulations: {
       phone: 'iPhone 或 iPad · 1920 × 1080',
       away: '外出時 · 1280 × 720',

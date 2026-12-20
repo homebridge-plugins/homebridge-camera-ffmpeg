@@ -30,6 +30,26 @@ const SLOW_AFTER_US = 5_000_000
 
 const NO_VALUE = '—'
 
+/** FFmpeg's bitrate is an average since the start: a few seconds in, it no longer leans on the first keyframe. */
+const MEASURED_AFTER_US = 5_000_000
+
+/**
+ * The bitrate of the camera's video, in whole kbit/s, while the preview passes it through: FFmpeg's
+ * rate for its first output, which is then that video as it came. Undefined while the video is
+ * converted, and for the first seconds.
+ */
+export function copiedBitrate(stats: PreviewStats | undefined): number | undefined {
+  const report = stats?.report
+  const progress = stats?.progress
+  const output = report?.streams.find(stream => stream.direction === 'output' && stream.kind === 'video' && stream.file === 0)
+  const mapping = output && report!.mappings.find(map => map.output.file === output.file && map.output.stream === output.stream)
+  const input = mapping && report!.streams.find(stream => stream.direction === 'input' && stream.file === mapping.input.file && stream.stream === mapping.input.stream)
+  if (!mapping?.copy || input?.kind !== 'video' || !progress?.bitrate || (progress.outTimeUs ?? 0) < MEASURED_AFTER_US) {
+    return undefined
+  }
+  return Math.ceil(progress.bitrate)
+}
+
 function rate(sampleRate: number): string {
   return `${Number((sampleRate / 1000).toFixed(1))} kHz`
 }

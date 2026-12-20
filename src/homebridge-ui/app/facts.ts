@@ -3,6 +3,7 @@
  * running plugin uses, and what the preview found in each stream address. Nothing here connects to
  * a camera; a report comes only from a preview the user started.
  */
+import type { CheckedStream } from '../../config/modernForm.js'
 import type { StreamLine, StreamReport } from '../../ffmpeg/probeTypes.js'
 import type { Host } from './host.js'
 
@@ -24,6 +25,7 @@ export const MODERN_CAMERA_FORM = false
 let asked = false
 const runtime = signal<RuntimeInfo | undefined>(undefined)
 const reports = signal<ReadonlyMap<string, StreamReport>>(new Map())
+const bitrates = signal<ReadonlyMap<string, number>>(new Map())
 
 /** Asks the page's server once what the running plugin wrote when Homebridge started. */
 export function loadRuntime(host: Host): void {
@@ -75,9 +77,36 @@ export function inputStreams(source: unknown, kind: StreamLine['kind']): Array<S
     : []
 }
 
+/** Keeps the bitrate a preview measured while it passed the video of a stream address through, in kbit/s. */
+export function rememberBitrate(source: unknown, kbps: number): void {
+  if (typeof source === 'string' && kbps > 0 && bitrates.value.get(source) !== kbps) {
+    bitrates.value = new Map(bitrates.value).set(source, kbps)
+  }
+}
+
+/**
+ * What a preview found in the video of a stream address: its codec, size and frame rate, and its
+ * bitrate, FFmpeg's own figure or else the one measured. Undefined until a preview read it.
+ */
+export function checkedStream(source: unknown): CheckedStream | undefined {
+  const video = inputStream(source, 'video')
+  if (!video) {
+    return undefined
+  }
+  const bitrate = video.bitrate ?? bitrates.value.get(source as string)
+  return {
+    codec: video.codec,
+    ...(video.width !== undefined && { width: video.width }),
+    ...(video.height !== undefined && { height: video.height }),
+    ...(video.fps !== undefined && { fps: video.fps }),
+    ...(bitrate !== undefined && { bitrate }),
+  }
+}
+
 /** Forgets everything; for tests. */
 export function forgetFacts(): void {
   asked = false
   runtime.value = undefined
   reports.value = new Map()
+  bitrates.value = new Map()
 }
