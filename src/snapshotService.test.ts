@@ -115,6 +115,7 @@ vi.mock('node:child_process', () => ({
 }))
 
 const PERIODIC = 0
+const EVENT = 1
 
 describe('snapshots from the prebuffer', () => {
   let log: Logger
@@ -177,27 +178,34 @@ describe('snapshots from the prebuffer', () => {
     expect(spawned).toHaveLength(3)
   })
 
-  it('answers the Home app from the prebuffer only with a keyframe no older than a fetched snapshot can be', async () => {
-    keyframe = keyframeOf(FETCHED_SNAPSHOT_KEEP - 1000)
-    expect(await ask(service(), { reason: PERIODIC })).toBe(`keyframe ${scale}`)
+  it('answers an event, and a request without a reason that is not the UI\'s, from the prebuffer only with a keyframe no older than a fetched snapshot can be', async () => {
+    for (const request of [{ reason: EVENT }, { width: 1280, height: 720 }]) {
+      spawned.splice(0)
+      keyframe = keyframeOf(FETCHED_SNAPSHOT_KEEP - 1000)
+      expect(await ask(service(), request), JSON.stringify(request)).toMatch(/^keyframe /)
 
-    // Older: a fresh snapshot from the camera, as before.
-    spawned.splice(0)
-    keyframe = keyframeOf(FETCHED_SNAPSHOT_KEEP + 1000)
-    expect(await ask(service(), { reason: PERIODIC })).toBe(`resize ${scale}`)
-    expect(spawned.map(process => kind(process.args))).toEqual(['fetch', 'resize'])
-    expect(spawned[0]!.args).toContain('rtsp://camera/stream')
+      // Older: a fresh snapshot from the camera, as before.
+      spawned.splice(0)
+      keyframe = keyframeOf(FETCHED_SNAPSHOT_KEEP + 1000)
+      expect(await ask(service(), request), JSON.stringify(request)).toMatch(/^resize /)
+      expect(spawned.map(process => kind(process.args))).toEqual(['fetch', 'resize'])
+      expect(spawned[0]!.args).toContain('rtsp://camera/stream')
+    }
   })
 
-  it('answers every request from a keyframe up to the age the camera allows, such as one HomeKit holds', async () => {
-    const snapshots = new SnapshotService({ log, cameraName: 'Cam', videoConfig: { source: '-i rtsp://camera/stream', debug: true }, videoProcessor: 'ffmpeg', keyframe: () => keyframe, keyframeMaxAge: RUNNING_VIDEO_MAX_AGE, keyframeFrom: 'the newest keyframe HomeKit holds' })
+  it('answers the Home app\'s periodic requests from a keyframe up to RUNNING_VIDEO_MAX_AGE old, as the UI\'s', async () => {
+    const snapshots = new SnapshotService({ log, cameraName: 'Cam', videoConfig: { source: '-i rtsp://camera/stream', debug: true }, videoProcessor: 'ffmpeg', keyframe: () => keyframe, keyframeFrom: 'the newest keyframe HomeKit holds' })
     keyframe = keyframeOf(RUNNING_VIDEO_MAX_AGE - 1000)
     expect(await ask(snapshots, { reason: PERIODIC })).toBe(`keyframe ${scale}`)
     expect(log.debug).toHaveBeenLastCalledWith(expect.stringContaining('(the newest keyframe HomeKit holds, 9.0 seconds old)'), 'Cam', true)
+    // An event's, at the same age, is fetched.
+    spawned.splice(0)
+    expect(await ask(snapshots, { reason: EVENT })).toBe(`resize ${scale}`)
+    expect(spawned.map(process => kind(process.args))).toEqual(['fetch', 'resize'])
 
     spawned.splice(0)
     keyframe = keyframeOf(RUNNING_VIDEO_MAX_AGE + 1000)
-    expect(await ask(snapshots, { reason: PERIODIC })).toBe(`resize ${scale}`)
+    expect(await ask(service(), { reason: PERIODIC })).toBe(`resize ${scale}`)
     expect(spawned.map(process => kind(process.args))).toEqual(['fetch', 'resize'])
   })
 
@@ -474,7 +482,7 @@ describe('the snapshot feed', () => {
     expect(feeds()).toHaveLength(2)
   })
 
-  it('answers the Home app from it only with a picture no older than a fetched snapshot can be, at the size asked', async () => {
+  it('answers the Home app from it only at the size asked, and an event only with a picture no older than a fetched snapshot can be', async () => {
     const snapshots = service()
     await ask(snapshots)
     await wait(15000)
@@ -484,9 +492,12 @@ describe('the snapshot feed', () => {
 
     expect(await ask(snapshots, { reason: 0 })).toEqual(jpeg('picture'))
     expect((await ask(snapshots, { reason: 0, width: 1280, height: 720 })).toString()).toContain('resize')
-    // The camera's next keyframe is late.
+    // The camera's next keyframe is late: an event's request is fetched, a periodic one is not.
     await wait(FETCHED_SNAPSHOT_KEEP, false)
     expect((await ask(snapshots, { reason: 1 })).toString()).toBe(`resize ${scale}`)
+    expect(await ask(snapshots, { reason: 0 })).toEqual(jpeg('picture'))
+    await wait(RUNNING_VIDEO_MAX_AGE - FETCHED_SNAPSHOT_KEEP, false)
+    expect((await ask(snapshots, { reason: 0 })).toString()).toBe(`resize ${scale}`)
   })
 
   it('restarts after a failure, waiting longer each time, and never runs twice at once', async () => {

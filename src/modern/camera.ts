@@ -16,7 +16,7 @@ import type { TierSource } from './tierSource.js'
 import { talkbackRoute } from '../config/talkback.js'
 import { TIER_SOUND_KBPS } from '../ffmpeg/args.js'
 import { knownCapabilities } from '../ffmpeg/capabilities.js'
-import { RUNNING_VIDEO_MAX_AGE, SnapshotService } from '../snapshotService.js'
+import { SnapshotService } from '../snapshotService.js'
 import { FfmpegVoiceRoute, ModernSpeaker } from './speaker.js'
 import { copyTierCommand, FfmpegTierSource } from './tierSource.js'
 
@@ -135,10 +135,9 @@ export class ModernCamera {
       cameraName: this.cameraName,
       videoConfig: this.videoConfig,
       videoProcessor,
-      keyframe: () => this.keyframe(),
       // A running tier's keyframe costs the camera nothing, where a fetch opens a connection to it and
-      // takes seconds of the hub's five.
-      keyframeMaxAge: RUNNING_VIDEO_MAX_AGE,
+      // takes seconds of the hub's five: as old as for any camera, by the request's reason.
+      keyframe: () => this.keyframe(),
       keyframeFrom: 'the newest keyframe HomeKit holds',
       onvif: cameraConfig.onvif,
       // The small stream, where one of its tiers says it is at least the size asked: a fetch from it

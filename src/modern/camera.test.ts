@@ -364,6 +364,20 @@ describe('the snapshots of a camera in HomeKit\'s newer form', () => {
     expect(built.camera.snapshots.fetchInput({ width: 1920, height: 1080 })).toBe('-i rtsp://192.0.2.10/main')
   })
 
+  it('take HomeKit\'s keyframe up to 10 seconds old for a periodic request and up to 3 for an event, as in the standard form', async () => {
+    const built = build(config())
+    const service = built.camera.snapshots as any
+    vi.spyOn(service, 'decodeKeyframe').mockResolvedValue(Buffer.from('decoded'))
+    vi.spyOn(service, 'fetchFfmpegSnapshot').mockResolvedValue(Buffer.from('fetched'))
+    vi.spyOn(service, 'resizeSnapshot').mockImplementation(async (image: any) => image)
+    const keyframe = (age: number): any => ({ movie: Buffer.from(`movie ${age}`), age, width: 640, height: 360 })
+    const snapshot = async (reason: number, age: number): Promise<string> => (await built.options.cameraCapabilities.snapshot({ width: 640, height: 360, reason, sensorUUID: 'x', keyframe: keyframe(age) }, new AbortController().signal)).toString()
+    expect(await snapshot(0, 8000)).toBe('decoded')
+    expect(await snapshot(1, 8000)).toBe('fetched')
+    expect(await snapshot(1, 2000)).toBe('decoded')
+    expect(await snapshot(0, 11_000)).toBe('fetched')
+  })
+
   it('keep the last one sent for the few sizes asked most recently, and hand the service HAP-NodeJS\'s keyframe and signal', async () => {
     const built = build(config())
     const handle = vi.spyOn(built.camera.snapshots, 'handleRequest').mockImplementation(async request => Buffer.from(`${request.width}`))

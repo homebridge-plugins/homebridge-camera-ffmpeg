@@ -15,10 +15,13 @@
  *
  * The Homebridge UI's camera tiles ask for 640x360 and give no reason; the Home app gives a reason
  * (periodic or event) for a camera that records, and may give none for one that does not. So only
- * a request that gives no reason and asks for 640x360 is taken for the UI's. Every other request
- * gets a picture from running video only when it is no older than a fetched snapshot can be when
- * it is sent again: the Home app keeps the freshness it had. The UI's take a picture from running
- * video when it is at most 10 seconds old, as old as a snapshot the UI keeps for itself.
+ * a request that gives no reason and asks for 640x360 is taken for the UI's. The UI's, and the
+ * Home app's periodic ones, which refresh a tile in the background, take a picture from running
+ * video, the prebuffer's or HomeKit's newest keyframe or the feed's newest picture, when it is at
+ * most RUNNING_VIDEO_MAX_AGE old, as old as a snapshot the UI keeps for itself: one or two of the
+ * camera's keyframe intervals. An event's, which shows what just happened, and one without a reason
+ * that is not the UI's get it only when it is no older than a fetched snapshot can be when it is
+ * sent again, FETCHED_SNAPSHOT_KEEP: otherwise a fresh one is fetched.
  *
  * The UI's requests that the camera's own snapshot does not answer, when they keep coming, as they
  * do every 15 seconds for each tile on screen, start the snapshot feed (see {@link SnapshotFeeder}),
@@ -46,13 +49,16 @@ const RESIZE_TIMEOUT = 10 * 1000
 // Decoding one keyframe the plugin already has takes a fraction of a second.
 export const KEYFRAME_SNAPSHOT_TIMEOUT = 5 * 1000
 // How long a fetched snapshot answers the requests that follow it, such as HomeKit asking for
-// several sizes at once. Also the oldest picture from running video that any request but the
-// Homebridge UI's gets: a fetched snapshot can be that old when it is sent again.
+// several sizes at once. Also the oldest picture from running video that an event's request, and
+// one without a reason that is not the Homebridge UI's, get: a fetched snapshot can be that old when
+// it is sent again.
 export const FETCHED_SNAPSHOT_KEEP = 3 * 1000
-// The oldest picture from running video that the Homebridge UI's requests get: as old as a
-// snapshot the UI keeps for itself. A Home app request that looks like the UI's gets this too, so
-// it is kept short.
+// The oldest picture from running video that the Homebridge UI's requests, and the Home app's
+// periodic ones, get: as old as a snapshot the UI keeps for itself. A Home app request that looks
+// like the UI's gets this too, so it is kept short.
 export const RUNNING_VIDEO_MAX_AGE = 10 * 1000
+// HAP's ResourceRequestReason.PERIODIC: the Home app refreshing a camera's tile in the background.
+export const PERIODIC_REASON = 0
 // Two of the Homebridge UI's requests this close start the snapshot feed: the UI asks every
 // 15 seconds while a camera's tile is on screen. Requests within FETCHED_SNAPSHOT_KEEP of each
 // other count as one, as HomeKit asks for several sizes at once.
@@ -91,8 +97,6 @@ export interface SnapshotServiceOptions {
   videoProcessor: string
   /** The newest keyframe of the camera's video, while something keeps it coming, such as the prebuffer. */
   keyframe?: () => SnapshotKeyframe | undefined
-  /** How old that keyframe may be for any request, in milliseconds; the Homebridge UI's alone take one up to RUNNING_VIDEO_MAX_AGE without it. */
-  keyframeMaxAge?: number
   /** Where the keyframe comes from, for the log. */
   keyframeFrom?: string
   /** The camera's `onvif` block: its sign-in, for the camera's own snapshot. */
@@ -296,7 +300,6 @@ export class SnapshotService {
   private readonly videoConfig: VideoConfig
   private readonly videoProcessor: string
   private readonly keyframe?: () => SnapshotKeyframe | undefined
-  private readonly keyframeMaxAge?: number
   private readonly keyframeFrom: string
   /** The camera's own snapshot. */
   readonly camera: CameraSnapshot
@@ -334,7 +337,6 @@ export class SnapshotService {
     this.videoConfig = options.videoConfig
     this.videoProcessor = options.videoProcessor
     this.keyframe = options.keyframe
-    this.keyframeMaxAge = options.keyframeMaxAge
     this.keyframeFrom = options.keyframeFrom ?? 'the prebuffer\'s newest keyframe'
     const still = stillAddress(this.videoConfig.stillImageSource)
     this.camera = options.camera ?? new CameraSnapshot({
@@ -402,10 +404,12 @@ export class SnapshotService {
     }
     const resolution = this.resolution(request)
     const ui = fromHomebridgeUi(request)
+    // How old a picture from running video may be for this request.
+    const maxAge = ui || request.reason === PERIODIC_REASON ? RUNNING_VIDEO_MAX_AGE : FETCHED_SNAPSHOT_KEEP
 
     this.log.debug(`Snapshot requested: ${request.width} x ${request.height}${hasReason(request) ? '' : ' (no reason given)'}${ui ? ', as the Homebridge UI asks' : ''}`, this.cameraName, this.videoConfig.debug)
 
-    const answering = this.answer(resolution, ui, context)
+    const answering = this.answer(resolution, ui, maxAge, context)
     const answer = signal ? await untilAborted(answering, signal) : await answering
 
     this.log.debug(`Sending snapshot: ${resolution.width > 0 ? resolution.width : 'native'} x ${resolution.height > 0 ? resolution.height : 'native'
@@ -413,7 +417,7 @@ export class SnapshotService {
     return answer.image
   }
 
-  private async answer(resolution: ResolutionInfo, ui: boolean, context: SnapshotContext): Promise<Answer> {
+  private async answer(resolution: ResolutionInfo, ui: boolean, maxAge: number, context: SnapshotContext): Promise<Answer> {
     if (this.posted) {
       const image = this.posted.image
       return { image: resolution.resizeFilter ? await this.cachedResize(image, resolution, context.signal) : image, from: ' (posted image)' }
@@ -427,13 +431,13 @@ export class SnapshotService {
       const first = await Promise.race([fromCamera, slow]).finally(() => clearTimeout(timer))
       if (first === 'slow') {
         this.log.debug(`The camera's own snapshot is taking longer than ${this.cameraWait / 1000} seconds: trying the others as well.`, this.cameraName, this.videoConfig.debug)
-        return await firstAnswer(fromCamera, this.fromOthers(resolution, ui, context))
+        return await firstAnswer(fromCamera, this.fromOthers(resolution, ui, maxAge, context))
       }
       if (first) {
         return first
       }
     }
-    return await this.fromOthers(resolution, ui, context)
+    return await this.fromOthers(resolution, ui, maxAge, context)
   }
 
   /**
@@ -459,11 +463,13 @@ export class SnapshotService {
     }
   }
 
-  /** The picture from the prebuffer, the feed, or fetched by FFmpeg. */
-  private async fromOthers(resolution: ResolutionInfo, ui: boolean, context: SnapshotContext): Promise<Answer> {
+  /**
+   * The picture from the prebuffer, the feed, or fetched by FFmpeg; from running video only while it
+   * is at most `maxAge` old.
+   */
+  private async fromOthers(resolution: ResolutionInfo, ui: boolean, maxAge: number, context: SnapshotContext): Promise<Answer> {
     const resize = async (snapshot: Buffer): Promise<Buffer> => resolution.resizeFilter ? await this.cachedResize(snapshot, resolution, context.signal) : snapshot
-    const maxAge = ui ? RUNNING_VIDEO_MAX_AGE : FETCHED_SNAPSHOT_KEEP
-    const fromPrebuffer = await this.fromPrebuffer(resolution, this.keyframeMaxAge ?? maxAge, context)
+    const fromPrebuffer = await this.fromPrebuffer(resolution, maxAge, context)
     if (fromPrebuffer) {
       return fromPrebuffer
     }
