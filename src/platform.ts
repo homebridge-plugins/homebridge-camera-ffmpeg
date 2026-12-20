@@ -22,6 +22,7 @@ import { checkCameras } from './config/validate.js'
 import { probeFfmpeg } from './ffmpeg/probe.js'
 import { FfmpegRun, killFfmpegAtExit, stopAllFfmpeg } from './ffmpegRunner.js'
 import { Logger } from './logger.js'
+import { modernHap } from './modern/gate.js'
 import { mqttConnection } from './mqttConnection.js'
 import { mayCarryImage, postedJpeg, readBody } from './postedImage.js'
 import { RUNTIME_FACTS_SCHEMA, runtimeFactsPath, writeRuntimeFacts } from './runtimeFacts.js'
@@ -912,8 +913,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       homebridgeVersion: this.api.serverVersion,
       hapVersion: this.api.hap.HAPLibraryVersion?.(),
       nodeVersion: process.versions.node,
-      // The newer camera form arrives in a later version of the plugin.
-      modernCameraSupported: false,
+      modernCameraSupported: modernHap(this.api.hap) !== undefined,
       ffmpeg: { path: ffmpegPath, ...ffmpeg },
     })).catch((error: Error) => {
       this.log.debug(`Could not write ${runtimeFactsPath(storagePath)}: ${error.message}`)

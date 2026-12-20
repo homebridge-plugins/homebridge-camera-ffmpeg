@@ -609,6 +609,16 @@ describe('runtime facts', () => {
     return log
   }
 
+  it('say the newer camera form is there only when the running HAP-NodeJS has it', async () => {
+    const hap = await import('@homebridge/hap-nodejs')
+    const home = mkdtempSync(join(storage, 'modern-'))
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+    new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', videoProcessor: '/opt/ffmpeg', cameras: [] } as any, { on: vi.fn(), user: { storagePath: () => home }, hap } as any).didFinishLaunching()
+    const file = join(home, 'camera-ffmpeg', 'runtime.json')
+    await vi.waitFor(() => readFileSync(file, 'utf8'))
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ hapVersion: hap.HAPLibraryVersion(), modernCameraSupported: true })
+  })
+
   it('are written for the settings page once Homebridge has started', async () => {
     launch({ storagePath: () => storage }, '/opt/ffmpeg')
     const file = join(storage, 'camera-ffmpeg', 'runtime.json')
