@@ -120,13 +120,18 @@ describe('test Snapshot', () => {
     }
   })
 
-  it('signs in to an address on the camera\'s ONVIF host with the camera\'s ONVIF sign-in', async () => {
-    const camera = await startSnapshotCamera({ auth: { scheme: 'basic' }, username: 'onvif', password: 'S3ntinel' })
+  it('signs in to an address on the camera\'s ONVIF host with the camera\'s ONVIF sign-in, never as Basic over http', async () => {
+    const camera = await startSnapshotCamera({ auth: { scheme: 'digest' }, username: 'onvif', password: 'S3ntinel' })
     try {
       const onvif = { address: `http://127.0.0.1:${camera.port}/onvif/device_service`, username: 'onvif', password: 'S3ntinel' }
-      expect(await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `${camera.base}/snap.jpg` }, onvif })).toMatchObject({ ok: true, how: 'address', auth: 'basic' })
+      expect(await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `${camera.base}/snap.jpg` }, onvif })).toMatchObject({ ok: true, how: 'address', auth: 'digest' })
       const elsewhere = { ...onvif, address: 'http://192.0.2.9/onvif/device_service' }
       expect(await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `${camera.base}/snap.jpg` }, onvif: elsewhere })).toMatchObject({ ok: false, how: 'address' })
+      // Basic over plain http would send it in clear: a frame of the video, as the plugin then takes.
+      camera.auth = { scheme: 'basic' }
+      const basic = await tester.test({ videoConfig: { source: '-i fake://picture', stillImageSource: `${camera.base}/snap.jpg` }, onvif })
+      expect(basic).toMatchObject({ ok: true, how: 'stream', fellBack: expect.stringContaining('Basic sign-in for its snapshot over plain http') })
+      expect(camera.requests.filter(request => request.authorization?.startsWith('Basic'))).toEqual([])
     } finally {
       await camera.close()
     }
@@ -154,12 +159,13 @@ describe('test Snapshot', () => {
     expect(missing).toMatchObject({ how: 'ffmpeg', handedOver: 'Failed to fetch snapshot, HTTP status: 404' })
   })
 
-  it('gives FFmpeg the camera\'s ONVIF sign-in for an address on its host that is not the camera\'s snapshot', async () => {
+  it('gives FFmpeg an http address on the camera\'s ONVIF host that is not the camera\'s snapshot without the ONVIF sign-in', async () => {
     const onvif = { address: `http://127.0.0.1/onvif/device_service`, username: 'onvif', password: 'S3ntinel' }
     const answer = await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `http://${address}/login` }, onvif })
     expect(answer).toMatchObject({ ok: false, how: 'ffmpeg', host: address })
     expect(JSON.stringify(answer)).not.toContain('S3ntinel')
-    expect(JSON.parse(readFileSync(argsFile, 'utf8')).slice(2, 4)).toEqual(['-i', `http://onvif:S3ntinel@${address}/login`])
+    // FFmpeg answers a Basic challenge as well as Digest, so it gets no ONVIF password over plain http.
+    expect(JSON.parse(readFileSync(argsFile, 'utf8')).slice(2, 4)).toEqual(['-i', `http://${address}/login`])
   })
 
   describe('of a camera linked to ONVIF without a stillImageSource', () => {

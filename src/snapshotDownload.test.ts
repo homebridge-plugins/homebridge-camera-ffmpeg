@@ -172,8 +172,40 @@ describe('downloading the snapshot', () => {
     expect(camera.requests).toHaveLength(2)
     camera.auth = { scheme: 'basic' }
     camera.requests.length = 0
-    expect((await failure(downloadSnapshot(`${camera.base}/snap.jpg`, { signIn: { username: 'admin', password: 'Wr0ngPass' } }))).kind).toBe('auth')
+    expect((await failure(downloadSnapshot(`http://admin:Wr0ngPass@127.0.0.1:${camera.port}/snap.jpg`))).kind).toBe('auth')
     expect(camera.requests).toHaveLength(2)
+  })
+
+  it('answers no Basic challenge where the camera asked for Digest before, and none with the ONVIF sign-in over http', async () => {
+    const signIn = { username: 'admin', password: 'S3ntinel' }
+    const session: AuthSession = {}
+    camera.auth = { scheme: 'digest' }
+    expect(await downloadSnapshot(`http://admin:S3ntinel@127.0.0.1:${camera.port}/snap.jpg`, { session })).toMatchObject({ auth: 'digest' })
+    // The same address now offers only Basic, as something in front of the camera would.
+    camera.auth = { scheme: 'basic' }
+    camera.requests.length = 0
+    const downgrade = await failure(downloadSnapshot(`http://admin:S3ntinel@127.0.0.1:${camera.port}/snap.jpg`, { session }))
+    expect(downgrade).toMatchObject({ kind: 'downgrade', message: 'The camera asked for a Basic sign-in for its snapshot where it asked for Digest before, which would send the password in clear; it is not sent until Homebridge restarts.' })
+    expect(camera.requests.map(request => request.authorization?.split(' ')[0])).toEqual(['Digest'])
+    // A refused Digest sign-in before it does not undo that.
+    camera.auth = { scheme: 'digest' }
+    camera.password = 'Other'
+    expect((await failure(downloadSnapshot(`http://admin:S3ntinel@127.0.0.1:${camera.port}/snap.jpg`, { session }))).kind).toBe('auth')
+    camera.auth = { scheme: 'basic' }
+    expect((await failure(downloadSnapshot(`http://admin:S3ntinel@127.0.0.1:${camera.port}/snap.jpg`, { session }))).kind).toBe('downgrade')
+    // Another address on that host and port is pinned too; a fresh session is not.
+    expect((await failure(downloadSnapshot(`http://admin:S3ntinel@127.0.0.1:${camera.port}/other.jpg`, { session }))).kind).toBe('downgrade')
+    camera.password = 'S3ntinel'
+    expect(await downloadSnapshot(`http://admin:S3ntinel@127.0.0.1:${camera.port}/snap.jpg`, { session: {} })).toMatchObject({ auth: 'basic' })
+
+    // The camera's ONVIF sign-in, beside an http address, is not sent as Basic at all.
+    camera.requests.length = 0
+    const clear = await failure(downloadSnapshot(`${camera.base}/snap.jpg`, { signIn }))
+    expect(clear).toMatchObject({ kind: 'clear-sign-in', message: 'The camera asks for a Basic sign-in for its snapshot over plain http, which would send the camera\'s ONVIF password in clear; it is not sent. With a user name and password in the address, the plugin signs in with those.' })
+    expect(camera.requests.map(request => request.authorization)).toEqual([undefined])
+    // With Digest it is.
+    camera.auth = { scheme: 'digest' }
+    expect(await downloadSnapshot(`${camera.base}/snap.jpg`, { signIn })).toMatchObject({ auth: 'digest' })
   })
 
   it('says when the camera asks for a sign-in and none is set', async () => {
@@ -337,7 +369,7 @@ describe('downloading the snapshot', () => {
     try {
       expect(await failure(downloadSnapshot(`${camera.base}/error`))).toMatchObject({ kind: 'status', details: { status: 500 } })
       await vi.waitFor(() => expect(closed).toContain('/error'), { timeout: 1000 })
-      expect(await failure(downloadSnapshot(`${camera.base}/sign-in`, { signIn: { username: 'admin', password: 'S3ntinel' } }))).toMatchObject({ kind: 'auth' })
+      expect(await failure(downloadSnapshot(`http://admin:S3ntinel@127.0.0.1:${camera.port}/sign-in`))).toMatchObject({ kind: 'auth' })
       await vi.waitFor(() => expect(closed).toContain('/sign-in'), { timeout: 1000 })
       // The redirect is followed, and its own connection is closed.
       expect(await downloadSnapshot(`${camera.base}/moved`)).toMatchObject({ image: JPEG })

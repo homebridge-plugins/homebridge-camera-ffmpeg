@@ -11,7 +11,7 @@ import type { SnapshotFetchedBy, SnapshotTestAnswer } from '../protocol.js'
 
 import { Buffer } from 'node:buffer'
 
-import { addressSignIn, ffmpegAddress, handsToFfmpeg, onvifSignIn } from '../../cameraSnapshot.js'
+import { addressSignIn, ffmpegAddress, handsToFfmpeg, onvifSignIn, withholdsSignIn } from '../../cameraSnapshot.js'
 import { snapshotSource, softwareVideoFilters } from '../../ffmpeg/args.js'
 import { jpegSize } from '../../jpeg.js'
 import { redactCredentials } from '../../logger.js'
@@ -126,8 +126,8 @@ export class SnapshotTester {
         if (!(error instanceof SnapshotDownloadError) || !handsToFfmpeg(error, source.form, source.address)) {
           return failed('address', host, error)
         }
-        if (error.kind === 'certificate' && signIn) {
-          // The plugin sends the camera's ONVIF password nowhere a certificate does not vouch for.
+        if (withholdsSignIn(error, source.address, signIn)) {
+          // The plugin sends the camera's ONVIF password nowhere nothing protects it.
           fellBack = redactCredentials(error.message)
           input = videoConfig.source!
         } else {

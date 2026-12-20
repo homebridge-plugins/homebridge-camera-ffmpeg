@@ -790,7 +790,7 @@ describe('the camera\'s own snapshot', () => {
     expect(snapshots.camera.available()).toBe(false)
   })
 
-  it('hands FFmpeg the camera\'s ONVIF sign-in with an address on its host that is not a JPEG', async () => {
+  it('hands FFmpeg an address on the camera\'s ONVIF host that is not a JPEG, with the ONVIF sign-in over https only', async () => {
     camera.respond = (request, response) => {
       if (request.url !== '/snap.jpg') {
         return false
@@ -802,13 +802,64 @@ describe('the camera\'s own snapshot', () => {
     const snapshots = service({}, undefined, onvif)
     await ask(snapshots)
     expect(snapshots.camera.handedToFfmpeg).toBe(true)
-    expect(snapshots.fetchInput()).toBe(`-i ${camera.base.replace('http://', 'http://admin:S3ntinel@')}/snap.jpg`)
+    // FFmpeg answers a Basic challenge too: over plain http it gets no ONVIF password.
+    expect(snapshots.fetchInput()).toBe(`-i ${camera.base}/snap.jpg`)
     expect(JSON.stringify(vi.mocked(log.info).mock.calls)).not.toContain('S3ntinel')
+    const secure = 'https://127.0.0.1:8443/snap.jpg'
+    expect(ffmpegAddress(secure, onvif)).toBe('https://admin:S3ntinel@127.0.0.1:8443/snap.jpg')
     // A password FFmpeg could not read there, and the log could not hide, is not put in.
-    expect(ffmpegAddress(`${camera.base}/snap.jpg`, { ...onvif, password: 'S3n/tinel' })).toBe(`${camera.base}/snap.jpg`)
-    expect(ffmpegAddress(`${camera.base}/snap.jpg`, { ...onvif, password: 'S3n@ti:nel' })).toBe(`${camera.base.replace('http://', 'http://admin:S3n@ti:nel@')}/snap.jpg`)
+    expect(ffmpegAddress(secure, { ...onvif, password: 'S3n/tinel' })).toBe(secure)
+    expect(ffmpegAddress(secure, { ...onvif, password: 'S3n@ti:nel' })).toBe('https://admin:S3n@ti:nel@127.0.0.1:8443/snap.jpg')
     // The log hides the password of what is put in, as every line the plugin logs goes through redactCredentials.
-    expect(redactCredentials(`Snapshot command: ffmpeg ${snapshots.fetchInput()} -i ${ffmpegAddress(`${camera.base}/snap.jpg`, { ...onvif, password: 'S3n@ti:nel' })}`)).not.toMatch(/S3ntinel|S3n@ti|ti:nel/)
+    expect(redactCredentials(`Snapshot command: ffmpeg -i ${ffmpegAddress(secure, { ...onvif, password: 'S3n@ti:nel' })}`)).not.toMatch(/S3ntinel|S3n@ti|ti:nel/)
+  })
+
+  it('takes snapshots from the video for an address on the camera\'s ONVIF host over http that asked for the ONVIF sign-in and is not a JPEG, or asks for Basic', async () => {
+    const onvif = { address: 'http://127.0.0.1/onvif/device_service', username: 'admin', password: 'S3ntinel' }
+    camera.auth = { scheme: 'digest' }
+    camera.username = 'admin'
+    camera.password = 'S3ntinel'
+    camera.respond = (request, response) => {
+      if (request.url !== '/snap.jpg' || !request.headers.authorization) {
+        return false
+      }
+      response.writeHead(200, { 'Content-Type': 'text/html' })
+      response.end('<html>Sign in</html>')
+    }
+    const signedIn = service({}, undefined, onvif)
+    await ask(signedIn)
+    expect(signedIn.camera.handedToFfmpeg).toBe(false)
+    expect(signedIn.camera.available()).toBe(false)
+    expect(signedIn.fetchInput()).toBe('-i rtsp://camera/stream')
+    expect(log.info).toHaveBeenCalledWith('Still Image Source answers with a web page, not a JPEG: snapshots come from the video, as the camera\'s ONVIF password is not sent over plain http, where FFmpeg answers a Basic sign-in in clear. With the user name and password in the address, FFmpeg fetches it.', 'Cam')
+
+    camera.auth = { scheme: 'basic' }
+    camera.respond = undefined
+    const basic = service({}, undefined, onvif)
+    await ask(basic)
+    expect(basic.camera.handedToFfmpeg).toBe(false)
+    expect(basic.camera.available()).toBe(false)
+    expect(log.info).toHaveBeenCalledWith('Still Image Source asks for a Basic sign-in over plain http: snapshots come from the video, as the camera\'s ONVIF password is not sent in clear. With the user name and password in the address, the plugin signs in with them.', 'Cam')
+    expect(JSON.stringify(vi.mocked(log.info).mock.calls)).not.toContain('S3ntinel')
+  })
+
+  it('does not take an ONVIF address that asks for Basic over http, and counts a Basic challenge after Digest as a failure', async () => {
+    const onvif = { address: 'http://192.0.2.5/onvif/device_service', username: 'admin', password: 'S3ntinel' }
+    const clear = async (): Promise<never> => {
+      throw new SnapshotDownloadError('clear-sign-in', 'The camera asks for a Basic sign-in for its snapshot over plain http.')
+    }
+    const fromOnvif = new CameraSnapshot({ log, cameraName: 'Cam', onvif, download: clear })
+    expect(await fromOnvif.tryOnvif('http://192.0.2.5/snap.jpg')).toEqual({ result: 'not-snapshot' })
+    expect(log.info).toHaveBeenCalledWith('The snapshot address the camera gives through ONVIF asks for a Basic sign-in over plain http: snapshots come from the video.', 'Cam')
+    const downgrade = async (): Promise<never> => {
+      throw new SnapshotDownloadError('downgrade', 'The camera asked for a Basic sign-in for its snapshot where it asked for Digest before.')
+    }
+    const configured = new CameraSnapshot({ log, cameraName: 'Cam', address: 'http://admin:S3ntinel@192.0.2.5/snap.jpg', download: downgrade })
+    await expect(configured.take(1000).image).rejects.toThrow('Digest before')
+    // A failure like any other: neither FFmpeg, which would answer Basic, nor the end of the address.
+    expect(configured.handedToFfmpeg).toBe(false)
+    expect(configured.available()).toBe(true)
+    expect(log.debug).toHaveBeenCalledWith('The camera\'s own snapshot failed (The camera asked for a Basic sign-in for its snapshot where it asked for Digest before).', 'Cam', undefined)
   })
 
   it('does not hand FFmpeg the camera\'s ONVIF password for an address whose certificate Node did not trust', async () => {

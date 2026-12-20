@@ -9,7 +9,10 @@
  * each takes one round trip; the camera's nonce count goes up with each.
  *
  * Credentials go to the camera only: a redirect to another host, or from https to http, drops
- * them. The Authorization header is never logged, nor put in an error.
+ * them. Once a camera's address asked for Digest, a later challenge there that offers only Basic is
+ * refused, as one that would take the password in clear; and the camera's ONVIF sign-in, given
+ * beside the address, is never sent as Basic over plain http. The Authorization header is never
+ * logged, nor put in an error.
  *
  * Only a whole JPEG counts, whatever the content type says: an HTML page, such as a camera's login
  * page, an MJPEG stream or another image is refused as soon as its first bytes show, and a picture
@@ -36,10 +39,16 @@ export const MAX_SNAPSHOT_BYTES = 20 * 1024 * 1024
 // A camera's snapshot address may send the request on, such as to a login-free path; no more often.
 export const MAX_REDIRECTS = 3
 
-/** Why a download gave no JPEG. */
+/**
+ * Why a download gave no JPEG. `downgrade`: the camera offered only Basic where it asked for Digest
+ * before. `clear-sign-in`: it asked for Basic over plain http, where the sign-in to send is the
+ * camera's ONVIF one.
+ */
 export type DownloadFailureKind
   = | 'status'
     | 'auth'
+    | 'downgrade'
+    | 'clear-sign-in'
     | 'not-jpeg'
     | 'too-large'
     | 'timeout'
@@ -55,8 +64,11 @@ export class SnapshotDownloadError extends Error {
   constructor(
     readonly kind: DownloadFailureKind,
     message: string,
-    /** `received`: for a timeout, how many bytes of the picture had come; 0 when none had. */
-    readonly details: { status?: number, notJpeg?: NotJpeg, contentType?: string, code?: string, received?: number } = {},
+    /**
+     * `received`: for a timeout, how many bytes of the picture had come; 0 when none had.
+     * `signedIn`: for an answer that is not a JPEG, how the request it came to was signed in, if it was.
+     */
+    readonly details: { status?: number, notJpeg?: NotJpeg, contentType?: string, code?: string, received?: number, signedIn?: 'basic' | 'digest' } = {},
   ) {
     super(message)
     this.name = 'SnapshotDownloadError'
@@ -79,10 +91,15 @@ export interface AuthSession {
   count?: number
   /** Where the challenge came from: scheme, host and port. */
   origin?: string
+  /** Where the camera has asked for Digest, scheme, host and port: Basic is not answered there from then on. */
+  digestOrigins?: Array<string>
 }
 
 export interface DownloadOptions {
-  /** Used when the address has no user info of its own, and only when the camera asks. */
+  /**
+   * The camera's ONVIF sign-in: used when the address has no user info of its own, and only when the
+   * camera asks; never as Basic over plain http, which would send its password in clear.
+   */
   signIn?: SignIn
   /** Keeps the camera's challenge for the next download. */
   session?: AuthSession
@@ -368,6 +385,8 @@ export async function downloadSnapshot(address: string, options: DownloadOptions
   const split = splitAddress(address)
   let url = split.url
   let signIn: SignIn | undefined = split.signIn ?? options.signIn
+  // The camera's ONVIF sign-in, given beside the address, rather than the address's own.
+  const onvifSignIn = !split.signIn && options.signIn !== undefined
 
   const controller = new AbortController()
   const onAbort = (): void => controller.abort()
@@ -437,16 +456,29 @@ export async function downloadSnapshot(address: string, options: DownloadOptions
     return undefined
   }
 
-  /** Takes the camera's challenge into the session; false when there is none to answer. */
+  /**
+   * Takes the camera's challenge into the session; false when there is none to answer. Throws for
+   * Basic where the password must not go that way.
+   */
   const takeChallenge = (response: IncomingMessage, target: URL): boolean => {
     const challenges = parseChallenges(response.headersDistinct['www-authenticate'] ?? [])
     const digest = pickDigest(challenges)
+    const origin = originOf(target)
     if (digest) {
-      Object.assign(session, { scheme: 'digest', challenge: digest, count: 0, origin: originOf(target) })
+      if (!session.digestOrigins?.includes(origin)) {
+        session.digestOrigins = [...(session.digestOrigins ?? []), origin]
+      }
+      Object.assign(session, { scheme: 'digest', challenge: digest, count: 0, origin })
       return true
     }
     if (challenges.some(challenge => challenge.scheme === 'basic')) {
-      Object.assign(session, { scheme: 'basic', challenge: undefined, count: 0, origin: originOf(target) })
+      if (session.digestOrigins?.includes(origin)) {
+        throw new SnapshotDownloadError('downgrade', 'The camera asked for a Basic sign-in for its snapshot where it asked for Digest before, which would send the password in clear; it is not sent until Homebridge restarts.', { status: response.statusCode })
+      }
+      if (onvifSignIn && target.protocol === 'http:') {
+        throw new SnapshotDownloadError('clear-sign-in', 'The camera asks for a Basic sign-in for its snapshot over plain http, which would send the camera\'s ONVIF password in clear; it is not sent. With a user name and password in the address, the plugin signs in with those.', { status: response.statusCode })
+      }
+      Object.assign(session, { scheme: 'basic', challenge: undefined, count: 0, origin })
       return true
     }
     return false
@@ -566,7 +598,12 @@ export async function downloadSnapshot(address: string, options: DownloadOptions
         throw new SnapshotDownloadError('status', `Failed to fetch snapshot, HTTP status: ${status}`, { status })
       }
 
-      const { body } = await read(response).catch(fail)
+      const { body } = await read(response).catch((error: unknown) => {
+        if (error instanceof SnapshotDownloadError && error.kind === 'not-jpeg' && authorization) {
+          error.details.signedIn = authorization.startsWith('Digest') ? 'digest' : 'basic'
+        }
+        return fail(error)
+      })
       const type = String(response.headers['content-type'] ?? '')
       return {
         image: body!,

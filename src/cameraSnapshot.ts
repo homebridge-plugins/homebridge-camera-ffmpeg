@@ -84,18 +84,36 @@ export function addressSignIn(address: string, onvif: unknown): SignIn | undefin
     : undefined
 }
 
+function isPlainHttp(address: string): boolean {
+  return /^\s*http:/i.test(address)
+}
+
 /**
  * A snapshot address as FFmpeg fetches it once it is not the camera's snapshot: with the camera's
  * ONVIF sign-in put in when the plugin would have signed in with it, as FFmpeg signs in only with
- * user info in the address. Only for an address that answered with something other than a JPEG:
- * one whose certificate Node did not trust is not handed to FFmpeg with the ONVIF sign-in.
+ * user info in the address. Only for an https address that answered with something other than a
+ * JPEG: one whose certificate Node did not trust is not handed to FFmpeg with the ONVIF sign-in, and
+ * FFmpeg answers a Basic challenge as readily as Digest, so a plain http address gets none.
  */
 export function ffmpegAddress(address: string, onvif: unknown): string {
-  const signIn = addressSignIn(address, onvif)
+  const signIn = isPlainHttp(address) ? undefined : addressSignIn(address, onvif)
   // Put in as written, as the settings page writes them: only when the address still reads as one,
   // and the log can hide the password in it.
   const fits = signIn && !/[\s:/?#@]/.test(signIn.username) && !/[\s/?#]/.test(signIn.password)
   return fits ? withCredentials(address, signIn.username, signIn.password) : address
+}
+
+/**
+ * Whether a configured address that is not the camera's snapshot gives its snapshots to the video
+ * rather than to FFmpeg, as FFmpeg would need the camera's ONVIF password where nothing protects
+ * it: at a host whose certificate could not be checked, for a camera that asks for Basic over plain
+ * http, and over plain http for one that asked for a sign-in, as FFmpeg answers Basic too.
+ */
+export function withholdsSignIn(failure: SnapshotDownloadError, address: string, signIn: SignIn | undefined): boolean {
+  if (!signIn) {
+    return false
+  }
+  return failure.kind === 'certificate' || failure.kind === 'clear-sign-in' || (failure.kind === 'not-jpeg' && failure.details.signedIn !== undefined && isPlainHttp(address))
 }
 
 /**
@@ -109,7 +127,7 @@ export function ffmpegAddress(address: string, onvif: unknown): string {
  * camera did not answer, nor asked for a user name and password the address does not have.
  */
 export function handsToFfmpeg(failure: SnapshotDownloadError, form: 'plain' | 'ffmpeg', address: string): boolean {
-  if (failure.kind === 'not-jpeg' || failure.kind === 'certificate') {
+  if (failure.kind === 'not-jpeg' || failure.kind === 'certificate' || failure.kind === 'clear-sign-in') {
     return true
   }
   if (form === 'plain') {
@@ -135,6 +153,11 @@ function hasOwnSignIn(address: string): boolean {
   } catch {
     return false
   }
+}
+
+/** A failure after which an address the camera gave through ONVIF is not its snapshot. */
+function notSnapshot(failure: SnapshotDownloadError): boolean {
+  return failure.kind === 'not-jpeg' || failure.kind === 'certificate' || failure.kind === 'clear-sign-in'
 }
 
 const NOT_JPEG: Record<NotJpeg, string> = {
@@ -265,7 +288,7 @@ export class CameraSnapshot {
         signal: this.aborts.signal,
       })
     } catch (error) {
-      if (error instanceof SnapshotDownloadError && (error.kind === 'not-jpeg' || error.kind === 'certificate')) {
+      if (error instanceof SnapshotDownloadError && notSnapshot(error)) {
         this.notTheCameraSnapshot({ address, origin: 'onvif' }, error)
         return { result: 'not-snapshot' }
       }
@@ -333,7 +356,7 @@ export class CameraSnapshot {
     if (failure?.kind === 'aborted') {
       return
     }
-    if (failure && (current.origin === 'configured' ? handsToFfmpeg(failure, this.form, current.address) : failure.kind === 'not-jpeg' || failure.kind === 'certificate')) {
+    if (failure && (current.origin === 'configured' ? handsToFfmpeg(failure, this.form, current.address) : notSnapshot(failure))) {
       this.notTheCameraSnapshot(current, failure)
       return
     }
@@ -367,12 +390,17 @@ export class CameraSnapshot {
     this.pending = undefined
     const what = failure.kind === 'certificate'
       ? `has a certificate Node.js does not trust (${failure.message.replace(/^The camera's certificate could not be verified \((.*)\)\.$/, '$1')})`
-      : failure.kind === 'not-jpeg'
-        ? `answers with ${NOT_JPEG[failure.details.notJpeg ?? 'other']}${failure.details.notJpeg === 'broken' ? '' : ', not a JPEG'}`
-        : `gave Node.js no picture (${failure.message.replace(/\.$/, '')})`
-    if (current.origin === 'configured' && failure.kind === 'certificate' && current.signIn) {
-      // FFmpeg would have to send the camera's ONVIF password where no certificate vouches for it.
-      this.log.info(`Still Image Source ${what}: snapshots come from the video, as the camera's ONVIF password is not sent to a host whose certificate could not be checked. With the user name and password in the address, FFmpeg fetches it.`, this.cameraName)
+      : failure.kind === 'clear-sign-in'
+        ? 'asks for a Basic sign-in over plain http'
+        : failure.kind === 'not-jpeg'
+          ? `answers with ${NOT_JPEG[failure.details.notJpeg ?? 'other']}${failure.details.notJpeg === 'broken' ? '' : ', not a JPEG'}`
+          : `gave Node.js no picture (${failure.message.replace(/\.$/, '')})`
+    if (current.origin === 'configured' && withholdsSignIn(failure, current.address, current.signIn)) {
+      // FFmpeg would have to send the camera's ONVIF password where nothing protects it.
+      const why = failure.kind === 'certificate'
+        ? 'to a host whose certificate could not be checked'
+        : failure.kind === 'clear-sign-in' ? 'in clear' : 'over plain http, where FFmpeg answers a Basic sign-in in clear'
+      this.log.info(`Still Image Source ${what}: snapshots come from the video, as the camera's ONVIF password is not sent ${why}. With the user name and password in the address, ${failure.kind === 'clear-sign-in' ? 'the plugin signs in with them' : 'FFmpeg fetches it'}.`, this.cameraName)
     } else if (current.origin === 'configured') {
       this.configuredForFfmpeg = true
       this.log.info(`Still Image Source ${what}: FFmpeg fetches it from now on${failure.kind === 'certificate' ? ', as FFmpeg does not check certificates' : ''}.`, this.cameraName)
