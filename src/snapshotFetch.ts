@@ -9,11 +9,9 @@ import https from 'node:https'
 
 import * as args from './ffmpeg/args.js'
 import { FfmpegRun } from './ffmpegRunner.js'
+import { MAX_SNAPSHOT_BYTES, SNAPSHOT_TIMEOUT } from './snapshotDownload.js'
 
-// Give up on a snapshot after this long. HomeKit stops waiting at about the same time.
-export const SNAPSHOT_TIMEOUT = 20 * 1000
-// No camera snapshot comes close to this. More means the source is a video stream, not an image.
-export const MAX_SNAPSHOT_BYTES = 20 * 1024 * 1024
+export { MAX_SNAPSHOT_BYTES, SNAPSHOT_TIMEOUT } from './snapshotDownload.js'
 
 export function fetchHttpSnapshot(url: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
