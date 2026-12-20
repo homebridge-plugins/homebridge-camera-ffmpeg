@@ -159,6 +159,38 @@ describe('a camera that asks for HomeKit\'s newer form', () => {
     expect(services.filter(name => name === 'Doorbell')).toHaveLength(1)
   })
 
+  it('stays in the standard form when its controller cannot be configured, with nothing of the newer form left', async () => {
+    const { hap } = await hap24()
+    const disposed = vi.fn()
+    const subscribed = vi.fn(() => ({ [Symbol.dispose]: disposed }))
+    const accessory = new (hap as any).Accessory('Porch', hap.uuid.generate('Porch'))
+    const configure = accessory.configureController.bind(accessory)
+    accessory.configureController = vi.fn()
+      .mockImplementationOnce(() => {
+        throw new Error('Configuring failed.')
+      })
+      .mockImplementation(configure)
+    const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), success: vi.fn() }
+    const api = { hap: { ...hap, onCameraProblem: subscribed }, on: vi.fn(), user: { storagePath: () => undefined } }
+    const cameraConfig = camera({ doorbell: true })
+    const platform = new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras: [cameraConfig] } as any, api as any)
+    const listeners = api.on.mock.calls.length
+    platform.setupAccessory(accessory, cameraConfig)
+
+    expect(log.warn).toHaveBeenCalledWith('[Porch] HAP-NodeJS refused the camera in its newer form: Configuring failed. The camera stays in the standard form.')
+    expect(subscribed).toHaveBeenCalledTimes(1)
+    expect(disposed).toHaveBeenCalledTimes(1)
+    // The standard form's delegates listen for the shutdown; the newer form left no listener.
+    const standard = setUp(hap, { ...cameraConfig, homekitForm: 'legacy' } as CameraConfig)
+    const standardApi = (standard.platform as any).api
+    expect(api.on.mock.calls.length - listeners).toBe(standardApi.on.mock.calls.length - listeners)
+    expect(accessory.configureController).toHaveBeenCalledTimes(2)
+    const services = serviceNames(hap, accessory)
+    expect(services).toContain(LEGACY)
+    expect(services.filter(name => MODERN.includes(name))).toEqual([])
+    expect(services.filter(name => name === 'Doorbell')).toHaveLength(1)
+  })
+
   it('is a doorbell with one doorbell service, which the doorbell triggers ring', async () => {
     const { hap } = await hap24()
     const { platform, accessory } = setUp(hap, camera({ motion: false, doorbell: true }))
@@ -170,6 +202,39 @@ describe('a camera that asks for HomeKit\'s newer form', () => {
     doorbells[0]!.getCharacteristic(hap.Characteristic.ProgrammableSwitchEvent).on('change', change => changes.push(change.newValue))
     platform.cameraEvents(accessory).ringDoorbell()
     expect(changes).toEqual([hap.Characteristic.ProgrammableSwitchEvent.SINGLE_PRESS])
+  })
+
+  it('keeps its doorbell when a doorbell camera changes form, with one of each service and none of the other form\'s', async () => {
+    const lib = await hap24()
+    const { hap, IdentifierCache } = lib
+    const cache = new IdentifierCache('AA:BB:CC:DD:EE:03')
+    const doorbellCamera = (settings: Record<string, unknown>): CameraConfig => camera({ name: 'Door', motion: false, doorbell: true, switches: true, ...settings })
+    const count = (accessory: PlatformAccessory, name: string): number => serviceNames(hap, accessory).filter(service => service === name).length
+    const iid = (accessory: PlatformAccessory): number | null | undefined => accessory.getService(hap.Service.Doorbell)!.iid
+
+    const first = setUp(hap, doorbellCamera({ homekitForm: undefined }))
+    ;(first.accessory as any)._assignIDs(cache)
+    const doorbellIid = iid(first.accessory)
+    const restore = (accessory: PlatformAccessory): PlatformAccessory => (hap as any).Accessory.deserialize(JSON.parse(JSON.stringify((hap as any).Accessory.serialize(accessory))))
+
+    const modern = setUp(hap, doorbellCamera({}), restore(first.accessory))
+    ;(modern.accessory as any)._assignIDs(cache)
+    expect(modern.log.warn).not.toHaveBeenCalled()
+    expect((modern.platform as any).delegates.get(modern.accessory.UUID)).toBeInstanceOf(ModernCamera)
+    expect(count(modern.accessory, 'Doorbell')).toBe(1)
+    expect(count(modern.accessory, 'Microphone')).toBe(1)
+    expect(count(modern.accessory, LEGACY)).toBe(0)
+    expect(iid(modern.accessory)).toBe(doorbellIid)
+    expect(modern.accessory.getService(hap.Service.Doorbell)!.isPrimaryService).toBe(true)
+
+    const back = setUp(hap, doorbellCamera({ homekitForm: 'legacy' }), restore(modern.accessory))
+    ;(back.accessory as any)._assignIDs(cache)
+    expect(back.log.warn).not.toHaveBeenCalled()
+    expect(count(back.accessory, 'Doorbell')).toBe(1)
+    expect(count(back.accessory, 'Microphone')).toBe(1)
+    expect(serviceNames(hap, back.accessory).filter(name => MODERN.includes(name))).toEqual([])
+    expect(count(back.accessory, LEGACY)).toBeGreaterThan(0)
+    expect(iid(back.accessory)).toBe(doorbellIid)
   })
 
   it('keeps its accessory and its motion sensor when it changes form, and leaves none of the other form\'s services', async () => {

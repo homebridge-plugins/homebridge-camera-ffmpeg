@@ -35,7 +35,6 @@ interface Built {
   options: CameraControllerCapabilitiesOptions
   starts: Array<TierStream>
   log: Record<'debug' | 'info' | 'warn' | 'error', ReturnType<typeof vi.fn>>
-  api: { on: ReturnType<typeof vi.fn> }
 }
 
 const cameras: Array<Built> = []
@@ -77,13 +76,11 @@ function build(cameraConfig: CameraConfig, extra: { tierSource?: (tier: any) => 
   const motionSensor = cameraConfig.motion ? accessory.addService(new hap24.Service.MotionSensor(cameraConfig.name) as any) : undefined
   const doorbell = cameraConfig.doorbell ? accessory.addService(new hap24.Service.Doorbell(`${cameraConfig.name} Doorbell`) as any) : undefined
   const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), success: vi.fn() }
-  const api = { on: vi.fn() }
   const starts: Array<TierStream> = []
   const camera = new ModernCamera({
     log: new Logger(log as any),
     cameraConfig,
     hap,
-    api: api as any,
     accessory,
     videoProcessor: extra.videoProcessor ?? '/usr/bin/false',
     tiers: modernPlan(cameraConfig).tiers,
@@ -92,9 +89,9 @@ function build(cameraConfig: CameraConfig, extra: { tierSource?: (tier: any) => 
     // The FFmpeg given makes the tiers; without it, the test sees each start.
     tierSource: extra.tierSource ?? (extra.videoProcessor ? undefined : () => ({ start: stream => void starts.push(stream) })),
   })
-  camera.start(api as any)
+  camera.start()
   accessory.configureController(camera.controller as any)
-  const built = { camera, accessory, options: options!, starts, log, api }
+  const built = { camera, accessory, options: options!, starts, log }
   cameras.push(built)
   return built
 }
@@ -129,7 +126,6 @@ describe('a camera in HomeKit\'s newer form', () => {
     expect(services).not.toContain(hap24.Service.CameraRTPStreamManagement.UUID)
     const motion = built.accessory.getService(hap24.Service.MotionSensor as any)!
     expect(built.accessory.getService(hap24.Service.CameraRecordingManagement as any)!.linkedServices).toContain(motion)
-    expect(built.api.on).toHaveBeenCalledWith('shutdown', expect.any(Function))
   })
 
   it('records from a prebuffer while recording is on, and declines every recording while it is off', () => {
@@ -210,7 +206,6 @@ describe('a camera in HomeKit\'s newer form', () => {
 
   it('leaves nothing behind when HAP-NodeJS refuses it', () => {
     const subscribe = vi.fn(hap24.onCameraProblem)
-    const api = { on: vi.fn() }
     const accessory = new hap24.Accessory('Bare', hap24.uuid.generate('Bare'))
     const before = accessory.services.length
     const cameraConfig = config({ name: 'Bare', motion: false })
@@ -218,13 +213,11 @@ describe('a camera in HomeKit\'s newer form', () => {
       log: new Logger({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), success: vi.fn() } as any),
       cameraConfig,
       hap: { ...modernHap(hap24 as any)!, onCameraProblem: subscribe },
-      api: api as any,
       accessory: accessory as any,
       videoProcessor: '/usr/bin/false',
       tiers: modernPlan({ ...cameraConfig, motion: true }).tiers,
     })).toThrow(TypeError)
     expect(subscribe).not.toHaveBeenCalled()
-    expect(api.on).not.toHaveBeenCalled()
     expect(accessory.services).toHaveLength(before)
   })
 })

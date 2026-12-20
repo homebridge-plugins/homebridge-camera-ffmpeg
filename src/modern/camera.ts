@@ -1,7 +1,7 @@
 import type { Buffer } from 'node:buffer'
 
 import type { CameraController, CameraControllerCapabilitiesOptions, CameraKeyframe, CameraProblem, CameraVideoTier, Service as Hap24Service, MultiTierStreamingDelegate, TierStream } from '@homebridge/hap-nodejs'
-import type { API, PlatformAccessory, Service } from 'homebridge'
+import type { PlatformAccessory, Service } from 'homebridge'
 
 import type { PlannedTier, TierQuality } from '../config/modernForm.js'
 import type { Logger } from '../logger.js'
@@ -9,8 +9,6 @@ import type { CameraConfig, VideoConfig } from '../settings.js'
 import type { SnapshotKeyframe } from '../snapshotService.js'
 import type { ModernHap } from './gate.js'
 import type { TierSource } from './tierSource.js'
-
-import { APIEvent } from 'homebridge'
 
 import { TIER_SOUND_KBPS } from '../ffmpeg/args.js'
 import { RUNNING_VIDEO_MAX_AGE, SnapshotService } from '../snapshotService.js'
@@ -21,7 +19,6 @@ export interface ModernCameraOptions {
   cameraConfig: CameraConfig
   /** The running HAP-NodeJS, as the gate gave it. */
   hap: ModernHap
-  api: API
   accessory: PlatformAccessory
   videoProcessor: string
   /** The tiers the camera offers, as config/modernForm.ts planned them. */
@@ -168,12 +165,14 @@ export class ModernCamera {
    * HAP-NodeJS prints them itself. Call it before configuring the accessory with the controller, and
    * once the controller is built: a camera HAP-NodeJS refuses leaves no listener behind.
    */
-  start(api: API): void {
+  start(): void {
     this.problems = this.hap.onCameraProblem(this.accessoryUUID, problem => this.problem(problem))
-    api.on(APIEvent.SHUTDOWN, () => this.stop())
   }
 
-  /** Stops listening and the snapshot feed. The tiers' FFmpeg end with their demands, or with Homebridge. */
+  /**
+   * Stops listening and the snapshot feed, when Homebridge shuts down or the camera is not used
+   * after all. The tiers' FFmpeg end with their demands, or with Homebridge.
+   */
   stop(): void {
     this.problems?.[Symbol.dispose]()
     this.problems = undefined

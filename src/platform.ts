@@ -418,14 +418,13 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
         log: this.log,
         cameraConfig,
         hap,
-        api: this.api,
         accessory,
         videoProcessor: this.config.videoProcessor || ffmpegPathString,
         tiers: plan.tiers,
         motionSensor,
         doorbell,
       })
-      camera.start(this.api)
+      camera.start()
       accessory.configureController(camera.controller as unknown as Parameters<PlatformAccessory['configureController']>[0])
     } catch (error) {
       camera?.stop()
@@ -435,6 +434,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       this.log.warn(refusedByHapMessage(error), name)
       return undefined
     }
+    const modern = camera
+    this.api.on(APIEvent.SHUTDOWN, () => modern.stop())
     this.log.info(inUseMessage(plan.tiers.length), name)
     if (cameraConfig.videoConfig?.videoFilter) {
       this.log.info(VIDEO_FILTER_SNAPSHOTS_ONLY, name)
