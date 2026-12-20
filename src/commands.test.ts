@@ -14,6 +14,7 @@ import { copyTierCommand, FfmpegTierSource } from './modern/tierSource.js'
 import { FfmpegPlatform } from './platform.js'
 import { PreBuffer } from './prebuffer.js'
 import { RecordingDelegate } from './recordingDelegate.js'
+import { SnapshotDownloadError } from './snapshotDownload.js'
 import { JPEG, startSnapshotCamera } from './snapshotServer.test.helper.js'
 import { StreamingDelegate } from './streamingDelegate.js'
 import { openTalkback } from './talkback/open.js'
@@ -251,8 +252,9 @@ describe('live view', () => {
 })
 
 describe('snapshots', () => {
-  async function snapshot(videoConfig: Record<string, unknown>): Promise<Array<Spawned>> {
+  async function snapshot(videoConfig: Record<string, unknown>, prepare?: (delegate: StreamingDelegate) => void): Promise<Array<Spawned>> {
     const delegate = new StreamingDelegate(log, { name: 'Cam', videoConfig: { source: '-i rtsp://camera/stream', ...videoConfig } }, api, hap, {} as any, '/usr/bin/ffmpeg')
+    prepare?.(delegate)
     const done = new Promise(resolve => delegate.handleSnapshotRequest({ width: 640, height: 360 } as any, resolve))
     await done
     return spawned.map(process => ({ ...process, stdin: `${process.stdin.length} bytes` }))
@@ -263,7 +265,13 @@ describe('snapshots', () => {
   })
 
   it('from a still image source, with a filter', async () => {
-    expect(await snapshot({ stillImageSource: '-i http://camera/snap.jpg', videoFilter: 'transpose=1' })).toMatchSnapshot()
+    // The plugin's own download finds an MJPEG stream there, so FFmpeg fetches it as written, as before 4.5.0.
+    const stream = (delegate: StreamingDelegate): void => {
+      ;(delegate.snapshots.camera as any).download = async () => {
+        throw new SnapshotDownloadError('not-jpeg', 'The snapshot address answers with an MJPEG video stream, not a JPEG.', { notJpeg: 'mjpeg' })
+      }
+    }
+    expect(await snapshot({ stillImageSource: '-i http://camera/snap.jpg', videoFilter: 'transpose=1' }, stream)).toMatchSnapshot()
   })
 
   it('resizes the cached snapshot once per size', async () => {
@@ -315,6 +323,16 @@ describe('snapshots', () => {
     const camera = await startSnapshotCamera()
     try {
       expect(await snapshot({ stillImageSource: `${camera.base}/snap.jpg` })).toEqual([])
+    } finally {
+      await camera.close()
+    }
+  })
+
+  it('from the camera\'s own snapshot address in FFmpeg\'s form: no FFmpeg while the plugin gets a JPEG there', async () => {
+    const camera = await startSnapshotCamera({ auth: { scheme: 'digest' } })
+    try {
+      expect(await snapshot({ stillImageSource: `-f mjpeg -i http://admin:S3ntinel@127.0.0.1:${camera.port}/snap.jpg -vframes 1 -r 1` })).toEqual([])
+      expect(camera.requests.at(-1)!.authorization).toMatch(/^Digest username="admin"/)
     } finally {
       await camera.close()
     }

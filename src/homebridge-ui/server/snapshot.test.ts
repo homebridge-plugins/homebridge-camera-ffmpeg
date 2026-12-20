@@ -144,6 +144,16 @@ describe('test Snapshot', () => {
     expect(JSON.parse(readFileSync(argsFile, 'utf8')).slice(0, 4)).toEqual(['-threads', '1', '-i', `http://${address}/login`])
   })
 
+  it('downloads an address in FFmpeg\'s form first, and has FFmpeg fetch it as written when that gives no picture', async () => {
+    const picture = await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `-f mjpeg -i http://${address}/picture.jpg -vframes 1 -r 1` } })
+    expect(picture).toMatchObject({ ok: true, how: 'address', host: address, bytes: jpeg.length })
+    const page = await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `-f mjpeg -i http://${address}/login` } })
+    expect(page).toMatchObject({ how: 'ffmpeg', host: address, handedOver: 'The snapshot address answers with a web page (Content-Type: text/html), not a JPEG.' })
+    expect(JSON.parse(readFileSync(argsFile, 'utf8')).slice(0, 6)).toEqual(['-f', 'mjpeg', '-threads', '1', '-i', `http://${address}/login`])
+    const missing = await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `-i http://${address}/missing.jpg` } })
+    expect(missing).toMatchObject({ how: 'ffmpeg', handedOver: 'Failed to fetch snapshot, HTTP status: 404' })
+  })
+
   it('gives FFmpeg the camera\'s ONVIF sign-in for an address on its host that is not the camera\'s snapshot', async () => {
     const onvif = { address: `http://127.0.0.1/onvif/device_service`, username: 'onvif', password: 'S3ntinel' }
     const answer = await tester.test({ videoConfig: { source: '-i rtsp://camera/stream', stillImageSource: `http://${address}/login` }, onvif })

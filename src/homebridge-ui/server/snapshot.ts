@@ -11,7 +11,7 @@ import type { SnapshotFetchedBy, SnapshotTestAnswer } from '../protocol.js'
 
 import { Buffer } from 'node:buffer'
 
-import { addressSignIn, ffmpegAddress, onvifSignIn } from '../../cameraSnapshot.js'
+import { addressSignIn, ffmpegAddress, handsToFfmpeg, onvifSignIn } from '../../cameraSnapshot.js'
 import { snapshotSource, softwareVideoFilters } from '../../ffmpeg/args.js'
 import { redactCredentials } from '../../logger.js'
 import { findOnvifSnapshot, wantsOnvifSnapshot } from '../../onvif/snapshotLookup.js'
@@ -145,22 +145,24 @@ export class SnapshotTester {
     if ('address' in source) {
       // The camera's own snapshot, as the plugin takes it: downloaded, then through videoFilter.
       const host = sourceHost(source.address)
+      // FFmpeg's form signs in only with the user name and password in its address.
+      const signIn = source.form === 'plain' ? addressSignIn(source.address, onvif) : undefined
       try {
-        const downloaded = await downloadSnapshot(source.address, { signIn: addressSignIn(source.address, onvif) })
+        const downloaded = await downloadSnapshot(source.address, { signIn })
         const image = snapFilter ? await filterSnapshot({ path: await this.options.ffmpegPath(), image: downloaded.image, filter: snapFilter }) : downloaded.image
         return this.answer(image, now() - started, 'address', host, downloaded.auth)
       } catch (error) {
-        if (!(error instanceof SnapshotDownloadError) || (error.kind !== 'not-jpeg' && error.kind !== 'certificate')) {
+        if (!(error instanceof SnapshotDownloadError) || !handsToFfmpeg(error, source.form, source.address)) {
           return failed('address', host, error)
         }
-        if (error.kind === 'certificate' && addressSignIn(source.address, onvif)) {
+        if (error.kind === 'certificate' && signIn) {
           // The plugin sends the camera's ONVIF password nowhere a certificate does not vouch for.
           fellBack = redactCredentials(error.message)
           input = videoConfig.source!
         } else {
-          // Not the camera's snapshot: FFmpeg fetches the address, as the plugin then does.
+          // Not the camera's snapshot: FFmpeg fetches it, as the plugin then does; FFmpeg's form as written.
           handedOver = redactCredentials(error.message)
-          input = `-i ${ffmpegAddress(source.address, onvif)}`
+          input = source.form === 'plain' ? `-i ${ffmpegAddress(source.address, onvif)}` : videoConfig.stillImageSource!.trim()
         }
       }
     } else {

@@ -37,6 +37,7 @@ import { Buffer } from 'node:buffer'
 
 import { CameraSnapshot, ffmpegAddress } from './cameraSnapshot.js'
 import * as args from './ffmpeg/args.js'
+import { stillAddress } from './ffmpeg/stillAddress.js'
 import { FfmpegRun } from './ffmpegRunner.js'
 import { SnapshotFeeder } from './snapshotFeeder.js'
 import { fetchFfmpegSnapshot, filterSnapshot } from './snapshotFetch.js'
@@ -161,10 +162,12 @@ export class SnapshotService {
     this.keyframe = options.keyframe
     this.keyframeMaxAge = options.keyframeMaxAge
     this.keyframeFrom = options.keyframeFrom ?? 'the prebuffer\'s newest keyframe'
+    const still = stillAddress(this.videoConfig.stillImageSource)
     this.camera = options.camera ?? new CameraSnapshot({
       log: this.log,
       cameraName: this.cameraName,
-      address: args.stillImageAddress(this.videoConfig),
+      address: still?.address,
+      form: still?.form,
       onvif: options.onvif,
       debug: this.videoConfig.debug,
     })
@@ -188,12 +191,15 @@ export class SnapshotService {
     return !!this.videoConfig.stillImageSource?.trim() && (!args.stillImageAddress(this.videoConfig) || this.camera.handedToFfmpeg)
   }
 
-  /** Where the snapshot feed reads the camera, if it can run for this camera. */
+  /**
+   * Where the snapshot feed reads the camera, if it can run for this camera: what FFmpeg fetches
+   * snapshots from, when that is video, or else the camera's video.
+   */
   private feedInput(): string | undefined {
     if (this.feedGaveStill) {
       return undefined
     }
-    return this.stillForFfmpeg() ? args.snapshotFeedInput(this.videoConfig) : args.snapshotFeedInput({ ...this.videoConfig, stillImageSource: undefined })
+    return args.snapshotFeedInput({ ...this.videoConfig, stillImageSource: this.stillForFfmpeg() ? this.fetchInput() : undefined })
   }
 
   private resolution(request: SnapshotRequest): ResolutionInfo {
@@ -207,7 +213,8 @@ export class SnapshotService {
   fetchInput(): string {
     const still = this.videoConfig.stillImageSource?.trim()
     if (still && this.stillForFfmpeg()) {
-      return args.stillImageAddress(this.videoConfig) ? `-i ${ffmpegAddress(still, this.onvif)}` : still
+      // A plain address as FFmpeg's input; FFmpeg's form as it is written.
+      return stillAddress(still)?.form === 'plain' ? `-i ${ffmpegAddress(still, this.onvif)}` : still
     }
     return this.videoConfig.source!.trim()
   }

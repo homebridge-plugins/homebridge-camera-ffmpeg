@@ -11,7 +11,7 @@ import { PassThrough } from 'node:stream'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { CAMERA_SNAPSHOT_BACKOFF, CAMERA_SNAPSHOT_KEEP, CameraSnapshot } from './cameraSnapshot.js'
+import { CAMERA_SNAPSHOT_BACKOFF, CAMERA_SNAPSHOT_KEEP, CameraSnapshot, handsToFfmpeg } from './cameraSnapshot.js'
 import { snapshotFeedInput } from './ffmpeg/args.js'
 import { knownCapabilities } from './ffmpeg/capabilities.js'
 import { SnapshotDownloadError } from './snapshotDownload.js'
@@ -203,10 +203,10 @@ describe('snapshots from the prebuffer', () => {
     expect(spawned.map(process => kind(process.args))).toEqual(['fetch', 'resize'])
   })
 
-  it('leaves the snapshots of a camera with a stillImageSource to it', async () => {
+  it('leaves the snapshots of a camera with a stillImageSource that FFmpeg fetches to it', async () => {
     keyframe = keyframeOf(0)
 
-    await ask(service({ stillImageSource: '-i http://camera/snap.jpg' }))
+    await ask(service({ stillImageSource: '-user_agent Mozilla -i http://camera/snap.jpg' }))
     expect(spawned.map(process => kind(process.args))).toEqual(['fetch', 'resize'])
     expect(spawned[0]!.args).toContain('http://camera/snap.jpg')
   })
@@ -818,6 +818,107 @@ describe('the camera\'s own snapshot', () => {
     const own = new CameraSnapshot({ log, cameraName: 'Cam', address: 'https://admin:S3ntinel@192.0.2.5/snap.jpg', onvif, download: untrusted })
     await expect(own.take(1000).image).rejects.toThrow('certificate')
     expect(own.handedToFfmpeg).toBe(true)
+  })
+
+  describe('in FFmpeg\'s form', () => {
+    const form = (options = ''): string => `${options} -i http://admin:S3ntinel@127.0.0.1:${camera.port}/snap.jpg`.trim()
+
+    it('is downloaded by the plugin first, signed in with the user name and password in it', async () => {
+      camera.auth = { scheme: 'digest', algorithms: ['SHA-256'] }
+      keyframe = { ...fresh, time: Date.now() }
+      const snapshots = service({ stillImageSource: form('-f mjpeg') })
+      expect(await ask(snapshots)).toEqual(JPEG)
+      expect(spawned).toEqual([])
+      expect(camera.requests.at(-1)!.authorization).toMatch(/^Digest username="admin", realm=.*algorithm=SHA-256/)
+      expect(snapshots.camera.origin).toBe('configured')
+    })
+
+    it('goes back to FFmpeg, as written, once the camera sends an MJPEG stream, and asks the camera no more itself', async () => {
+      let closed = 0
+      camera.respond = (request, response) => {
+        if (request.url !== '/snap.jpg') {
+          return false
+        }
+        response.on('close', () => (closed += 1))
+        response.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=frame' })
+        response.write('--frame\r\n')
+      }
+      const still = form('-f mjpeg')
+      const snapshots = service({ stillImageSource: still })
+      expect((await ask(snapshots)).toString()).toBe(`resize ${scale}`)
+      // Not read past its headers: the stream is closed at once.
+      await vi.waitFor(() => expect(closed).toBe(1))
+      expect(spawned[0]!.args.slice(0, 6)).toEqual(['-f', 'mjpeg', '-threads', '1', '-i', `http://admin:S3ntinel@127.0.0.1:${camera.port}/snap.jpg`])
+      expect(log.info).toHaveBeenCalledTimes(1)
+      expect(log.info).toHaveBeenCalledWith('Still Image Source answers with an MJPEG video stream, not a JPEG: FFmpeg fetches it from now on.', 'Cam')
+      expect(JSON.stringify(vi.mocked(log.info).mock.calls)).not.toContain('S3ntinel')
+      const asked = camera.requests.length
+      expect(snapshots.fetchInput()).toBe(still)
+      expect(snapshots.camera.available()).toBe(false)
+      await ask(snapshots, { width: 1280, height: 720 })
+      expect(camera.requests).toHaveLength(asked)
+      expect(log.info).toHaveBeenCalledTimes(1)
+    })
+
+    it('goes back to FFmpeg for an HTTP status, where a plain address falls back to the video', async () => {
+      answer = 'error'
+      const snapshots = service({ stillImageSource: form() })
+      await ask(snapshots)
+      expect(snapshots.camera.handedToFfmpeg).toBe(true)
+      expect(log.info).toHaveBeenCalledWith('Still Image Source gave Node.js no picture (Failed to fetch snapshot, HTTP status: 500): FFmpeg fetches it from now on.', 'Cam')
+      const plain = service({ stillImageSource: `${camera.base}/snap.jpg` })
+      await ask(plain)
+      expect(plain.camera.handedToFfmpeg).toBe(false)
+      expect(plain.fetchInput()).toBe('-i rtsp://camera/stream')
+    })
+
+    it('stays with FFmpeg for any other option, or input, and the plugin does not ask the camera', async () => {
+      for (const still of [form('-user_agent Mozilla'), form('-rtsp_transport tcp'), `${form()} -i rtsp://camera/still`, `-i rtsp://127.0.0.1:${camera.port}/snap.jpg`]) {
+        spawned.splice(0)
+        const snapshots = service({ stillImageSource: still })
+        await ask(snapshots)
+        expect(snapshots.camera.origin, still).toBeUndefined()
+        // As written, with the one decoder thread the plugin puts before the first input.
+        const args = spawned[0]!.args
+        const withoutThreads = args.filter((arg, i) => arg !== '-threads' && args[i - 1] !== '-threads')
+        expect(withoutThreads.slice(0, still.split(' ').length), still).toEqual(still.split(' '))
+      }
+      expect(camera.requests).toEqual([])
+    })
+
+    it('does not sign in with the camera\'s ONVIF user name and password, which only a plain address does', async () => {
+      camera.auth = { scheme: 'basic' }
+      const onvif = { address: 'http://127.0.0.1/onvif/device_service', username: 'admin', password: 'S3ntinel' }
+      const snapshots = service({ stillImageSource: `-i ${camera.base}/snap.jpg` }, undefined, onvif)
+      await ask(snapshots)
+      expect(camera.requests.every(request => request.authorization === undefined)).toBe(true)
+      // No user name and password of its own to send: a failure, not FFmpeg's.
+      expect(snapshots.camera.handedToFfmpeg).toBe(false)
+    })
+  })
+
+  it('hands an address back to FFmpeg as its form says', () => {
+    const failure = (kind: any, details = {}): SnapshotDownloadError => new SnapshotDownloadError(kind, 'Why.', details)
+    const own = 'http://admin:S3ntinel@192.0.2.5/snap.jpg'
+    const bare = 'http://192.0.2.5/snap.jpg'
+    for (const form of ['plain', 'ffmpeg'] as const) {
+      expect(handsToFfmpeg(failure('not-jpeg'), form, bare), form).toBe(true)
+      expect(handsToFfmpeg(failure('certificate'), form, bare), form).toBe(true)
+      expect(handsToFfmpeg(failure('network'), form, own), form).toBe(false)
+      expect(handsToFfmpeg(failure('timeout', { received: 0 }), form, own), form).toBe(false)
+      expect(handsToFfmpeg(failure('aborted'), form, own), form).toBe(false)
+      expect(handsToFfmpeg(failure('auth'), form, bare), form).toBe(false)
+    }
+    for (const kind of ['status', 'too-large', 'redirects']) {
+      expect(handsToFfmpeg(failure(kind), 'ffmpeg', bare), kind).toBe(true)
+      expect(handsToFfmpeg(failure(kind), 'plain', bare), kind).toBe(false)
+    }
+    // Still sending at the timeout, as a stream labelled as a picture does.
+    expect(handsToFfmpeg(failure('timeout', { received: 4096 }), 'ffmpeg', bare)).toBe(true)
+    expect(handsToFfmpeg(failure('timeout', { received: 4096 }), 'plain', bare)).toBe(false)
+    // A refused user name and password of its own: FFmpeg signs in its own way.
+    expect(handsToFfmpeg(failure('auth'), 'ffmpeg', own)).toBe(true)
+    expect(handsToFfmpeg(failure('auth'), 'plain', own)).toBe(false)
   })
 
   it('waits CAMERA_SNAPSHOT_WAIT for the camera by default', () => {

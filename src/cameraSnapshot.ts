@@ -95,6 +95,45 @@ export function ffmpegAddress(address: string, onvif: unknown): string {
   return signIn ? withCredentials(address, signIn.username, signIn.password) : address
 }
 
+/**
+ * Whether FFmpeg fetches a configured snapshot address from now on, after this failure of the
+ * plugin's own download. A plain address does when it is not the camera's snapshot: it answers
+ * with something other than a JPEG, or has a certificate Node.js does not trust. One in FFmpeg's
+ * form, which FFmpeg fetched before 4.5.0, does whenever the camera answered but gave Node.js no
+ * picture, as FFmpeg may get one where Node.js does not: also for an HTTP status, an answer too
+ * large or still coming at the timeout, as a video stream is, too many redirects, or a refused
+ * user name and password from the address, which FFmpeg answers in its own way. Not when the
+ * camera did not answer, nor asked for a user name and password the address does not have.
+ */
+export function handsToFfmpeg(failure: SnapshotDownloadError, form: 'plain' | 'ffmpeg', address: string): boolean {
+  if (failure.kind === 'not-jpeg' || failure.kind === 'certificate') {
+    return true
+  }
+  if (form === 'plain') {
+    return false
+  }
+  switch (failure.kind) {
+    case 'status':
+    case 'too-large':
+    case 'redirects':
+      return true
+    case 'timeout':
+      return (failure.details.received ?? 0) > 0
+    case 'auth':
+      return hasOwnSignIn(address)
+    default:
+      return false
+  }
+}
+
+function hasOwnSignIn(address: string): boolean {
+  try {
+    return splitAddress(address).signIn !== undefined
+  } catch {
+    return false
+  }
+}
+
 const NOT_JPEG: Record<NotJpeg, string> = {
   html: 'a web page',
   mjpeg: 'an MJPEG video stream',
@@ -109,8 +148,14 @@ function minutes(milliseconds: number): string {
 export interface CameraSnapshotOptions {
   log: Logger
   cameraName: string
-  /** `stillImageSource` when it is a plain http or https address. */
+  /** The camera's own snapshot address in `stillImageSource` (see ffmpeg/stillAddress.ts). */
   address?: string
+  /**
+   * How `stillImageSource` holds it: `plain` (the default), or `ffmpeg`, FFmpeg's form of it, which
+   * signs in only with the user name and password in the address, and goes back to FFmpeg, as
+   * written, whenever the camera answered Node.js but gave it no picture.
+   */
+  form?: 'plain' | 'ffmpeg'
   /** The camera's `onvif` block. */
   onvif?: unknown
   /** The camera's `debug`, which logs the debug lines without Homebridge's debug mode. */
@@ -135,6 +180,7 @@ export class CameraSnapshot {
   private current?: { address: string, origin: CameraSnapshotOrigin, signIn?: SignIn }
   /** `stillImageSource`, for FFmpeg to fetch once it turned out not to be the camera's snapshot. */
   private configuredForFfmpeg = false
+  private readonly form: 'plain' | 'ffmpeg'
   private readonly session: AuthSession = {}
   private failures = 0
   /** While the camera's snapshot is stopped: until when, and how long the next wait is. */
@@ -149,6 +195,7 @@ export class CameraSnapshot {
     this.debug = options.debug
     this.onvif = onvifSignIn(options.onvif)
     this.download = options.download ?? downloadSnapshot
+    this.form = options.form ?? 'plain'
     if (options.address) {
       try {
         splitAddress(options.address)
@@ -157,7 +204,7 @@ export class CameraSnapshot {
         this.configuredForFfmpeg = true
         return
       }
-      const signIn = addressSignIn(options.address, options.onvif)
+      const signIn = this.form === 'plain' ? addressSignIn(options.address, options.onvif) : undefined
       this.current = { address: options.address, origin: 'configured', ...(signIn && { signIn }) }
     }
   }
@@ -282,7 +329,7 @@ export class CameraSnapshot {
     if (failure?.kind === 'aborted') {
       return
     }
-    if (failure?.kind === 'not-jpeg' || failure?.kind === 'certificate') {
+    if (failure && (current.origin === 'configured' ? handsToFfmpeg(failure, this.form, current.address) : failure.kind === 'not-jpeg' || failure.kind === 'certificate')) {
       this.notTheCameraSnapshot(current, failure)
       return
     }
@@ -316,7 +363,9 @@ export class CameraSnapshot {
     this.pending = undefined
     const what = failure.kind === 'certificate'
       ? `has a certificate Node.js does not trust (${failure.message.replace(/^The camera's certificate could not be verified \((.*)\)\.$/, '$1')})`
-      : `answers with ${NOT_JPEG[failure.details.notJpeg ?? 'other']}, not a JPEG`
+      : failure.kind === 'not-jpeg'
+        ? `answers with ${NOT_JPEG[failure.details.notJpeg ?? 'other']}, not a JPEG`
+        : `gave Node.js no picture (${failure.message.replace(/\.$/, '')})`
     if (current.origin === 'configured' && failure.kind === 'certificate' && current.signIn) {
       // FFmpeg would have to send the camera's ONVIF password where no certificate vouches for it.
       this.log.info(`Still Image Source ${what}: snapshots come from the video, as the camera's ONVIF password is not sent to a host whose certificate could not be checked. With the user name and password in the address, FFmpeg fetches it.`, this.cameraName)

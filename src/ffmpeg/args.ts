@@ -6,8 +6,10 @@
  * type imports, which TypeScript removes.
  */
 import type { ResolutionInfo, VideoConfig } from '../settings.js'
+import type { StillAddress } from './stillAddress.js'
 
 import { splitArgs } from './splitArgs.js'
+import { PLAIN_ADDRESS, stillAddress } from './stillAddress.js'
 
 export { splitArgs }
 
@@ -421,24 +423,21 @@ export function returnAudioSdp(session: ReturnAudioSession): string {
     }a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:${session.srtpParams}\r\n`
 }
 
-const PLAIN_ADDRESS = /^https?:\/\/\S+$/
-
 /**
  * The camera's own snapshot address: `stillImageSource` when it is a plain http or https address,
- * which the plugin downloads itself, signing in as the camera asks (see snapshotDownload.ts).
+ * or FFmpeg's form of one that only reads one picture (see stillAddress.ts), which the plugin
+ * downloads itself, signing in as the camera asks (see snapshotDownload.ts).
  */
 export function stillImageAddress(videoConfig: VideoConfig): string | undefined {
-  const still = videoConfig.stillImageSource?.trim()
-  return still && PLAIN_ADDRESS.test(still) ? still : undefined
+  return stillAddress(videoConfig.stillImageSource)?.address
 }
 
 /**
- * Where a snapshot comes from: the camera's own address, which Node downloads, or an FFmpeg input,
- * `stillImageSource` in FFmpeg's form, or else the video, `source`.
+ * Where a snapshot comes from: the camera's own address, which Node downloads, with the form it is
+ * written in; or an FFmpeg input, `stillImageSource` in FFmpeg's form, or else the video, `source`.
  */
-export function snapshotSource(videoConfig: VideoConfig): { address: string } | { ffmpegInput: string } {
-  const address = stillImageAddress(videoConfig)
-  return address ? { address } : { ffmpegInput: (videoConfig.stillImageSource?.trim() || videoConfig.source!).trim() }
+export function snapshotSource(videoConfig: VideoConfig): StillAddress | { ffmpegInput: string } {
+  return stillAddress(videoConfig.stillImageSource) ?? { ffmpegInput: (videoConfig.stillImageSource?.trim() || videoConfig.source!).trim() }
 }
 
 /** One JPEG from the source, on stdout. */
@@ -492,12 +491,14 @@ export function keyframeSnapshot(filter?: string): Array<string> {
 /**
  * Where the snapshot feed reads the camera: `stillImageSource` when it is video, as for every
  * snapshot, or else the small stream, `subSource`, or else `source`. A camera whose own snapshot
- * address is `stillImageSource` feeds from its video, for while that address fails. Undefined when
- * there is nothing to feed from: a still image over HTTP in FFmpeg's form, which each snapshot
- * fetches in one quick request, or an input without -i, which a videoProcessor script picks itself.
+ * address is a plain `stillImageSource` feeds from its video, for while that address fails; the
+ * snapshot service does the same for one in FFmpeg's form. Undefined when there is nothing to feed
+ * from: a still image over HTTP in FFmpeg's form, which each snapshot fetches in one quick request,
+ * or an input without -i, which a videoProcessor script picks itself.
  */
 export function snapshotFeedInput(videoConfig: VideoConfig): string | undefined {
-  const still = stillImageAddress(videoConfig) ? undefined : videoConfig.stillImageSource?.trim()
+  const given = videoConfig.stillImageSource?.trim()
+  const still = given && PLAIN_ADDRESS.test(given) ? undefined : given
   if (still && /(?:^|\s)https?:\/\//i.test(still)) {
     return undefined
   }
