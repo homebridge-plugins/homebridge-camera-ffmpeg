@@ -1,5 +1,7 @@
-import type { ModernRefusal, TierProblem, TierProblemCode } from '../config/modernForm.js'
+import type { ModernRefusal, PlannedTier, TierProblem, TierProblemCode } from '../config/modernForm.js'
 import type { TalkbackRoute } from '../config/talkback.js'
+
+import { tierLabel } from './tierSource.js'
 
 // What the log says at start-up about a camera that asks for HomeKit's newer form.
 
@@ -59,6 +61,11 @@ export function inUseMessage(tiers: number, talkback: TalkbackRoute): string {
       ? `Viewers talk through the camera's speaker (${talkback.target.type}), one at a time.`
       : 'The camera has no speaker in HomeKit, as it has no way to talk back.'
   return `In HomeKit's newer camera form, with ${tiers} ${tiers === 1 ? 'tier' : 'tiers'}. Every Apple device and home hub in the home must be on version 27 or later to use this camera. ${speaker}`
+}
+
+/** What a tier the camera offers is, for the start-up log: every tier passes a stream through. */
+export function tierInUseMessage(tier: PlannedTier): string {
+  return `${tierLabel(tier)}: ${tier.stream}'s H.265, passed through at ${tier.fps} fps, ${tier.bitrate} kbit/s${tier.keepRunning ? ', kept running' : ''}.`
 }
 
 /** That videoFilter changes only the snapshots of a camera whose tiers pass its video through. */

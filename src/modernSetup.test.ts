@@ -113,6 +113,8 @@ describe('a camera that asks for HomeKit\'s newer form', () => {
     // Speaker and TelevisionSpeaker share a UUID, which the names above cannot tell apart.
     expect(accessory.getService(hap.Service.Speaker)).toBeUndefined()
     expect(log.info).toHaveBeenCalledWith('[Porch] In HomeKit\'s newer camera form, with 2 tiers. Every Apple device and home hub in the home must be on version 27 or later to use this camera. The camera has no speaker in HomeKit, as it has no way to talk back.')
+    expect(log.info).toHaveBeenCalledWith('[Porch] Tier 1 (1920x1080, live view and recording): source\'s H.265, passed through at 20 fps, 1800 kbit/s.')
+    expect(log.info).toHaveBeenCalledWith('[Porch] Tier 2 (640x360, live view): subSource\'s H.265, passed through at 15 fps, 180 kbit/s.')
     expect(log.info).toHaveBeenCalledWith('[Porch] videoFilter applies only to snapshots in HomeKit\'s newer form: the tiers pass the camera\'s video through as it is.')
     expect(log.warn).not.toHaveBeenCalled()
 
@@ -132,8 +134,9 @@ describe('a camera that asks for HomeKit\'s newer form', () => {
     const ffmpeg = setUp(hap, camera({}, { returnAudioTarget: '-f rtp rtp://192.0.2.10:5656' }))
     expect(ffmpeg.accessory.getService(hap.Service.Speaker)).toBeDefined()
     expect(ffmpeg.log.info).toHaveBeenCalledWith(expect.stringMatching(/^\[Porch\] In HomeKit's newer camera form, with 2 tiers\. .* Viewers talk through returnAudioTarget, one at a time\.$/))
-    const tplink = setUp(hap, camera({ name: 'Yard' }, { talkback: { type: 'tplink' } }))
+    const tplink = setUp(hap, camera({ name: 'Yard' }, { talkback: { type: 'tplink' }, tiers: [MAIN, { ...SMALL, keepRunning: true }] }))
     expect(tplink.accessory.getService(hap.Service.Speaker)).toBeDefined()
+    expect(tplink.log.info).toHaveBeenCalledWith('[Yard] Tier 2 (640x360, live view): subSource\'s H.265, passed through at 15 fps, 180 kbit/s, kept running.')
     expect(tplink.log.info).toHaveBeenCalledWith(expect.stringMatching(/^\[Yard\] In HomeKit's newer camera form, .* Viewers talk through the camera's speaker \(tplink\), one at a time\.$/))
     // A talkback block the plugin cannot use talks back to nothing, as in the standard form.
     const unknown = setUp(hap, camera({ name: 'Shed' }, { talkback: { type: 'reolink' } }))
