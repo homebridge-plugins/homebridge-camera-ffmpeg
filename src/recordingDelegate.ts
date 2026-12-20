@@ -1,5 +1,7 @@
+import type { EventEmitter } from 'node:events'
 import type { Readable } from 'node:stream'
 
+import type { OperatingModeChange, OperatingModeField } from '@homebridge/hap-nodejs'
 import type { API, CameraController, CameraRecordingConfiguration, CameraRecordingDelegate, HAP, HDSProtocolSpecificErrorReason, RecordingPacket } from 'homebridge'
 
 import type { Logger } from './logger.js'
@@ -15,6 +17,16 @@ import { ffmpegPathString, PREBUFFER_LENGTH, softwareVideoFilters } from './sett
 
 // FFmpeg's fragments are far smaller; a larger size means the stream is corrupt.
 export const MAX_MP4_BOX_SIZE = 50 * 1024 * 1024
+
+// The switches in the Home app that together allow a camera to record: recording itself, the
+// camera being on, and the camera not being disabled by hand.
+const RECORDING_SWITCHES: ReadonlySet<OperatingModeField> = new Set(['recordingActive', 'homeKitCameraActive', 'manuallyDisabled'])
+
+/**
+ * The camera controller of HAP-NodeJS 2.4 and later, which tells of each change of the camera's
+ * switches in the Home app, and whether they allow it to record. Older versions have neither.
+ */
+type OperatingModeController = CameraController & EventEmitter & { readonly recordingAllowed: boolean }
 
 export async function readLength(readable: Readable, length: number): Promise<Buffer> {
   if (!length) {
@@ -95,13 +107,15 @@ export async function* parseFragmentedMP4(readable: Readable): AsyncGenerator<MP
 export class RecordingDelegate implements CameraRecordingDelegate {
   updateRecordingActive(active: boolean): Promise<void> {
     this.log.info(`Recording active status changed to: ${active}`, this.cameraName)
-    // The prebuffer only serves recordings, so it runs only while recording is on.
-    if (active) {
+    // The prebuffer only serves recordings, so it runs only while recording is on. With HAP-NodeJS
+    // 2.4, also only while the camera is on in the Home app. Recording turned on is reported here
+    // before HAP-NodeJS stores it, so what the switches allow may not include it yet; then the
+    // operating-mode change that follows starts the prebuffer.
+    if (active && (!this.operatingMode || this.recordingAllowed())) {
       return this.startPreBuffer()
     }
-    if (this.preBuffer) {
-      this.log.debug('Recording is off, so the prebuffer stops.', this.cameraName)
-      this.preBuffer.stop()
+    if (!active) {
+      this.stopPreBuffer('Recording is off')
     }
     return Promise.resolve()
   }
@@ -225,6 +239,8 @@ export class RecordingDelegate implements CameraRecordingDelegate {
 
   private readonly videoProcessor: string
   private controller?: CameraController
+  /** The controller, where it tells of the camera's switches: HAP-NodeJS 2.4 and later. */
+  private operatingMode?: OperatingModeController
   private preBuffer?: PreBuffer
   private shuttingDown = false
 
@@ -269,6 +285,35 @@ export class RecordingDelegate implements CameraRecordingDelegate {
    */
   setController(controller: CameraController): void {
     this.controller = controller
+    // Looked for, not assumed from a version number: Homebridge 1.x and 2.5 bring older HAP-NodeJS.
+    const event = (this.hap.CameraControllerEvents as Record<string, string> | undefined)?.OPERATING_MODE_CHANGED
+    if (event && 'recordingAllowed' in controller && typeof (controller as Partial<EventEmitter>).on === 'function') {
+      this.operatingMode = controller as OperatingModeController
+      this.operatingMode.on(event, (change: OperatingModeChange) => this.operatingModeChanged(change))
+    }
+  }
+
+  /**
+   * A switch of the camera in the Home app changed, or HAP-NodeJS restored it: HAP-NodeJS 2.4 and
+   * later. The prebuffer follows whether the switches together allow recording, so it also stops
+   * while the camera is switched off, where recording itself stays on.
+   */
+  private operatingModeChanged(change: OperatingModeChange): void {
+    if (!RECORDING_SWITCHES.has(change.field)) {
+      return
+    }
+    if (this.recordingAllowed()) {
+      void this.startPreBuffer()
+    } else {
+      this.stopPreBuffer(this.recordingActive() ? 'The camera is off in the Home app' : 'Recording is off')
+    }
+  }
+
+  private stopPreBuffer(reason: string): void {
+    if (this.preBuffer) {
+      this.log.debug(`${reason}, so the prebuffer stops.`, this.cameraName)
+      this.preBuffer.stop()
+    }
   }
 
   /**
@@ -297,11 +342,20 @@ export class RecordingDelegate implements CameraRecordingDelegate {
   }
 
   /**
-   * Starts the prebuffer at startup if recording is on. HomeKit also reports the state through
-   * updateRecordingActive() when it restores it, but older HAP-NodeJS versions may not.
+   * Whether the camera may record: recording is on in the Home app, and with HAP-NodeJS 2.4 and
+   * later also the camera is on and not disabled by hand.
+   */
+  recordingAllowed(): boolean {
+    return this.operatingMode ? this.operatingMode.recordingAllowed : this.recordingActive()
+  }
+
+  /**
+   * Starts the prebuffer at startup if recording is allowed. HomeKit also reports the state through
+   * updateRecordingActive() when it restores it, but HAP-NodeJS 2.4 does so only for a state that
+   * differs from the stored one, and older versions may not at all.
    */
   async startPreBufferIfRecording(): Promise<void> {
-    if (this.recordingActive()) {
+    if (this.recordingAllowed()) {
       await this.startPreBuffer()
     }
   }
