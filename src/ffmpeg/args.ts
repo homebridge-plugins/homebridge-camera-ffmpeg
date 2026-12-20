@@ -286,11 +286,13 @@ function returnInput(opus: boolean): Array<string> {
 /**
  * The voice of a viewer of a camera in HomeKit's newer form, as FFmpeg reads it: plain RTP from
  * this machine, Opus on payload type 110, described by {@link talkbackRtpSdp} on stdin. HAP-NodeJS
- * hands the plugin each packet, and the plugin sends it on. FFmpeg waits for it however long the
- * viewer is quiet, where it would otherwise end after 10 seconds: a viewer sends only while it talks.
+ * hands the plugin each packet, and the plugin sends it on. FFmpeg listens on 127.0.0.1 only, as
+ * the RTP is not encrypted, where it would take packets from the whole network otherwise; and it
+ * waits for them however long the viewer is quiet, where it would otherwise end after 10 seconds:
+ * a viewer sends only while it talks.
  */
 export function talkbackRtpInput(): Array<string> {
-  return ['-protocol_whitelist', 'pipe,udp,rtp', '-listen_timeout', '-1', '-f', 'sdp', '-c:a', 'libopus', '-i', 'pipe:']
+  return ['-protocol_whitelist', 'pipe,udp,rtp', '-listen_timeout', '-1', '-localaddr', '127.0.0.1', '-f', 'sdp', '-c:a', 'libopus', '-i', 'pipe:']
 }
 
 /**
