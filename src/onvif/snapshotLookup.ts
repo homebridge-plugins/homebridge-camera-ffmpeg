@@ -5,8 +5,9 @@
  * {@link CameraSnapshot}). Nothing waits for it: snapshots come from the video until then.
  *
  * A camera that cannot be reached, or whose picture could not be fetched, is asked again later,
- * waiting twice as long each time. A camera that gives no address, or one whose address is not a
- * JPEG, is not asked again. `stillImageSource` always comes first, and `onvif.ignoreSnapshot`
+ * waiting twice as long each time. A camera that gives no address, one whose address is not a
+ * JPEG, and one that refuses the user name or password, is not asked again until Homebridge
+ * restarts: a sign-in that keeps failing can lock the camera's account, which its stream uses too. `stillImageSource` always comes first, and `onvif.ignoreSnapshot`
  * turns the lookup off for a camera whose own picture is wrong.
  */
 import type { CameraSnapshot } from '../cameraSnapshot.js'
@@ -144,6 +145,13 @@ export class OnvifSnapshotLookup {
     this.retry = Math.min(this.retry * 2, LOOKUP_MAX_RETRY)
   }
 
+  /** Asks no more, for a camera that refused the sign-in: once more might lock its account. */
+  private refused(): void {
+    if (!this.stopped) {
+      this.options.log.info('The camera refused the ONVIF user name or password for its snapshot address, so snapshots come from the video. The plugin asks again when Homebridge restarts.', this.options.camera.name)
+    }
+  }
+
   private async lookUp(): Promise<void> {
     const onvif = section(this.options.camera.onvif)
     const password = typeof onvif.password === 'string' ? onvif.password : undefined
@@ -151,6 +159,10 @@ export class OnvifSnapshotLookup {
     try {
       found = await findOnvifSnapshot(this.options.client, onvif)
     } catch (error) {
+      if ((error as { kind?: unknown }).kind === 'auth') {
+        this.refused()
+        return
+      }
       this.again(withoutPassword((error as Error).message.replace(/\.$/, ''), password))
       return
     }
@@ -162,7 +174,9 @@ export class OnvifSnapshotLookup {
       return
     }
     const tried = await this.options.snapshot.tryOnvif(found)
-    if (tried.result === 'failed') {
+    if (tried.result === 'refused') {
+      this.refused()
+    } else if (tried.result === 'failed') {
       this.again(withoutPassword(tried.why ?? 'no picture', password))
     }
   }

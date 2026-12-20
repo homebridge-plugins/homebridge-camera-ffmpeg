@@ -200,7 +200,7 @@ export class CameraSnapshot {
    * when a JPEG comes from it. One that answers with something else, or over https with a
    * certificate Node does not trust, is not the camera's snapshot, and the log says so once.
    */
-  async tryOnvif(address: string): Promise<{ result: 'used' | 'not-snapshot' | 'failed' | 'configured', why?: string }> {
+  async tryOnvif(address: string): Promise<{ result: 'used' | 'not-snapshot' | 'refused' | 'failed' | 'configured', why?: string }> {
     if (this.current?.origin === 'configured' || this.configuredForFfmpeg) {
       return { result: 'configured' }
     }
@@ -215,7 +215,8 @@ export class CameraSnapshot {
         this.notTheCameraSnapshot({ address, origin: 'onvif' }, error)
         return { result: 'not-snapshot' }
       }
-      return { result: 'failed', why: (error as Error).message.replace(/\.$/, '') }
+      const why = (error as Error).message.replace(/\.$/, '')
+      return { result: error instanceof SnapshotDownloadError && error.kind === 'auth' ? 'refused' : 'failed', why }
     }
     if (this.aborts.signal.aborted) {
       return { result: 'failed', why: 'Homebridge is shutting down' }

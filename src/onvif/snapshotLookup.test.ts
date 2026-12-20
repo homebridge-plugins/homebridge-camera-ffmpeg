@@ -134,7 +134,7 @@ describe('the snapshot address a camera gives through ONVIF', () => {
   it('is asked again after a failure, waiting twice as long each time, and never logs the password', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const connect = vi.fn(async () => {
-      throw new OnvifFailure('auth', `The camera refused the user name or password (${PASSWORD}).`)
+      throw new OnvifFailure('unreachable', `The camera refused the user name or password (${PASSWORD}).`)
     })
     const { snapshots, config } = camera()
     const lookup = new OnvifSnapshotLookup({ camera: config, client: { check: vi.fn(), connect }, snapshot: snapshots.camera, log })
@@ -151,6 +151,32 @@ describe('the snapshot address a camera gives through ONVIF', () => {
     await lookup.stop()
     await vi.advanceTimersByTimeAsync(10 * LOOKUP_RETRY)
     expect(connect).toHaveBeenCalledTimes(2)
+  })
+
+  it('is not asked again of a camera that refuses the sign-in, which might lock its account', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const connect = vi.fn(async () => {
+      throw new OnvifFailure('auth', 'The camera refused the user name or password.')
+    })
+    const { snapshots, config } = camera()
+    const lookup = new OnvifSnapshotLookup({ camera: config, client: { check: vi.fn(), connect }, snapshot: snapshots.camera, log })
+    lookups.push(lookup)
+    lookup.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(log.info).toHaveBeenCalledWith('The camera refused the ONVIF user name or password for its snapshot address, so snapshots come from the video. The plugin asks again when Homebridge restarts.', 'Porch')
+    await vi.advanceTimersByTimeAsync(60 * LOOKUP_RETRY)
+    expect(connect).toHaveBeenCalledTimes(1)
+  })
+
+  it('is not used, nor asked again, when the picture refuses the camera\'s ONVIF sign-in', async () => {
+    // The ONVIF service takes this password; the picture's server knows another.
+    device = await startFakeDevice({ password: 'onvif-only', snapshot: true, snapshotPort: picture.port })
+    const { snapshots, config } = camera({ password: 'onvif-only' })
+    const lookup = await lookUp(snapshots.camera, config)
+    expect(snapshots.camera.origin).toBeUndefined()
+    expect(log.info).toHaveBeenCalledWith('The camera refused the ONVIF user name or password for its snapshot address, so snapshots come from the video. The plugin asks again when Homebridge restarts.', 'Porch')
+    expect((lookup as any).timer.hasRef()).toBe(false)
+    expect(vi.mocked(log.debug).mock.calls.some(([message]) => String(message).includes('Trying again'))).toBe(false)
   })
 
   it('is asked again when its picture could not be fetched', async () => {
