@@ -533,6 +533,7 @@ export const modernFormText = {
   streams: 'The camera\'s streams',
   streamNames: { source: 'Main stream', subSource: 'Small stream' },
   notChecked: 'Not checked yet',
+  streamRow: (stream: string, found: string) => `${stream}: ${found}`,
   check: 'Check',
   checkStream: { source: 'Check the main stream', subSource: 'Check the small stream' },
   notUsed: 'Not used: Modern takes H.265 only.',

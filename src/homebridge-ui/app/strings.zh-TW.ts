@@ -494,6 +494,7 @@ export const zhTW: Translation = {
     streams: '攝影機的串流',
     streamNames: { source: '主串流', subSource: '子串流' },
     notChecked: '尚未檢查',
+    streamRow: (stream, found) => `${stream}：${found}`,
     check: '檢查',
     checkStream: { source: '檢查主串流', subSource: '檢查子串流' },
     notUsed: '不使用：新式只接受 H.265。',

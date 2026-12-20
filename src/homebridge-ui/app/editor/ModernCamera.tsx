@@ -81,7 +81,7 @@ function StreamRow({ stream, found, made, onCheck }: { stream: TierStreamKey, fo
     <li class={`cf-stream-check${made.tier ? ' cf-stream-check-tier' : ''}`}>
       <Icon name={icon} />
       <span class="cf-stream-check-text">
-        <span>{`${t.streamNames[stream]}: ${found ? streamLine(found) : t.notChecked}`}</span>
+        <span>{t.streamRow(t.streamNames[stream], found ? streamLine(found) : t.notChecked)}</span>
         {note && <span class="cf-row-hint">{note}</span>}
       </span>
       {onCheck && (
