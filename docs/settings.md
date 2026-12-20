@@ -40,7 +40,7 @@ Beside the picture, **Input** and **Input sound** describe what the camera sends
 
 A change to the camera's settings while the preview plays shows "Settings changed." with **RESTART PREVIEW**. When the preview fails, it says why and what to try, and **SHOW FFMPEG OUTPUT** shows FFmpeg's last lines, with passwords hidden. [Troubleshooting]({{ site.baseurl }}/troubleshooting/#the-settings-page) lists the messages.
 
-**TEST SNAPSHOT** takes a snapshot as HomeKit would get it, and shows the picture, how long it took, its size, and how it was fetched: directly from the camera, by FFmpeg, or as a frame from the video stream.
+**TEST SNAPSHOT** takes a snapshot as HomeKit would get it, and shows the picture, how long it took, its size, and how it was fetched: directly from the camera, or from the picture address it gives through ONVIF, and how it signed in; by FFmpeg; or as a frame from the video stream.
 
 #### Which Player Plays the Preview
 

@@ -21,7 +21,7 @@ ONVIF sign-in carries the time, and a camera turns it down when its clock is far
 
 ### Choosing the Streams
 
-The page lists the camera's profiles as two choices: the **Main stream (live view and recording)** and the **Small stream (motion analysis and quick checks)**, with their codec, size, frame rate, bitrate and sound. H.264 streams are chosen first. HomeKit needs H.264, so a camera that offers H.265 only works, but Homebridge has to convert its video, which takes a lot of CPU; a graphics chip can do it, on the Video tab. **Use the camera's snapshot address** takes still pictures from the camera rather than from the video.
+The page lists the camera's profiles as two choices: the **Main stream (live view and recording)** and the **Small stream (motion analysis and quick checks)**, with their codec, size, frame rate, bitrate and sound. H.264 streams are chosen first. HomeKit needs H.264, so a camera that offers H.265 only works, but Homebridge has to convert its video, which takes a lot of CPU; a graphics chip can do it, on the Video tab. **Use the camera's snapshot address** takes still pictures from the camera rather than from the video. Left unticked, they come from the video, and the camera is added with `onvif.ignoreSnapshot`.
 
 ### Checking and Naming
 

@@ -157,7 +157,7 @@
               "stillImageSource": {
                 "title": "Still Image Source",
                 "type": "string",
-                "description": "If your camera also provides a URL for a still image, enter the plain URL (fastest) or use the same syntax as 'source'. If not set, the plugin will grab one frame from 'source'."
+                "description": "If your camera also provides a URL for a still image, enter the plain URL (fastest), with the user name and password in it if the camera asks for them, or use the same syntax as 'source'. The plugin downloads a plain URL itself and asks it first. If not set, a camera linked to ONVIF takes the picture address it gives there, and the plugin otherwise takes a frame of the video."
               },
               "returnAudioTarget": {
                 "title": "Two-way Audio Target (EXPERIMENTAL - WIP)",

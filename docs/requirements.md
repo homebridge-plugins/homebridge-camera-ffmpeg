@@ -46,7 +46,7 @@ The plugin asks the FFmpeg in use for its options once at start-up, never by its
 ### Checked With
 
 - Homebridge 1.9.0 (HAP-NodeJS 0.12.3), 1.11.4 (0.14.3), 2.0.2 (2.1.6), 2.5.1 (2.3.1) and 2.6.0-beta.36 (2.4.0): the plugin's tests run against each one's HAP-NodeJS. Homebridge 1.11.4, 2.5.1 and 2.6.0-beta.36 started the plugin from its package, with a camera in each form, on Node.js 22.12 and 26; Homebridge 2.6 needs Node.js 22.20.
-- FFmpeg 4.4, 5.0.1, 6.1.2, 7.0.2, 7.1.1, 8.0 and 9.1, for every FFmpeg command that 4.5.0 adds or changes. FFmpeg 5.1 was not available to check.
+- FFmpeg 4.4, 5.0.1, 6.1.2, 7.0.2, 7.1.1, 8.0 and 9.1, for every FFmpeg command that 4.5.0 adds or changes. FFmpeg 5.1 was not available to check. The command that puts the camera's own snapshot through `videoFilter`, reading it on stdin as the plugin has long resized a posted picture, was run with FFmpeg 8.0 only.
 - The settings page in the Homebridge UI 4.80.0 (on Node.js 22.12), 5.30.2 and 5.31.0-beta.30, with saves from the page and from the classic form.
 - npm 10, 11 and 12, for the install script of the plugin's FFmpeg: see [the log line about the FFmpeg that comes with the plugin]({{ site.baseurl }}/troubleshooting/#the-log-says-the-ffmpeg-that-comes-with-the-plugin-is-not-installed).
 
