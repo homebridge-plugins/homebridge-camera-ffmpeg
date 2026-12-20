@@ -123,6 +123,32 @@ describe.each(libraries)('the motion sensor with %s', (_name, load) => {
     expect(cached.getCharacteristic(hap.Characteristic.MotionDetected).value).toBe(false)
   })
 
+  it('stays the same service on a camera this version put in Homebridge\'s cache, from one restart to the next', async () => {
+    const { hap, IdentifierCache } = await load()
+    const config = camera()
+    const cache = new IdentifierCache(USERNAME)
+    const first = new (hap as any).Accessory('Porch', hap.uuid.generate('Porch'))
+    platformFor(hap, config).setupAccessory(first, config)
+    first._assignIDs(cache)
+    const published = first.getService(hap.Service.MotionSensor)!
+    const iids = { service: published.iid, motion: published.getCharacteristic(hap.Characteristic.MotionDetected).iid }
+    const restart = (accessory: PlatformAccessory): PlatformAccessory => (hap as any).Accessory.deserialize(JSON.parse(JSON.stringify((hap as any).Accessory.serialize(accessory))))
+
+    const again = restart(first)
+    platformFor(hap, config).setupAccessory(again, config)
+    ;(again as any)._assignIDs(cache)
+    const sensors = again.services.filter(service => service.UUID === hap.Service.MotionSensor.UUID)
+    expect(sensors).toHaveLength(1)
+    expect({ service: sensors[0].iid, motion: sensors[0].getCharacteristic(hap.Characteristic.MotionDetected).iid }).toEqual(iids)
+    expect(recordingLinks(hap, again).filter(service => service.UUID === hap.Service.MotionSensor.UUID)).toEqual([sensors[0]])
+
+    const off = camera({ motion: false })
+    const without = restart(again)
+    expect(() => platformFor(hap, off).setupAccessory(without, off)).not.toThrow()
+    expect(without.getService(hap.Service.MotionSensor)).toBeUndefined()
+    expect(recordingLinks(hap, without).filter(service => service.UUID === hap.Service.MotionSensor.UUID)).toEqual([])
+  })
+
   it('is on a camera that does not record too', async () => {
     const { hap } = await load()
     const config = camera({ videoConfig: { recording: false } })
