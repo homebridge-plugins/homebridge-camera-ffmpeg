@@ -243,6 +243,11 @@ describe('downloading the snapshot', () => {
       } else if (request.url === '/snap.png') {
         response.writeHead(200, { 'Content-Type': 'image/png' })
         response.end(Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
+      } else if (request.url === '/stream.mjpg') {
+        // A stream without parts, labelled as video, as some cameras send one.
+        response.writeHead(200, { 'Content-Type': 'video/x-motion-jpeg' })
+        const frames = setInterval(() => response.write(JPEG), 10)
+        response.on('close', () => clearInterval(frames))
       } else if (request.url === '/unlabelled.jpg') {
         response.writeHead(200, { 'Content-Type': 'application/octet-stream' })
         response.end(JPEG)
@@ -254,6 +259,7 @@ describe('downloading the snapshot', () => {
     const started = Date.now()
     expect(await failure(downloadSnapshot(`${camera.base}/video.mjpg`))).toMatchObject({ kind: 'not-jpeg', details: { notJpeg: 'mjpeg' } })
     expect(Date.now() - started).toBeLessThan(1000)
+    expect(await failure(downloadSnapshot(`${camera.base}/stream.mjpg`))).toMatchObject({ kind: 'not-jpeg', details: { notJpeg: 'mjpeg', contentType: 'video/x-motion-jpeg' } })
     expect(await failure(downloadSnapshot(`${camera.base}/snap.png`))).toMatchObject({ kind: 'not-jpeg', details: { notJpeg: 'other', contentType: 'image/png' } })
     expect(await downloadSnapshot(`${camera.base}/unlabelled.jpg`)).toMatchObject({ image: JPEG, type: 'image/jpeg' })
     clearInterval(streaming)
@@ -264,13 +270,19 @@ describe('downloading the snapshot', () => {
     expect(await failure(downloadSnapshot(`${camera.base}/snap.jpg`, { maxBytes: 1000 }))).toMatchObject({ kind: 'too-large', message: 'The snapshot is larger than 1000 bytes.' })
 
     camera.respond = (request, response) => {
+      if (request.url === '/silent.jpg') {
+        // Answers nothing.
+        return
+      }
       if (request.url !== '/slow.jpg') {
         return false
       }
       response.writeHead(200, { 'Content-Type': 'image/jpeg' })
       response.write(JPEG.subarray(0, 4))
     }
-    expect(await failure(downloadSnapshot(`${camera.base}/slow.jpg`, { timeout: 200 }))).toMatchObject({ kind: 'timeout', message: 'Fetching the snapshot did not finish within 0.2 seconds.' })
+    expect(await failure(downloadSnapshot(`${camera.base}/slow.jpg`, { timeout: 200 }))).toMatchObject({ kind: 'timeout', message: 'Fetching the snapshot did not finish within 0.2 seconds.', details: { received: 4 } })
+    // Nothing came at all: none received.
+    expect(await failure(downloadSnapshot(`${camera.base}/silent.jpg`, { timeout: 200 }))).toMatchObject({ kind: 'timeout', details: { received: 0 } })
     const controller = new AbortController()
     setTimeout(() => controller.abort(), 50)
     expect((await failure(downloadSnapshot(`${camera.base}/slow.jpg`, { signal: controller.signal }))).kind).toBe('aborted')

@@ -50,7 +50,8 @@ export class SnapshotDownloadError extends Error {
   constructor(
     readonly kind: DownloadFailureKind,
     message: string,
-    readonly details: { status?: number, notJpeg?: NotJpeg, contentType?: string, code?: string } = {},
+    /** `received`: for a timeout, how many bytes of the picture had come; 0 when none had. */
+    readonly details: { status?: number, notJpeg?: NotJpeg, contentType?: string, code?: string, received?: number } = {},
   ) {
     super(message)
     this.name = 'SnapshotDownloadError'
@@ -313,7 +314,7 @@ function originOf(url: URL): string {
 
 /** What a response that is not a JPEG is, from its content type and first bytes. */
 function notJpegKind(type: string, start: Buffer): NotJpeg {
-  if (/^multipart\//i.test(type)) {
+  if (/^(?:multipart|video)\//i.test(type)) {
     return 'mjpeg'
   }
   if (/html/i.test(type) || /^\s*</.test(start.subarray(0, 64).toString('latin1'))) {
@@ -362,6 +363,8 @@ export async function downloadSnapshot(address: string, options: DownloadOptions
   }
   options.signal?.addEventListener('abort', onAbort, { once: true })
   let timedOut = false
+  // The bytes of the answer read so far, for a timeout to say whether the camera was still sending.
+  let received = 0
   const deadline = setTimeout(() => {
     timedOut = true
     controller.abort()
@@ -394,7 +397,7 @@ export async function downloadSnapshot(address: string, options: DownloadOptions
       throw error
     }
     if (timedOut) {
-      throw new SnapshotDownloadError('timeout', `Fetching the snapshot did not finish within ${timeout / 1000} seconds.`)
+      throw new SnapshotDownloadError('timeout', `Fetching the snapshot did not finish within ${timeout / 1000} seconds.`, { received })
     }
     if (options.signal?.aborted) {
       throw new SnapshotDownloadError('aborted', 'Fetching the snapshot was stopped.')
@@ -438,7 +441,8 @@ export async function downloadSnapshot(address: string, options: DownloadOptions
 
   const read = (response: IncomingMessage): Promise<Answer> => new Promise((resolve, reject) => {
     const type = String(response.headers['content-type'] ?? '')
-    if (/^multipart\//i.test(type)) {
+    // A stream, such as MJPEG, is not read past its headers.
+    if (/^(?:multipart|video)\//i.test(type)) {
       response.destroy()
       reject(new SnapshotDownloadError('not-jpeg', `The snapshot address answers with ${NOT_JPEG_TEXT.mjpeg}, not a JPEG.`, { notJpeg: 'mjpeg', contentType: type }))
       return
@@ -449,6 +453,7 @@ export async function downloadSnapshot(address: string, options: DownloadOptions
     response.on('data', (chunk: Buffer) => {
       chunks.push(chunk)
       length += chunk.length
+      received = length
       if (length > maxBytes) {
         response.destroy()
         reject(new SnapshotDownloadError('too-large', `The snapshot is larger than ${sizeText(maxBytes)}.`))
