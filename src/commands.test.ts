@@ -88,6 +88,30 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+describe('the sound HomeKit is offered', () => {
+  function offered(videoConfig: Record<string, unknown>): unknown {
+    void new StreamingDelegate(log, { name: 'Cam', videoConfig: { source: '-i rtsp://user:pass@192.0.2.10/stream', ...videoConfig } }, api, hap, {} as any, '/usr/bin/ffmpeg')
+    return vi.mocked(hap.CameraController).mock.calls.at(-1)![0].streamingOptions.audio.codecs
+  }
+  const opus = [{ type: AudioStreamingCodecType.OPUS, samplerate: [16, 24] }]
+  const aacEld = [{ type: AudioStreamingCodecType.AAC_ELD, samplerate: 16 }]
+
+  it('is Opus for a camera that sends no sound and takes none, as nothing is encoded either way', () => {
+    expect(offered({})).toEqual(opus)
+    expect(offered({ audio: false })).toEqual(opus)
+    // A talkback block the plugin cannot use talks back to nothing.
+    expect(offered({ talkback: { type: 'reolink' } })).toEqual(opus)
+  })
+
+  it('is the encoder the user chose for sound, or for talking back', () => {
+    expect(offered({ audio: true })).toEqual(aacEld)
+    expect(offered({ audio: true, acodec: 'libopus' })).toEqual(opus)
+    expect(offered({ returnAudioTarget: '-f alsa default' })).toEqual(aacEld)
+    expect(offered({ talkback: { type: 'tplink' } })).toEqual(aacEld)
+    expect(offered({ acodec: 'libopus', returnAudioTarget: '-f alsa default' })).toEqual(opus)
+  })
+})
+
 describe('live view', () => {
   async function stream(videoConfig: Record<string, unknown>, audioCodec = AudioStreamingCodecType.AAC_ELD, processes = 1): Promise<Array<Spawned>> {
     const delegate = new StreamingDelegate(log, { name: 'Cam', videoConfig: { source: '-rtsp_transport tcp -i rtsp://user:pass@camera/stream', ...videoConfig } }, api, hap, {} as any, '/usr/bin/ffmpeg')

@@ -125,6 +125,12 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       this.recordingDelegate.onRecordingChange = () => this.updateStreaming()
     }
 
+    const twoWayAudio = this.talkbackRoute.way === 'ffmpeg' || this.talkbackRoute.way === 'built-in'
+    // HomeKit takes AAC-ELD or Opus. Only one is offered, so that it uses the encoder the user chose.
+    // A camera that sends no sound and takes none offers Opus: nothing is encoded either way, and a
+    // viewer that would convert AAC-ELD to play it, as the Homebridge UI's live view does, need not.
+    const offerOpus = args.useOpus(this.videoConfig.acodec) || (!this.videoConfig.audio && !twoWayAudio)
+
     const options: CameraControllerOptions = {
       cameraStreamCount: this.videoConfig.maxStreams ?? 2, // HomeKit requires at least 2 streams, but 1 is also just fine
       delegate: this,
@@ -150,10 +156,9 @@ export class StreamingDelegate implements CameraStreamingDelegate {
           },
         },
         audio: {
-          twoWayAudio: this.talkbackRoute.way === 'ffmpeg' || this.talkbackRoute.way === 'built-in',
-          // HomeKit takes AAC-ELD or Opus. Only one is offered, so that it uses the encoder the user chose.
+          twoWayAudio,
           codecs: [
-            args.useOpus(this.videoConfig.acodec)
+            offerOpus
               ? { type: AudioStreamingCodecType.OPUS, samplerate: [AudioStreamingSamplerate.KHZ_16, AudioStreamingSamplerate.KHZ_24] }
               : { type: AudioStreamingCodecType.AAC_ELD, samplerate: AudioStreamingSamplerate.KHZ_16 },
           ],
