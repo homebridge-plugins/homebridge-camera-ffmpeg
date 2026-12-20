@@ -34,7 +34,7 @@ Select a camera to open its page. The row of chips at the top switches between *
 **START PREVIEW** opens one connection to the camera for up to 60 seconds. **+60 S** adds a minute, up to five minutes in all, and **STOP** ends it. The preview also stops when the page goes to the background or another preview starts. Sound starts muted: the speaker button turns it on, and the meter shows its level.
 
 - **What HomeKit gets** runs the same FFmpeg command as a live view in the Home app. **Simulate** picks the size a device asks for: iPhone or iPad · 1920 × 1080, Away from home · 1280 × 720, Small view · 640 × 360, or Apple Watch · 320 × 240.
-- **Camera stream only** shows the camera's own stream, passed through, with nothing converted.
+- **Camera stream only** shows the camera's own stream, passed through, with nothing converted. For a camera with a small stream, **Stream** picks the **Main stream** or the **Small stream**. While it shows a stream as it is, the preview measures the stream's bitrate, which [HomeKit camera type](#homekit-camera-type) uses.
 
 Beside the picture, **Input** and **Input sound** describe what the camera sends, **Output** and **Encoder** what FFmpeg makes of it and how fast, **First picture** how long the first picture took, **Dropped** what was left out to keep up, and **Player** which player plays it, at what frame rate, and how long a picture takes from its arrival to the screen.
 
@@ -64,7 +64,7 @@ The figures beside the picture are still those of the real encoder, and **Why?**
 
 #### H.265
 
-HomeKit live view plays H.264 only. A camera that sends H.265 needs **Convert in Homebridge** or **Convert with the graphics chip** on the Video tab; with the video passed through, the camera's page says "HomeKit cannot play this camera's H.265 video as it is."
+HomeKit live view plays H.264 only. A camera that sends H.265 needs **Convert in Homebridge** or **Convert with the graphics chip** on the Video tab; with the video passed through, the camera's page says "HomeKit cannot play this camera's H.265 video as it is." In HomeKit's newer camera form, for iOS 27, the camera's H.265 is passed through instead: see [HomeKit Camera Type](#homekit-camera-type).
 
 In the preview, What HomeKit gets shows the converted H.264. Camera stream only shows the camera's H.265 itself: with the Hardware decoder where the browser has an H.265 decoder, otherwise with the Browser decoder, which decodes H.265 as well as H.264. The Compatibility view plays only when neither decoder loads, or the device is too slow.
 
@@ -103,6 +103,8 @@ Turn on the **Motion sensor** or the **Doorbell**, then choose what triggers the
 
 **Record with HomeKit Secure Video**, with a list of what recording needs and whether each is done. **Start clips a few seconds before the event** keeps reading the camera while recording is on in the Home app. After saving, turn recording on for the camera in the Home app.
 
+At the end of the tab, [HomeKit camera type](#homekit-camera-type) chooses between the standard form and HomeKit's newer camera form, for iOS 27.
+
 **Snapshots**
 
 Where still pictures come from: **A frame from the video stream**, **A picture address on the camera (fastest)**, or a **Custom FFmpeg input**. **USE THE CAMERA'S ADDRESS** reads the picture address from a camera linked to ONVIF. Events sent over HTTP can carry their own picture, which is shown for 30 seconds.
@@ -110,6 +112,38 @@ Where still pictures come from: **A frame from the video stream**, **A picture a
 **Advanced**
 
 **Log FFmpeg output for this camera**, and for talk-back; the **FFmpeg options** that the other tabs make, which can be edited here and show there; and **Other settings kept as they are**, the keys the page does not show, saved unchanged.
+
+### HomeKit Camera Type
+
+HomeKit camera type shows only when the running plugin has said that its Homebridge has HomeKit's newer camera form: Homebridge 2.6 or later, with HAP-NodeJS 2.4, restarted since the plugin was updated. Each camera is **Standard**, which works with every Apple device and is the default, or **Modern (HomeKit Secure Video 3)**, for iOS 27. See [HomeKit's Newer Camera Form]({{ site.baseurl }}/configuration/#homekits-newer-camera-form-ios-27) for what the form does.
+
+A camera whose streams the preview found to be H.264 alone is not offered Modern: "HomeKit's iOS 27 camera form needs H.265. This camera sends H.264, and converting it would load this computer, so it stays Standard." The plugin converts no video for this form.
+
+Modern lists what it needs, each **Done**, **Missing**, or **Not checked** where Homebridge cannot see it:
+
+- **Homebridge with HAP-NodeJS 2.4.0 or later**, with the version running.
+- **Node.js 22.20 or later**, with the version running.
+- **The camera sends H.265**, with a row for the main stream and one for the small stream, each with **CHECK**, which shows that stream in the preview as it is. A stream gives HomeKit a tier once the preview has found its size, its frame rate and its bitrate. Before a preview: "Start a preview to check."
+- **Opus audio**: Modern sends the camera's sound as Opus, whatever the Sound format is, so the FFmpeg in use needs `libopus`.
+- **Every Apple device and home hub is on iOS 27, tvOS 27 or later**: "Homebridge cannot see this. Check it yourself."
+- **A motion sensor or doorbell is set up**: Modern starts its recordings at their events.
+
+Choosing Modern asks first, "Switch Front Door to Modern?":
+
+- The Home app hides this camera's recordings while it is Modern. They come back when you switch it back to Standard.
+- Every Apple device and home hub in your home must be on iOS 27, tvOS 27 or later. Devices on older versions cannot use this camera.
+- The camera stays paired, and keeps its room and automations.
+
+**SWITCH TO MODERN** writes `homekitForm` and the tiers: each H.265 stream with the size, frame rate and bitrate the preview found, as it found them, the best one for live view and recording and the other for live view. It stays off until a stream gives a tier. Going back to Standard asks the same way for a camera saved as Modern, and keeps its tiers; for one that was Standard when you opened the page, it puts the camera back as it was.
+
+For a camera in Modern, **What HomeKit gets** lists its tiers, and says:
+
+- why the camera would stay Standard, such as no tier or no motion sensor or doorbell;
+- when a tier states more than Apple's highest bitrate for its size, with the advice to lower the camera's bitrate for that stream: 5000 kbit/s for 4K, 3000 for 2K, 1800 for 1080p, 800 for 720p and 190 for 640 × 360;
+- when the lowest tier states more than 225 kbit/s, the most an Apple Watch away from home plays;
+- that the camera has a speaker in HomeKit only with talking back set up on the Sound tab, and that a speaker output gets the voice at 48 kHz, so it needs its own `-ar`.
+
+A preview never changes the tiers. When the streams checked differ from them, **USE THE CHECKED STREAMS** writes them again, keeping `keepRunning` and a `peakBitrate` still at least the bitrate. The camera's title shows **Modern**, and the Video tab says that its settings apply only if the camera stays Standard. The choice takes effect after you save and restart Homebridge.
 
 ### Test Actions
 
@@ -139,4 +173,4 @@ When a camera works, share its settings so that others with the same model set t
 
 #### The Classic Form
 
-**OPEN THE CLASSIC FORM** under Help shows the form the Homebridge UI makes from the plugin's config schema, below the page. The page follows what you change there.
+**OPEN THE CLASSIC FORM** under Help shows the form the Homebridge UI makes from the plugin's config schema, below the page. The page follows what you change there. Its **HomeKit Camera Type (iOS 27)** section, closed until opened, has `homekitForm` and the tiers, for writing them by hand.

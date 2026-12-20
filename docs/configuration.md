@@ -105,7 +105,7 @@ Each camera is published as its own accessory instead of through the Homebridge 
 - `recording`: Enables HomeKit Secure Video recording for this camera. HomeKit records when the camera's motion sensor or doorbell is triggered, so also enable `motion` or `doorbell` and a way to trigger it (the camera's own detection through ONVIF, switches, MQTT, HTTP or FFmpeg motion detection). Requires a home hub and an iCloud+ plan. (Default: `false`)
 - `prebuffer`: Keeps reading the camera stream in the background, so recordings start a few seconds before the motion or doorbell event. This runs one extra FFmpeg process per camera while recording is on in the Home app. Only used with `recording`. (Default: `false`)
 - `debugReturn`: Includes debugging output from the FFmpeg used for return audio in the Homebridge log, and with `talkback`, each step of talking to the camera. (Default: `false`)
-- `tiers`: The encodings of the camera's picture it offers HomeKit in its newer form, when `homekitForm` is `modern`. See [HomeKit's Newer Camera Form](#homekits-newer-camera-form-ios-27).
+- `tiers`: The camera's H.265 streams it offers HomeKit in its newer form, when `homekitForm` is `modern`. The settings page writes them. See [HomeKit's Newer Camera Form](#homekits-newer-camera-form-ios-27).
 
 #### More Complicated Example
 
@@ -291,14 +291,14 @@ What a camera needs:
 - Homebridge 2.6 or later, with HAP-NodeJS 2.4. With an older Homebridge, the camera stays in the standard form, and the log says so.
 - H.265 from the camera, which is passed through as it is. The plugin converts no video for this form, which would load the computer for as long as a tier runs: a camera that sends only H.264 stays in the standard form, and the log says so.
 - A motion sensor (`motion`) or a doorbell (`doorbell`): HomeKit starts its recordings at their events. Recording services are always published in this form, because without them HomeKit offers no view from away; with `recording` off, the camera declines each recording.
-- `tiers` in `videoConfig`, which the settings page fills in from the camera's streams.
+- `tiers` in `videoConfig`, which the settings page writes from what its preview finds in the camera's streams: choose Modern under [HomeKit Camera Type]({{ site.baseurl }}/settings/#homekit-camera-type) on the Recording tab.
 
 Each entry of `tiers`:
 
 - `stream`: `source` or `subSource`, the stream the tier comes from. Each stream gives one tier.
 - `codec`: what the camera sends on it: `hevc` (H.265). A tier of `h264` is left out, with why in the log.
 - `width`, `height`, `fps`: the stream's own size and frame rate, as the camera sends it. The tier is the stream passed through: the plugin changes neither its size nor its rate, and does not check them against the camera, so write what the camera sends.
-- `bitrate`: the average bitrate HomeKit is told, in kbit/s. Apple's highest are 5000 for 4K, 3000 for 2K, 1800 for 1080p, 800 for 720p and 190 for 640x360; a stream well above what its tier states can start rough. An Apple Watch viewing from away plays only a camera whose lowest tier states 225 or less.
+- `bitrate`: the average bitrate HomeKit is told, in kbit/s: the stream's own, as the settings page's preview measures it. Apple's highest are 5000 for 4K, 3000 for 2K, 1800 for 1080p, 800 for 720p and 190 for 640x360; a stream well above what its tier states can start rough. An Apple Watch viewing from away plays only a camera whose lowest tier states 225 or less.
 - `peakBitrate`: the highest bitrate HomeKit is told, in kbit/s; Apple's highest for the size without it.
 - `use`: `view` for live view, `record` for HomeKit Secure Video, or `both`. Without it a tier is for live view; when no tier records, the best one records as well, since this form always records from one.
 - `keepRunning`: keeps the tier's FFmpeg running while nobody watches, so a live view opens at once. Leave it off at first: it is a connection to the camera that never ends.
