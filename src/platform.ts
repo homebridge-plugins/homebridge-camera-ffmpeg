@@ -20,6 +20,7 @@ import { fileProvenStore } from './automation/motionEnd.js'
 import { OnvifEventSource, wantsOnvifEvents } from './automation/onvifEventSource.js'
 import { homekitFormOf, modernPlan } from './config/modernForm.js'
 import { checkCameras } from './config/validate.js'
+import { capabilitiesNotice, ffmpegCapabilities } from './ffmpeg/capabilities.js'
 import { probeFfmpeg } from './ffmpeg/probe.js'
 import { FfmpegRun, killFfmpegAtExit, stopAllFfmpeg } from './ffmpegRunner.js'
 import { Logger } from './logger.js'
@@ -206,6 +207,14 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     if (ffmpegNotice) {
       this.log.warn(ffmpegNotice)
     }
+    // Asked once, at start-up: an older FFmpeg than the one that comes with the plugin gets other
+    // arguments in places, and the log says so.
+    void ffmpegCapabilities(this.config.videoProcessor || ffmpegPathString).then((capabilities) => {
+      const notice = capabilitiesNotice(capabilities)
+      if (notice) {
+        this.log.info(notice)
+      }
+    })
 
     api.on(APIEvent.DID_FINISH_LAUNCHING, this.didFinishLaunching.bind(this))
     // No FFmpeg may outlive Homebridge, even one that ignores the request to stop at shutdown.

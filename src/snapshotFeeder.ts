@@ -9,6 +9,7 @@ import type { Logger } from './logger.js'
 import { Buffer } from 'node:buffer'
 
 import * as args from './ffmpeg/args.js'
+import { knownCapabilities, passthroughOption } from './ffmpeg/capabilities.js'
 import { FfmpegRun } from './ffmpegRunner.js'
 import { MAX_SNAPSHOT_BYTES } from './snapshotFetch.js'
 
@@ -153,7 +154,8 @@ export class SnapshotFeeder {
 
   private launch(): void {
     const { log, cameraName } = this.options
-    const ffmpegArgs = args.snapshotFeed(this.options.input, this.filter)
+    // The plugin asks FFmpeg what it can do at start-up, long before the UI asks for snapshots.
+    const ffmpegArgs = args.snapshotFeed(this.options.input, this.filter, passthroughOption(knownCapabilities(this.options.videoProcessor)))
     log.debug(`Snapshot feed command: ${this.options.videoProcessor} ${ffmpegArgs.join(' ')}`, cameraName, this.options.debug)
 
     let lastMessage: string | undefined

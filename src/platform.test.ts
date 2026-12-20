@@ -287,10 +287,14 @@ describe('test events from the settings page', () => {
 })
 
 // A stand-in for FFmpeg: it records its arguments, prints scene scores like the metadata filter, and
-// then either keeps running or fails, as named by the last word of subSource.
+// then either keeps running or fails, as named by the last word of subSource. Asked for its options,
+// as the plugin does at start-up, it has none to give.
 const fakeMotionFfmpeg = `#!${execPath}
 import { writeFileSync } from 'node:fs'
 const args = process.argv.slice(2)
+if (args.includes('-h')) {
+  process.exit(0)
+}
 writeFileSync(process.argv[1] + '.args', JSON.stringify(args))
 const mode = args[args.indexOf('-i') + 1]
 if (mode === 'fail') {
@@ -646,6 +650,22 @@ describe('runtime facts', () => {
     const file = join(home, 'camera-ffmpeg', 'runtime.json')
     await vi.waitFor(() => readFileSync(file, 'utf8'), { timeout: 5000 })
     expect(JSON.parse(readFileSync(file, 'utf8')).ffmpeg).toEqual({ path: ffmpeg, version: '8.0-test', encoders: ['libx264', 'libfdk_aac'] })
+  })
+
+  it('leave out what FFmpeg cannot do, and the log says how an FFmpeg older than 5.1 is used', async () => {
+    const home = mkdtempSync(join(storage, 'old-ffmpeg-'))
+    const ffmpeg = join(home, 'ffmpeg')
+    // FFmpeg 4.4's options: -vsync, no -fps_mode, an SDP input without -localaddr.
+    const long = 'Global options (affect whole program instead of just one file):\n-y                  overwrite output files\n-vsync              video sync method\n'
+    const sdp = 'Demuxer sdp [(null)]:\nSDP demuxer AVOptions:\n  -listen_timeout    <int>        .D....... set maximum timeout (in seconds) to wait for incoming connections (default 10)\n'
+    writeFileSync(ffmpeg, `#!${execPath}\nprocess.stdout.write(process.argv.includes('long') ? ${JSON.stringify(long)} : process.argv.includes('demuxer=sdp') ? ${JSON.stringify(sdp)} : '')\n`)
+    chmodSync(ffmpeg, 0o755)
+    const log = launch({ storagePath: () => home }, ffmpeg)
+    await vi.waitFor(() => expect(log.info).toHaveBeenCalledWith('The FFmpeg in use has no -fps_mode, which came with FFmpeg 5.1, so the snapshot feed for the Homebridge UI\'s camera tiles uses -vsync passthrough in its place.'), { timeout: 5000 })
+    // runtime.json is as before.
+    const file = join(home, 'camera-ffmpeg', 'runtime.json')
+    await vi.waitFor(() => readFileSync(file, 'utf8'), { timeout: 5000 })
+    expect(JSON.parse(readFileSync(file, 'utf8')).ffmpeg).toEqual({ path: ffmpeg })
   })
 
   it('do not stop the plugin where they cannot be written', async () => {

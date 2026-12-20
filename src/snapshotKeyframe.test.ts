@@ -123,16 +123,19 @@ describe('the snapshot feed, with the FFmpeg that comes with the plugin', () => 
       ])
       expect(made.stderr.toString()).toBe('')
 
-      const feed = spawnSync(ffmpeg!, snapshotFeed(`-i ${video}`, `scale='min(160,iw)':'min(90,ih)':force_original_aspect_ratio=decrease`), { maxBuffer: 16 * 1024 * 1024 })
-      expect(feed.stderr.toString()).toBe('')
-      const { images, rest } = takeJpegs(feed.stdout)
+      // With -fps_mode, and with -vsync, as for an FFmpeg older than 5.1: this one has both.
+      for (const passthrough of ['-fps_mode', '-vsync'] as const) {
+        const feed = spawnSync(ffmpeg!, snapshotFeed(`-i ${video}`, `scale='min(160,iw)':'min(90,ih)':force_original_aspect_ratio=decrease`, passthrough), { maxBuffer: 16 * 1024 * 1024 })
+        expect(feed.stderr.toString()).toBe('')
+        const { images, rest } = takeJpegs(feed.stdout)
 
-      expect(rest.length).toBe(0)
-      const colors = images.map((image) => {
-        const { size, rgb } = look(image)
-        return `${size} ${['red', 'green', 'blue'][rgb.indexOf(Math.max(...rgb))]}`
-      })
-      expect(colors).toEqual(['160x90 red', '160x90 green', '160x90 blue'])
+        expect(rest.length).toBe(0)
+        const colors = images.map((image) => {
+          const { size, rgb } = look(image)
+          return `${size} ${['red', 'green', 'blue'][rgb.indexOf(Math.max(...rgb))]}`
+        })
+        expect(colors, passthrough).toEqual(['160x90 red', '160x90 green', '160x90 blue'])
+      }
     } finally {
       rmSync(folder, { recursive: true, force: true })
     }

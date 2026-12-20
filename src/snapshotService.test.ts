@@ -11,6 +11,7 @@ import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { snapshotFeedInput } from './ffmpeg/args.js'
+import { knownCapabilities } from './ffmpeg/capabilities.js'
 import { takeJpegs } from './snapshotFeeder.js'
 import { FETCHED_SNAPSHOT_KEEP, RUNNING_VIDEO_MAX_AGE, SnapshotService } from './snapshotService.js'
 
@@ -38,6 +39,9 @@ function kind(args: Array<string>): 'feed' | 'keyframe' | 'resize' | 'fetch' {
 function feeds(): Array<FakeProcess> {
   return spawned.filter(process => kind(process.args) === 'feed')
 }
+
+// What the FFmpeg can do is unknown unless a test says, as when it has not answered yet.
+vi.mock('./ffmpeg/capabilities.js', async importOriginal => ({ ...(await importOriginal<object>()), knownCapabilities: vi.fn(() => undefined) }))
 
 vi.mock('node:child_process', () => ({
   spawn: vi.fn((_command: string, args: Array<string>) => {
@@ -341,6 +345,23 @@ describe('the snapshot feed', () => {
     const before = spawned.length
     expect(await ask(snapshots)).toEqual(jpeg('picture'))
     expect(spawned).toHaveLength(before)
+  })
+
+  it('writes one picture for each keyframe with -vsync on an FFmpeg older than 5.1, which has no -fps_mode', async () => {
+    vi.mocked(knownCapabilities).mockReturnValue({ fpsMode: false, vsync: true, sdpLocalAddress: false })
+    try {
+      const snapshots = service()
+      await ask(snapshots)
+      await wait(15000)
+      await ask(snapshots)
+      const feed = feeds()[0]!
+      expect(vi.mocked(knownCapabilities)).toHaveBeenCalledWith('ffmpeg')
+      expect(feed.args).not.toContain('-fps_mode')
+      expect(feed.args.slice(feed.args.indexOf('-vsync'), feed.args.indexOf('-vsync') + 2)).toEqual(['-vsync', 'passthrough'])
+      snapshots.stop()
+    } finally {
+      vi.mocked(knownCapabilities).mockReturnValue(undefined)
+    }
   })
 
   it('counts requests within 3 seconds as one, as HomeKit asks for several sizes at once', async () => {

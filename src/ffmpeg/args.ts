@@ -507,8 +507,12 @@ export function snapshotFeedInput(videoConfig: VideoConfig): string | undefined 
   return input && splitArgs(input).includes('-i') ? input : undefined
 }
 
-/** The snapshot feed: each keyframe of the input as a JPEG on stdout, and nothing else decoded. */
-export function snapshotFeed(input: string, filter?: string): Array<string> {
+/**
+ * The snapshot feed: each keyframe of the input as a JPEG on stdout, and nothing else decoded.
+ * `passthrough` is the option that writes each decoded picture once: `-vsync` for an FFmpeg older
+ * than 5.1, which has no `-fps_mode`.
+ */
+export function snapshotFeed(input: string, filter?: string, passthrough: '-fps_mode' | '-vsync' = '-fps_mode'): Array<string> {
   return [
     // Only the keyframes are decoded, as for FFmpeg motion detection, on one thread.
     ...withInputOptions(splitArgs(input), ['-skip_frame', 'nokey', '-threads', '1']),
@@ -521,7 +525,7 @@ export function snapshotFeed(input: string, filter?: string): Array<string> {
     '-dn',
     ...(filter ? ['-filter:v', filter] : []),
     // One JPEG for each keyframe, instead of each repeated at the stream's frame rate.
-    '-fps_mode',
+    passthrough,
     'passthrough',
     '-f',
     'image2pipe',
