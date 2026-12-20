@@ -7,6 +7,7 @@ import { useEffect, useId, useState } from 'preact/hooks'
 
 import { cameraAt, CONTROLS, isLinked, valueIn } from '../../../config/controls.js'
 import { hidePasswords } from '../../../config/secrets.js'
+import { stillAddress } from '../../../ffmpeg/stillAddress.js'
 import { SnapshotTest } from '../SnapshotTest.js'
 import { snapshotsTabText as t } from '../strings.js'
 import { automationUrls } from './MotionTab.js'
@@ -15,7 +16,6 @@ import { ChoiceCard, SwitchRow, TextField } from './rows.js'
 
 const MASK = '\u2022\u2022\u2022\u2022\u2022\u2022'
 const PICTURE_ADDRESS = /^https?:\/\/\S+$/i
-const FFMPEG_ADDRESS = /^-i\s+https?:\/\/\S+$/i
 
 export type StillSource = 'frame' | 'address' | 'custom'
 
@@ -46,8 +46,14 @@ function whereFrom(camera: unknown, value: string, source: StillSource, ignoresO
       const onvifHost = isLinked(camera) && hostOf(value) !== undefined && hostOf(value) === hostOf(valueIn(camera, ['onvif', 'address']))
       return onvifHost ? [t.fromAddress, t.fromAddressOnvifSignIn] : [t.fromAddress]
     }
-    case 'custom':
-      return [FFMPEG_ADDRESS.test(value.trim()) ? t.fromCustomAddress : t.fromCustom]
+    case 'custom': {
+      // FFmpeg's form of a picture address, which the plugin downloads itself first.
+      const found = stillAddress(value)
+      if (found?.form !== 'ffmpeg') {
+        return [t.fromCustom]
+      }
+      return /^https?:\/\/[^/?#]*@/i.test(found.address) ? [t.fromCustomAddress, t.fromAddressOwnSignIn] : [t.fromCustomAddress]
+    }
     case 'frame':
       return [isLinked(camera) && !ignoresOnvif ? t.fromOnvif : t.fromVideo]
   }

@@ -552,7 +552,7 @@ export const zhTW: Translation = {
     fromOnvif: '快照來自攝影機透過 ONVIF 提供的影像網址：外掛在啟動時詢問，並用攝影機的 ONVIF 帳號密碼登入。在取得第一張影像之前，快照從視訊擷取。',
     fromVideo: '快照來自視訊的一格畫面：錄影緩衝執行時取其最新的關鍵畫面，否則由 FFmpeg 從串流擷取。',
     fromCustom: '快照來自這個 FFmpeg 輸入，每次快照都由 FFmpeg 開啟。',
-    fromCustomAddress: '快照來自這個網址，每次快照都由 FFmpeg 取得。改用「攝影機上的影像網址」時，外掛會直接下載，速度較快，也不必啟動 FFmpeg。',
+    fromCustomAddress: '快照來自這個網址：外掛會先自己下載，不經過 FFmpeg，和攝影機上的影像網址一樣。如果攝影機在這裡沒有給外掛影像，例如是視訊串流，之後就照原本的寫法由 FFmpeg 取得。網址失敗時，快照改從視訊擷取。',
     useOnvif: '使用攝影機透過 ONVIF 提供的影像網址',
     useOnvifHint: '如果攝影機在那裡提供的影像不對，例如過舊或太小，請關閉這項設定：快照會改從視訊擷取。',
   },

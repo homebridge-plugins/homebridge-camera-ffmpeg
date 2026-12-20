@@ -592,7 +592,7 @@ export const snapshotsTabText = {
   fromOnvif: 'Snapshots come from the picture address the camera gives through ONVIF, which the plugin asks for at start-up and signs in to with the camera\'s ONVIF user name and password. Until a picture came from it, snapshots come from the video.',
   fromVideo: 'Snapshots come from a frame of the video: the newest keyframe of the recording buffer while it runs, or else a frame FFmpeg takes from the stream.',
   fromCustom: 'Snapshots come from this FFmpeg input, which FFmpeg opens for every snapshot.',
-  fromCustomAddress: 'Snapshots come from this address, which FFmpeg fetches for every snapshot. As "A picture address on the camera", the plugin downloads it itself, which is faster and does not start FFmpeg.',
+  fromCustomAddress: 'Snapshots come from this address, which the plugin downloads itself first, without FFmpeg, as a picture address on the camera. When the camera gives the plugin no picture there, such as a video stream, FFmpeg fetches it as written from then on. While it fails, snapshots come from the video.',
   useOnvif: 'Use the picture address the camera gives through ONVIF',
   useOnvifHint: 'Turn this off for a camera whose picture there is wrong, such as old or too small: snapshots then come from the video.',
 } as const

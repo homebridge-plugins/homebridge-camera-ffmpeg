@@ -52,7 +52,12 @@ describe('the Snapshots tab', () => {
     await page.type(page.field(t.addressLabel), 'http://admin:pw@192.168.1.21/snap.jpg')
     expect(from()).toBe(t.fromAddress + t.fromAddressOwnSignIn)
     await page.click(radio(t.custom))
+    // FFmpeg's form of a picture address: downloaded by the plugin first, as the address is.
+    expect(from()).toBe(t.fromCustomAddress + t.fromAddressOwnSignIn)
+    await page.type(page.field(t.customLabel), '-f mjpeg -i http://192.168.1.21/snapshot.cgi -vframes 1 -r 1')
     expect(from()).toBe(t.fromCustomAddress)
+    await page.type(page.field(t.customLabel), '-user_agent Mozilla -i http://192.168.1.21/snapshot.cgi')
+    expect(from()).toBe(t.fromCustom)
     await page.type(page.field(t.customLabel), '-rtsp_transport tcp -i rtsp://192.168.1.21/sub')
     expect(from()).toBe(t.fromCustom)
     // No ONVIF link: nothing to use through it.
