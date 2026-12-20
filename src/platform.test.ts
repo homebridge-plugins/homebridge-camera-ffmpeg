@@ -10,6 +10,7 @@ import process, { execPath } from 'node:process'
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { killAllFfmpeg } from './ffmpegRunner.js'
 import { testTrigger } from './homebridge-ui/server/triggerTest.js'
 import { OnvifFailure } from './onvif/client.js'
 import { compileMessagePattern, FfmpegPlatform, isLoopbackHost, parseAutomationUrl, tokenMatches } from './platform.js'
@@ -647,6 +648,16 @@ describe('runtime facts', () => {
     expect(log.warn).not.toHaveBeenCalled()
     expect(() => launch(undefined)).not.toThrow()
     expect(() => launch({})).not.toThrow()
+  })
+})
+
+describe('ffmpeg when Homebridge exits', () => {
+  it('is killed if it still runs, even after a request to stop', () => {
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+    const api: any = { on: vi.fn(), hap: { uuid: { generate: (name: string) => name } } }
+    void new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras: [] } as any, api)
+    void new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras: [] } as any, api)
+    expect(process.listeners('exit').filter(listener => listener === killAllFfmpeg)).toHaveLength(1)
   })
 })
 

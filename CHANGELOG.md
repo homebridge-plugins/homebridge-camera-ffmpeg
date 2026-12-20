@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file. This project uses [Semantic Versioning](https://semver.org/)
 
+## 4.5.0 (unreleased)
+
+### Bug Fixes
+
+* no FFmpeg outlives Homebridge or the plugin's child bridge: one still running when the process exits, such as one that was still connecting to the camera when it was asked to stop, is killed
+
 ## [4.4.0](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/compare/v4.3.0...v4.4.0) (2026-12-20)
 
 The plugin has a new settings page. Find cameras on your network with ONVIF, by their brand and model, or by their address, and watch what HomeKit will get before you save. A camera linked to ONVIF can trigger the motion sensor and the doorbell from its own detection.

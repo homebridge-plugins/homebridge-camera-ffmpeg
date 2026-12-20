@@ -20,7 +20,7 @@ import { fileProvenStore } from './automation/motionEnd.js'
 import { OnvifEventSource, wantsOnvifEvents } from './automation/onvifEventSource.js'
 import { checkCameras } from './config/validate.js'
 import { probeFfmpeg } from './ffmpeg/probe.js'
-import { FfmpegRun, stopAllFfmpeg } from './ffmpegRunner.js'
+import { FfmpegRun, killFfmpegAtExit, stopAllFfmpeg } from './ffmpegRunner.js'
 import { Logger } from './logger.js'
 import { mqttConnection } from './mqttConnection.js'
 import { mayCarryImage, postedJpeg, readBody } from './postedImage.js'
@@ -198,6 +198,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     })
 
     api.on(APIEvent.DID_FINISH_LAUNCHING, this.didFinishLaunching.bind(this))
+    // No FFmpeg may outlive Homebridge, even one that ignores the request to stop at shutdown.
+    killFfmpegAtExit()
     api.on(APIEvent.SHUTDOWN, () => {
       this.shuttingDown = true
       for (const uuid of this.motionDetectionProcesses.keys()) {

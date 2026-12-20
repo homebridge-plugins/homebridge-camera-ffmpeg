@@ -3,7 +3,7 @@ import type { Readable } from 'node:stream'
 
 import { spawn } from 'node:child_process'
 import os from 'node:os'
-import { env } from 'node:process'
+import process, { env } from 'node:process'
 import readline from 'node:readline'
 
 /** How long a process gets to stop on its own before it is killed. */
@@ -144,6 +144,21 @@ export function stopAllFfmpeg(): void {
 export function killAllFfmpeg(): void {
   for (const run of running) {
     run.kill()
+  }
+}
+
+let killingAtExit = false
+
+/**
+ * Kills every FFmpeg still running when this process exits. At shutdown each FFmpeg is asked to
+ * stop and killed two seconds later if it has not, but a child bridge exits as soon as its
+ * teardown is done, before that. An FFmpeg that does not read its "q", such as one still
+ * connecting to the camera, would then outlive Homebridge. Set up once, however often it is called.
+ */
+export function killFfmpegAtExit(): void {
+  if (!killingAtExit) {
+    killingAtExit = true
+    process.once('exit', killAllFfmpeg)
   }
 }
 
