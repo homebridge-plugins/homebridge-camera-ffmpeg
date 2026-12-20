@@ -286,22 +286,23 @@ function returnInput(opus: boolean): Array<string> {
 }
 
 /**
- * The voice of a viewer of a camera in HomeKit's newer form, as FFmpeg reads it: plain RTP from
- * this machine, Opus on payload type 110, described by {@link talkbackRtpSdp} on stdin. HAP-NodeJS
- * hands the plugin each packet, and the plugin sends it on. FFmpeg listens on 127.0.0.1 only, as
- * the RTP is not encrypted, where it would take packets from the whole network otherwise; and it
- * waits for them however long the viewer is quiet, where it would otherwise end after 10 seconds:
- * a viewer sends only while it talks.
+ * The voice of a viewer of a camera in HomeKit's newer form, as FFmpeg reads it: SRTP from this
+ * machine, Opus on payload type 110, described by {@link talkbackRtpSdp} on stdin. HAP-NodeJS hands
+ * the plugin each packet, and the plugin encrypts it with a key of the talker's and sends it on,
+ * so that FFmpeg drops whatever else is sent to its port. FFmpeg listens on 127.0.0.1 only, where
+ * it would take packets from the whole network otherwise; and it waits for them however long the
+ * viewer is quiet, where it would otherwise end after 10 seconds: a viewer sends only while it talks.
  */
 export function talkbackRtpInput(): Array<string> {
-  return ['-protocol_whitelist', 'pipe,udp,rtp', '-listen_timeout', '-1', '-localaddr', '127.0.0.1', '-f', 'sdp', '-c:a', 'libopus', '-i', 'pipe:']
+  return ['-protocol_whitelist', 'pipe,udp,rtp,crypto', '-listen_timeout', '-1', '-localaddr', '127.0.0.1', '-f', 'sdp', '-c:a', 'libopus', '-i', 'pipe:']
 }
 
 /**
- * The description of the voice for {@link talkbackRtpInput}: RTP to `port` on this machine, not
- * encrypted. Opus counts time at 48 kHz; one channel, as HomeKit sends it.
+ * The description of the voice for {@link talkbackRtpInput}: SRTP to `port` on this machine, with
+ * `srtpKey`, the master key and salt in base64 (see modern/srtp.ts). Opus counts time at 48 kHz;
+ * one channel, as HomeKit sends it.
  */
-export function talkbackRtpSdp(port: number): string {
+export function talkbackRtpSdp(port: number, srtpKey: string): string {
   return 'v=0\r\n'
     + 'o=- 0 0 IN IP4 127.0.0.1\r\n'
     + 's=Talk\r\n'
@@ -309,6 +310,7 @@ export function talkbackRtpSdp(port: number): string {
     + 't=0 0\r\n'
     + `m=audio ${port} RTP/AVP 110\r\n`
     + 'a=rtpmap:110 opus/48000/1\r\n'
+    + `a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:${srtpKey}\r\n`
 }
 
 /**

@@ -22,7 +22,7 @@ The plugin asks the FFmpeg in use for its options once at start-up, never by its
   - Needs: Homebridge 2.6 (HAP-NodeJS 2.4.0), and so Node.js 22.20, as Homebridge 2.6 does; FFmpeg 4.4; a camera that sends H.265; a motion sensor or doorbell; every Apple device and home hub in the home on version 27 or later.
   - With less: with an older Homebridge, the camera stays in the standard form, and the log says why. An Apple device on an older version cannot use the camera: HomeKit does not fall back to the standard form for it.
 - **Talking back in the newer form.**
-  - Needs: FFmpeg 5.0, for `-localaddr` on its SDP input, which keeps the viewer's voice on this computer.
+  - Needs: FFmpeg 5.0, for `-localaddr` on its SDP input, which keeps the viewer's voice on this computer. The voice is SRTP, which FFmpeg's SDP input reads in every version the plugin supports, as the standard form's talking back does.
   - With less: the camera has no speaker in HomeKit, and the log says that talking back needs FFmpeg 5.0 or later. FFmpeg 4.4 would take the voice from every network the computer is on.
 - **The prebuffer stops while the camera is switched off in the Home app.**
   - Needs: Homebridge 2.6 (HAP-NodeJS 2.4.0).

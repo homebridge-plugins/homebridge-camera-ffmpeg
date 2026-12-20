@@ -243,6 +243,34 @@ describe.skipIf(!ffmpeg)('a viewer\'s voice through the camera\'s speaker, with 
     expect(log.error).not.toHaveBeenCalled()
   }, 20_000)
 
+  it('plays only the voice the plugin encrypted, not what anything else on this machine sends to FFmpeg\'s port', async () => {
+    const out = join(home, 'injected.ulaw')
+    const log = logger()
+    const videoConfig = { returnAudioTarget: `-codec:a pcm_mulaw -ar 8000 -ac 1 -flush_packets 1 -f mulaw ${out}` }
+    const route = new FfmpegVoiceRoute({ cameraName: 'Porch', log, videoProcessor: ffmpeg!, videoConfig, route: talkbackRoute({ videoConfig }) as any, after: Promise.resolve() })
+    await vi.waitFor(() => expect((route as any).listening).toBe(true), { timeout: 5000 })
+    // Plain RTP of the same voice, as another program would send it, then the route's own.
+    const other = createSocket('udp4')
+    await new Promise<void>(resolve => other.bind(0, '127.0.0.1', resolve))
+    for (const packet of packets) {
+      other.send(packet, (route as any).port, '127.0.0.1')
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    other.close()
+    await new Promise(resolve => setTimeout(resolve, 300))
+    expect(existsSync(out) ? statSync(out).size : 0).toBe(0)
+    for (const packet of packets) {
+      route.write(packet)
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    await vi.waitFor(() => expect(existsSync(out) && statSync(out).size).toBeGreaterThan(8000 * 0.5), { timeout: 5000 })
+    // The route's packets come from 127.0.0.1.
+    expect((route as any).socket.address().address).toBe('127.0.0.1')
+    route.close()
+    await route.closed
+    expect(log.error).not.toHaveBeenCalled()
+  }, 20_000)
+
   it('plays through a TP-Link camera\'s speaker, in its G.711', async () => {
     const camera = await startFakeMultitrans()
     try {

@@ -4,7 +4,7 @@
  * with packets of its voice: plain RTP, Opus on payload type 110. The plugin plays one voice at a
  * time through the camera's speaker, by the same routes as the standard form: an FFmpeg with
  * `returnAudioTarget`, or a camera the plugin talks to itself (`talkback`), each reading the voice
- * as RTP that the plugin sends it on this machine.
+ * as SRTP that the plugin sends it on this machine, with a key of the talker's.
  */
 import type { Buffer } from 'node:buffer'
 import type { Socket } from 'node:dgram'
@@ -22,6 +22,7 @@ import { pickPort } from 'pick-port'
 import { ReturnAudioProcess } from '../ffmpeg.js'
 import { returnAudio, talkbackRtpInput, talkbackRtpSdp } from '../ffmpeg/args.js'
 import { LiveTalkback } from '../talkback/live.js'
+import { newSrtpKey, SrtpSender } from './srtp.js'
 
 /** The payload type of every packet of a talker's voice: HAP-NodeJS's TALKBACK_PAYLOAD_TYPE. */
 export const TALKBACK_PAYLOAD_TYPE = 110
@@ -153,13 +154,16 @@ export interface FfmpegVoiceRouteOptions {
   route: SpeakerRoute
   /** The route before this one, which must have let the camera's speaker go first. */
   after: Promise<void>
+  /** The SRTP master key and salt, base64; a new random one when left out, as it always is but in tests. */
+  srtpKey?: string
 }
 
 /**
  * A talker's voice through the camera's speaker, by the route the camera has: an FFmpeg with
  * returnAudioTarget, or a camera the plugin talks to itself through LiveTalkback, whose FFmpeg
- * starts once the camera's speaker is open. Either FFmpeg reads the voice as RTP on a port of this
- * machine, where each packet is sent as it comes, and those that come while it starts are kept.
+ * starts once the camera's speaker is open. Either FFmpeg reads the voice as SRTP on a port of this
+ * machine, where each packet is sent as it comes, from 127.0.0.1, and those that come while it
+ * starts are kept.
  */
 export class FfmpegVoiceRoute implements VoiceRoute {
   readonly closed: Promise<void>
@@ -173,8 +177,12 @@ export class FfmpegVoiceRoute implements VoiceRoute {
   private warmup?: NodeJS.Timeout
   private process?: ReturnAudioProcess
   private talkback?: LiveTalkback
+  private readonly srtpKey: string
+  private readonly srtp: SrtpSender
 
   constructor(private readonly options: FfmpegVoiceRouteOptions) {
+    this.srtpKey = options.srtpKey ?? newSrtpKey()
+    this.srtp = new SrtpSender(this.srtpKey)
     this.closed = new Promise((resolve) => {
       this.resolveClosed = resolve
     })
@@ -232,7 +240,7 @@ export class FfmpegVoiceRoute implements VoiceRoute {
       return
     }
     this.port = port
-    const sdp = talkbackRtpSdp(port)
+    const sdp = talkbackRtpSdp(port, this.srtpKey)
     const label = `${cameraName}] [Two-way`
     if (route.way === 'ffmpeg') {
       this.process = new ReturnAudioProcess({
@@ -274,12 +282,18 @@ export class FfmpegVoiceRoute implements VoiceRoute {
   }
 
   private send(packet: Buffer): void {
+    const protectedPacket = this.srtp.protect(packet)
+    if (!protectedPacket) {
+      return
+    }
     if (!this.socket) {
       this.socket = createSocket('udp4')
       this.socket.on('error', (error) => {
         this.options.log.debug(`Talking back: ${error.message}`, this.options.cameraName, this.options.videoConfig.debugReturn)
       })
+      // On this machine only, as FFmpeg listens: sends wait for the bind.
+      this.socket.bind(0, '127.0.0.1')
     }
-    this.socket.send(packet, this.port, '127.0.0.1')
+    this.socket.send(protectedPacket, this.port, '127.0.0.1')
   }
 }

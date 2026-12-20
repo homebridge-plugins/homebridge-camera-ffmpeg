@@ -514,7 +514,8 @@ describe('tiers of HomeKit\'s newer camera form', () => {
 describe('talking back to a camera in HomeKit\'s newer form', () => {
   async function started(videoConfig: Record<string, unknown>): Promise<Spawned> {
     const route = talkbackRoute({ videoConfig }) as any
-    void new FfmpegVoiceRoute({ cameraName: 'Cam', log, videoProcessor: '/usr/bin/ffmpeg', videoConfig, route, after: Promise.resolve() })
+    // A key of the test's, where each talker gets a random one.
+    void new FfmpegVoiceRoute({ cameraName: 'Cam', log, videoProcessor: '/usr/bin/ffmpeg', videoConfig, route, after: Promise.resolve(), srtpKey: Buffer.alloc(30, 7).toString('base64') })
     await vi.waitFor(() => expect(spawned).toHaveLength(1))
     return spawned[0]!
   }

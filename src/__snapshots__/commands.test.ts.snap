@@ -2075,7 +2075,7 @@ exports[`talking back to a camera in HomeKit's newer form > through a camera the
     "-loglevel",
     "level+verbose",
     "-protocol_whitelist",
-    "pipe,udp,rtp",
+    "pipe,udp,rtp,crypto",
     "-listen_timeout",
     "-1",
     "-localaddr",
@@ -2106,6 +2106,7 @@ c=IN IP4 127.0.0.1
 t=0 0
 m=audio 40000 RTP/AVP 110
 a=rtpmap:110 opus/48000/1
+a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH
 ",
 }
 `;
@@ -2115,7 +2116,7 @@ exports[`talking back to a camera in HomeKit's newer form > through returnAudioT
   "args": [
     "-hide_banner",
     "-protocol_whitelist",
-    "pipe,udp,rtp",
+    "pipe,udp,rtp,crypto",
     "-listen_timeout",
     "-1",
     "-localaddr",
@@ -2146,6 +2147,7 @@ c=IN IP4 127.0.0.1
 t=0 0
 m=audio 40000 RTP/AVP 110
 a=rtpmap:110 opus/48000/1
+a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH
 ",
 }
 `;
