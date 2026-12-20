@@ -23,11 +23,12 @@ import { talkbackRoute } from './config/talkback.js'
 import { checkCameras } from './config/validate.js'
 import { capabilitiesNotice, ffmpegCapabilities, knownCapabilities } from './ffmpeg/capabilities.js'
 import { probeFfmpeg } from './ffmpeg/probe.js'
+import { softwareVideoFilters, writtenVideoFilters } from './ffmpeg/videoFilters.js'
 import { FfmpegRun, killFfmpegAtExit, stopAllFfmpeg } from './ffmpegRunner.js'
 import { Logger } from './logger.js'
 import { ModernCamera } from './modern/camera.js'
 import { missingForModernCamera, modernHap } from './modern/gate.js'
-import { inUseMessage, refusalMessage, refusedByHapMessage, TALKBACK_NEEDS_FFMPEG_5, tierInUseMessage, tierProblemMessage, unsupportedMessage, VIDEO_FILTER_SNAPSHOTS_ONLY } from './modern/messages.js'
+import { inUseMessage, refusalMessage, refusedByHapMessage, TALKBACK_NEEDS_FFMPEG_5, tierInUseMessage, tierProblemMessage, unsupportedMessage, VIDEO_FILTER_NOT_APPLIED, VIDEO_FILTER_SNAPSHOTS_ONLY } from './modern/messages.js'
 import { mqttConnection } from './mqttConnection.js'
 import { OnvifSnapshotLookup, wantsOnvifSnapshot } from './onvif/snapshotLookup.js'
 import { mayCarryImage, postedJpeg, readBody } from './postedImage.js'
@@ -468,8 +469,9 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     for (const tier of plan.tiers) {
       this.log.info(tierInUseMessage(tier), name)
     }
-    if (cameraConfig.videoConfig?.videoFilter) {
-      this.log.warn(VIDEO_FILTER_SNAPSHOTS_ONLY, name)
+    const videoFilter = cameraConfig.videoConfig?.videoFilter
+    if (writtenVideoFilters(videoFilter)) {
+      this.log.warn(softwareVideoFilters(videoFilter) ? VIDEO_FILTER_SNAPSHOTS_ONLY : VIDEO_FILTER_NOT_APPLIED, name)
     }
     return camera
   }

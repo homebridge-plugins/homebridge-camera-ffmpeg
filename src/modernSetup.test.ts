@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ffmpegCapabilities, knownCapabilities } from './ffmpeg/capabilities.js'
 import { ModernCamera } from './modern/camera.js'
+import { VIDEO_FILTER_NOT_APPLIED, VIDEO_FILTER_SNAPSHOTS_ONLY } from './modern/messages.js'
 import { CAPABILITIES_WAIT, FfmpegPlatform } from './platform.js'
 
 // A camera that asks for HomeKit's newer form, set up by the platform on a real accessory: in that
@@ -226,6 +227,14 @@ describe('a camera that asks for HomeKit\'s newer form', () => {
       rmSync(home, { recursive: true, force: true })
     }
   }, 15_000)
+
+  it('warns that videoFilter is left out of live view and recordings, and of snapshots too for GPU filters, but not for none', async () => {
+    const { hap } = await hap24()
+    const warnings = (videoFilter: string): Array<unknown> => setUp(hap, camera({}, { videoFilter })).log.warn.mock.calls
+    expect(warnings('none')).toEqual([])
+    expect(warnings('none,hflip')).toEqual([[`[Porch] ${VIDEO_FILTER_SNAPSHOTS_ONLY}`]])
+    expect(warnings('drawbox=w=200:h=100:t=fill,scale_vaapi=w=1280:h=720')).toEqual([[`[Porch] ${VIDEO_FILTER_NOT_APPLIED}`]])
+  })
 
   it('stays in the standard form with the HAP-NodeJS Homebridge 2.5 brings, saying why', async () => {
     const { hap } = await homebridgeHap()

@@ -75,3 +75,6 @@ export function tierInUseMessage(tier: PlannedTier): string {
 
 /** That videoFilter changes only the snapshots of a camera whose tiers pass its video through. */
 export const VIDEO_FILTER_SNAPSHOTS_ONLY = 'videoFilter applies only to snapshots in HomeKit\'s newer form: the tiers pass the camera\'s video through as it is, so live view and recordings show what the filters crop, mask or turn as the camera sends it.'
+
+/** For a videoFilter with GPU filters, which snapshots leave out too. */
+export const VIDEO_FILTER_NOT_APPLIED = 'videoFilter applies nowhere in HomeKit\'s newer form: the tiers pass the camera\'s video through as it is, and snapshots leave out a videoFilter with GPU filters, so live view, recordings and snapshots show what the filters crop, mask or turn as the camera sends it.'

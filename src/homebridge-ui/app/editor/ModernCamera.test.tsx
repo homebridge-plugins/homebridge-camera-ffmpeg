@@ -228,8 +228,16 @@ describe('the HomeKit camera type on the Recording tab', () => {
     expect(shown.camera().homekitForm).toBe('modern')
     expect(need(t.videoFilter).className).toContain('cf-need-missing')
 
-    // Nothing to say without filters, or with only GPU filters, which snapshots leave out too.
-    for (const videoFilter of [undefined, 'none', 'scale_vaapi=w=1280:h=720']) {
+    // Filters that need the graphics chip apply nowhere: snapshots leave them out too.
+    const gpu = 'drawbox=x=0:y=0:w=200:h=100:color=black:t=fill,scale_vaapi=w=1280:h=720'
+    await visit([camera({}, { videoFilter: gpu })], runtime(true))
+    await previewed(MAIN, 'hevc', 2560, 1440, 20, 2900)
+    await page!.click(radio(t.modern)!)
+    expect(need(t.videoFilter).textContent).toContain(t.videoFilterNowhere(gpu))
+    expect(question()!.textContent).toContain(t.filtersNowhere(gpu))
+
+    // Nothing to say without filters.
+    for (const videoFilter of [undefined, '', 'none']) {
       await visit([camera({}, { videoFilter })], runtime(true))
       expect(need(t.videoFilter), String(videoFilter)).toBeUndefined()
       await previewed(MAIN, 'hevc', 2560, 1440, 20, 2900)
