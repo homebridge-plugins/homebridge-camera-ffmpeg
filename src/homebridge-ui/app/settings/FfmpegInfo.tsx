@@ -5,7 +5,7 @@ import type { Host } from '../host.js'
 
 import { useEffect, useState } from 'preact/hooks'
 
-import { HARDWARE_ENCODERS } from '../../../config/controls.js'
+import { HARDWARE_ENCODERS, hevcEncoders } from '../../../config/controls.js'
 import { FFMPEG_INFO_PATH } from '../../protocol.js'
 import { Icon } from '../icons.js'
 import { settingsText as t } from '../strings.js'
@@ -18,11 +18,16 @@ export function shortVersion(version: string): string {
   return /^n?(\d+\.\d+(?:\.\d+)?)/.exec(version)?.[1] ?? version
 }
 
-/** The encoders that matter to the plugin: its two sound formats, and graphics chips it has. */
+/**
+ * The encoders that matter to the plugin: its two sound formats, the graphics chips it has for
+ * H.264, and the H.265 encoders it has, by name, or that it has none.
+ */
 export function encoderSummary(encoders: ReadonlyArray<string>): Array<{ name: string, has: boolean }> {
   const sound = ['libfdk_aac', 'libopus'].map(encoder => ({ name: t.encoderNames[encoder]!, has: encoders.includes(encoder) }))
   const chips = HARDWARE_ENCODERS.filter(encoder => encoders.includes(encoder)).map(encoder => ({ name: t.encoderNames[encoder] ?? encoder, has: true }))
-  return [...sound, ...chips]
+  const hevc = hevcEncoders(encoders).map(encoder => t.encoderNames[encoder] ?? encoder)
+  const h265 = { name: hevc.length > 0 ? t.hevcEncoders(hevc.join(', ')) : t.hevc, has: hevc.length > 0 }
+  return [...sound, ...chips, h265]
 }
 
 /**

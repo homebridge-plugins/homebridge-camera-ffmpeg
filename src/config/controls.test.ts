@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { blockOf, CONTROLS, PLUGIN_CONTROLS, speakerOf, unknownSettings, useBuiltInTalkback } from './controls.js'
+import { parseEncoders } from '../ffmpeg/probe.js'
+import { blockOf, CONTROLS, hevcEncoders, PLUGIN_CONTROLS, speakerOf, unknownSettings, useBuiltInTalkback } from './controls.js'
 import { controlCameras as cameras, controlBlocks } from './controls.test.helper.js'
 import { changes } from './diff.js'
 import { cameraList, exportConfig, loadConfig, NEW_BLOCK } from './patch.js'
@@ -312,5 +313,18 @@ describe('talking back', () => {
   it('switches a script\'s speaker output to the built-in way, with only what differs', () => {
     const script = draftOf({ name: 'A', videoConfig: { source, returnAudioTarget: '-f mulaw http://admin:hunter2@192.0.2.72/ISAPI/System/TwoWayAudio/channels/1/audioData' } })
     expect(videoOf(useBuiltInTalkback(script, 0, { type: 'hikvision', host: '192.0.2.72' }))).toEqual({ source, talkback: { type: 'hikvision', host: '192.0.2.72' } })
+  })
+})
+
+describe('the H.265 encoders', () => {
+  it('are named graphics chips first, then libx265, and none where the FFmpeg has neither', () => {
+    // ffmpeg-for-homebridge 2.2.2 for macOS on Apple silicon.
+    expect(hevcEncoders(parseEncoders(readFileSync('src/ffmpeg/fixtures/encoders.txt', 'utf8')))).toEqual(['hevc_videotoolbox', 'libx265'])
+    // Its Linux builds: x86_64, and arm32v7, which has no libx265. hevc_v4l2m2m and hevc_amf are
+    // compiled in, but no Raspberry Pi encodes H.265 with V4L2, and the plugin does not drive AMF.
+    expect(hevcEncoders(['libx264', 'libx265', 'h264_v4l2m2m', 'hevc_v4l2m2m', 'h264_amf', 'hevc_amf'])).toEqual(['libx265'])
+    expect(hevcEncoders(['libx264', 'h264_v4l2m2m', 'hevc_v4l2m2m'])).toEqual([])
+    // A distribution's FFmpeg with Intel's encoders.
+    expect(hevcEncoders(['libx264', 'h264_vaapi', 'h264_qsv', 'hevc_qsv', 'hevc_vaapi'])).toEqual(['hevc_vaapi', 'hevc_qsv'])
   })
 })

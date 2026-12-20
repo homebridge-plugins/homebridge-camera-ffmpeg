@@ -94,6 +94,7 @@ const SAME_IN_EVERY_LANGUAGE = new Set([
   'settingsText.ffmpeg',
   'settingsText.ffmpegVersion',
   'settingsText.ffmpegNoVersion',
+  'settingsText.hevc',
   'snapshotText.size',
   'snapshotText.bytes',
   'previewText.decibels',

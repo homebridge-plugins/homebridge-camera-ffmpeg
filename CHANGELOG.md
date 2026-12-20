@@ -13,6 +13,10 @@ All notable changes to this project will be documented in this file. This projec
 * The warning that fetching a snapshot took 5 seconds or more is logged at most once every 5 minutes for each camera, and the others with debug. The Homebridge UI 5.31 asks for a snapshot of each camera on screen about every 15 seconds, which repeated it all day for a slow camera.
 * Live video is sent in packets no larger than the MTU the viewer asks for, such as 1200 bytes for the Homebridge UI's live view and, conventionally, 1228 for the Home app over IPv6. It used 1316 bytes, or `packetSize`, whatever was asked; a smaller `packetSize` still applies. The debug log names the MTU asked for.
 
+### Features
+
+* Plugin Settings names the H.265 encoders of the FFmpeg in use, beside its sound encoders and graphics chips: VideoToolbox, VAAPI or Quick Sync, then libx265 in software, or that it has none. HomeKit's newer camera form, for iOS 27, takes H.265 only, so this says what converting to it would cost on this computer. `hevc_v4l2m2m` is not named: FFmpeg's Linux builds include it, but no Raspberry Pi encodes H.265 with it.
+
 ### Bug Fixes
 
 * no FFmpeg outlives Homebridge or the plugin's child bridge: one still running when the process exits, such as one that was still connecting to the camera when it was asked to stop, is killed

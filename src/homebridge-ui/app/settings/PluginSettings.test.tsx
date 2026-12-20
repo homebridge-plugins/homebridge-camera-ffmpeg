@@ -142,13 +142,13 @@ describe('plugin Settings', () => {
         const typed = (body as { path: string }).path
         return typed === '/opt/missing'
           ? { ok: false, path: typed, bundled: false }
-          : { ok: true, path: typed || '/plugin/ffmpeg', bundled: typed === '', version: typed ? 'n7.1' : '8.0-homebridge-darwin-arm64', encoders: typed ? ['libx264', 'h264_vaapi'] : ['libfdk_aac', 'libopus', 'h264_videotoolbox'] }
+          : { ok: true, path: typed || '/plugin/ffmpeg', bundled: typed === '', version: typed ? 'n7.1' : '8.0-homebridge-darwin-arm64', encoders: typed ? ['libx264', 'h264_vaapi'] : ['libfdk_aac', 'libopus', 'libx264', 'h264_videotoolbox', 'libx265', 'hevc_videotoolbox'] }
       })
     })
     await page.click(page.button(text.pluginSettings)!)
     await settle()
     const info = (): string => page.root.querySelector('.cf-ffmpeg-info')?.textContent ?? ''
-    expect(info()).toBe(`FFmpeg 8.0AAC-ELD${t.hasEncoder}Opus${t.hasEncoder}VideoToolbox${t.hasEncoder}`)
+    expect(info()).toBe(`FFmpeg 8.0AAC-ELD${t.hasEncoder}Opus${t.hasEncoder}VideoToolbox${t.hasEncoder}H.265 (VideoToolbox, libx265)${t.hasEncoder}`)
     await page.click(switchFor(t.otherFfmpeg))
     await settle()
     expect(asked).toEqual([{ path: '' }])
@@ -157,7 +157,7 @@ describe('plugin Settings', () => {
     expect(info()).toBe(t.ffmpegChecking)
     await settle()
     expect(asked).toEqual([{ path: '' }, { path: '/opt/ffmpeg/bin/ffmpeg' }])
-    expect(info()).toBe(`FFmpeg 7.1AAC-ELD${t.lacksEncoder}Opus${t.lacksEncoder}VAAPI${t.hasEncoder}`)
+    expect(info()).toBe(`FFmpeg 7.1AAC-ELD${t.lacksEncoder}Opus${t.lacksEncoder}VAAPI${t.hasEncoder}H.265${t.lacksEncoder}`)
     await page.type(page.field(t.labels.ffmpegPath), '/opt/missing')
     await settle()
     expect(info()).toBe(t.ffmpegMissing('/opt/missing'))
