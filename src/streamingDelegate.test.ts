@@ -433,8 +433,8 @@ describe('streamingDelegate requests', () => {
     const delegate = new StreamingDelegate(log, { name: 'Test Camera', videoConfig: { source: '-i rtsp://camera/stream', vcodec: 'h264_vaapi', videoFilter: 'none,format=nv12|vaapi,hwupload' } }, api, hap, {} as any)
     const rotated = new StreamingDelegate(log, { name: 'Test Camera', videoConfig: { source: '-i rtsp://camera/stream', vcodec: 'h264_vaapi', videoFilter: 'transpose=1' } }, api, hap, {} as any)
 
-    expect((delegate as any).determineResolution({ width: 640, height: 360 }, true).snapFilter).toBe('')
-    expect((rotated as any).determineResolution({ width: 640, height: 360 }, true).snapFilter).toBe('transpose=1')
+    expect((delegate.snapshots as any).resolution({ width: 640, height: 360 }).snapFilter).toBe('')
+    expect((rotated.snapshots as any).resolution({ width: 640, height: 360 }).snapFilter).toBe('transpose=1')
   })
 
   it('gives up on a snapshot from a camera that stops answering, and tries again next time', async () => {
@@ -442,7 +442,7 @@ describe('streamingDelegate requests', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const delegate = new StreamingDelegate(log, cameraConfig, api, hap, {} as any)
 
-    const snapshot = delegate.fetchSnapshot()
+    const snapshot = delegate.snapshots.fetchSnapshot()
     const failed = expect(snapshot).rejects.toThrow(`within ${SNAPSHOT_TIMEOUT / 1000} seconds`)
     await vi.advanceTimersByTimeAsync(SNAPSHOT_TIMEOUT)
     expect(spawned[0].kill).toHaveBeenCalledWith('SIGKILL')
@@ -476,7 +476,7 @@ describe('streamingDelegate requests', () => {
     const slow = (): Array<unknown> => vi.mocked(log.warn).mock.calls.filter(([message]) => String(message).startsWith('Fetching snapshot took 6 seconds.'))
     // As the Homebridge UI asks, every 15 seconds.
     const fetch = async (): Promise<void> => {
-      await delegate.fetchSnapshot()
+      await delegate.snapshots.fetchSnapshot()
       vi.setSystemTime(Date.now() + 15000)
     }
 
@@ -504,7 +504,7 @@ describe('streamingDelegate requests', () => {
       })
     }
 
-    const resized = await delegate.resizeSnapshot(Buffer.from('original'), 'scale=640:360')
+    const resized = await delegate.snapshots.resizeSnapshot(Buffer.from('original'), 'scale=640:360')
 
     expect(resized.toString()).toBe('original')
   })
@@ -556,7 +556,7 @@ describe('snapshots from a plain URL', () => {
   }
 
   it('downloads the image directly, without FFmpeg', async () => {
-    const snapshot = await delegate(`${base}/snap.jpg`).fetchSnapshot()
+    const snapshot = await delegate(`${base}/snap.jpg`).snapshots.fetchSnapshot()
 
     expect(snapshot).toEqual(jpeg)
     expect(spawned).toHaveLength(0)
@@ -564,10 +564,10 @@ describe('snapshots from a plain URL', () => {
 
   it('uses FFmpeg for a URL with a password, and when a filter is set', () => {
     const withPassword = delegate('http://admin:secret@camera/snap.jpg')
-    expect(withPassword.snapshotSource()).toEqual({ ffmpegInput: '-i http://admin:secret@camera/snap.jpg' })
-    expect(delegate(`${base}/snap.jpg`).snapshotSource('hflip')).toEqual({ ffmpegInput: `-i ${base}/snap.jpg` })
-    expect(delegate(`-i ${base}/snap.jpg`).snapshotSource()).toEqual({ ffmpegInput: `-i ${base}/snap.jpg` })
-    expect(delegate(`${base}/snap.cgi?user=admin&pwd=secret`).snapshotSource()).toEqual({ url: `${base}/snap.cgi?user=admin&pwd=secret` })
+    expect(withPassword.snapshots.snapshotSource()).toEqual({ ffmpegInput: '-i http://admin:secret@camera/snap.jpg' })
+    expect(delegate(`${base}/snap.jpg`).snapshots.snapshotSource('hflip')).toEqual({ ffmpegInput: `-i ${base}/snap.jpg` })
+    expect(delegate(`-i ${base}/snap.jpg`).snapshots.snapshotSource()).toEqual({ ffmpegInput: `-i ${base}/snap.jpg` })
+    expect(delegate(`${base}/snap.cgi?user=admin&pwd=secret`).snapshots.snapshotSource()).toEqual({ url: `${base}/snap.cgi?user=admin&pwd=secret` })
   })
 
   it('refuses a page that is not an image, and does not cache the failure', async () => {
@@ -577,12 +577,12 @@ describe('snapshots from a plain URL', () => {
     }
     const camera = delegate(`${base}/snap.jpg`)
 
-    await expect(camera.fetchSnapshot()).rejects.toThrow('did not return an image (Content-Type: text/html)')
+    await expect(camera.snapshots.fetchSnapshot()).rejects.toThrow('did not return an image (Content-Type: text/html)')
     handler = (_request, response) => {
       response.writeHead(200, { 'Content-Type': 'application/octet-stream' })
       response.end(jpeg)
     }
-    expect(await camera.fetchSnapshot()).toEqual(jpeg)
+    expect(await camera.snapshots.fetchSnapshot()).toEqual(jpeg)
   })
 
   it('reports HTTP errors', async () => {
@@ -591,7 +591,7 @@ describe('snapshots from a plain URL', () => {
       response.end()
     }
 
-    await expect(delegate(`${base}/snap.jpg`).fetchSnapshot()).rejects.toThrow('HTTP status: 401')
+    await expect(delegate(`${base}/snap.jpg`).snapshots.fetchSnapshot()).rejects.toThrow('HTTP status: 401')
   })
 
   it('stops reading a response that never ends', async () => {
@@ -601,7 +601,7 @@ describe('snapshots from a plain URL', () => {
       response.on('close', () => clearInterval(timer))
     }
 
-    await expect(delegate(`${base}/video.mjpg`).fetchSnapshot()).rejects.toThrow('larger than 20 MB')
+    await expect(delegate(`${base}/video.mjpg`).snapshots.fetchSnapshot()).rejects.toThrow('larger than 20 MB')
   })
 
   it('gives up on a camera that answers too slowly', async () => {
@@ -611,7 +611,7 @@ describe('snapshots from a plain URL', () => {
     }
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 
-    const snapshot = delegate(`${base}/snap.jpg`).fetchSnapshot()
+    const snapshot = delegate(`${base}/snap.jpg`).snapshots.fetchSnapshot()
     const failed = expect(snapshot).rejects.toThrow(`within ${SNAPSHOT_TIMEOUT / 1000} seconds`)
     await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0), { timeout: 2000, interval: 10 })
     await vi.advanceTimersByTimeAsync(SNAPSHOT_TIMEOUT)
