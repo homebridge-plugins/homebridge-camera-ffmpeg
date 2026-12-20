@@ -499,6 +499,53 @@ export function snapshotFeed(input: string, filter?: string): Array<string> {
   ]
 }
 
+/** The bitrate of a tier's sound in HomeKit's newer camera form, in kbit/s: Opus, one channel. */
+export const TIER_SOUND_KBPS = 24
+
+/** One tier of HomeKit's newer camera form, made from the camera's own H.265, passed through. */
+export interface CopyTierRequest {
+  /** The camera's stream, as the config writes it. */
+  input: string
+  /** The video and the sound to take from it, as `mapvideo` and `mapaudio` say; the first of each without. */
+  mapvideo?: string
+  mapaudio?: string
+  /** The stream's frame rate, which sets how long each fragment is. */
+  fps: number
+  /** Whether the tier carries the camera's sound, which is encoded to Opus. */
+  sound: boolean
+  debug?: boolean
+}
+
+/**
+ * The output part of every tier's stream: fragmented MP4 on stdout, a fragment for each frame,
+ * each stating when it was written, which for a live camera is when its pictures were taken.
+ */
+export function tierOutput(fps: number): Array<string> {
+  return ['-f', 'mp4', '-movflags', 'empty_moov+default_base_moof', '-frag_duration', `${Math.max(1, Math.floor(1_000_000 / fps))}`, '-write_prft', 'wallclock', 'pipe:1']
+}
+
+/** A tier passed through from the camera: its H.265 as it is, and its sound as Opus, or none. */
+export function copyTier(request: CopyTierRequest): Array<string> {
+  return [
+    ...splitArgs(request.input),
+    '-hide_banner',
+    '-nostats',
+    '-loglevel',
+    `level${request.debug ? '+verbose' : ''}`,
+    '-map',
+    request.mapvideo || '0:v:0',
+    '-codec:v',
+    'copy',
+    // Without mapaudio, a camera that sends no sound gives a tier without it, which HomeKit takes.
+    ...(request.sound
+      ? ['-map', request.mapaudio || '0:a:0?', '-codec:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20', '-ar', '48000', '-ac', '1', '-b:a', `${TIER_SOUND_KBPS * 1000}`]
+      : ['-an']),
+    '-sn',
+    '-dn',
+    ...tierOutput(request.fps),
+  ]
+}
+
 /** A snapshot on stdin resized to stdout. */
 export function resizeSnapshot(resizeFilter?: string): Array<string> {
   return ['-i', 'pipe:', '-frames:v', '1', ...(resizeFilter ? ['-filter:v', resizeFilter] : []), '-f', 'image2', '-']

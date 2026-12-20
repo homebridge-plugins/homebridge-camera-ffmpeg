@@ -19,12 +19,17 @@ export const MAX_ERROR_LINES = 5
  * only when FFmpeg stops on its own. A bad connection can cause one per frame, so the first few
  * are kept, and the exit message quotes the last one.
  */
-class StderrLog {
+export class StderrLog {
   private readonly held: Array<string> = []
   private count = 0
   private last?: string
 
   constructor(private readonly label: string, private readonly log: Logger, private readonly debug: boolean, private readonly debugName: string) {}
+
+  /** FFmpeg's last error message, without its level. */
+  get lastError(): string | undefined {
+    return this.last
+  }
 
   line(line: string): void {
     if (/\[(?:panic|fatal|error)\]/.test(line)) {

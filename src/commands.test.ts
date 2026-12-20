@@ -5,8 +5,10 @@ import { PassThrough } from 'node:stream'
 import { AudioRecordingCodecType, AudioStreamingCodecType, H264Level, H264Profile } from 'homebridge'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { plannedTiers } from './config/modernForm.js'
 import { testTone, testToneG711 } from './ffmpeg/args.js'
 import { previewCommand, previewVideoOutput } from './ffmpeg/preview.js'
+import { copyTierCommand, FfmpegTierSource } from './modern/tierSource.js'
 import { FfmpegPlatform } from './platform.js'
 import { PreBuffer } from './prebuffer.js'
 import { RecordingDelegate } from './recordingDelegate.js'
@@ -433,5 +435,37 @@ describe('preview', () => {
 
   it('what HomeKit gets with the camera\'s H.265 copied, for a browser that decodes it', () => {
     expect(previewCommand({ source, vcodec: 'copy', audio: true, acodec: 'libopus' }, { mode: 'homekit', simulate: 'away', format: 'h265' })).toMatchSnapshot()
+  })
+})
+
+describe('tiers of HomeKit\'s newer camera form', () => {
+  const videoConfig = {
+    source: '-rtsp_transport tcp -i rtsp://user:pass@192.0.2.10/main',
+    subSource: '-rtsp_transport tcp -i rtsp://user:pass@192.0.2.10/sub',
+    mapvideo: '0:1',
+    mapaudio: '0:2',
+    tiers: [
+      { stream: 'source', codec: 'hevc', width: 1920, height: 1080, fps: 20, bitrate: 1800 },
+      { stream: 'subSource', codec: 'hevc', width: 640, height: 360, fps: 15, bitrate: 180 },
+    ],
+  } as any
+
+  function started(config: Record<string, unknown>, index: number, sound: boolean): Array<string> {
+    const tier = plannedTiers({ videoConfig: config }).tiers[index]!
+    const source = new FfmpegTierSource({ cameraName: 'Cam', log, videoProcessor: '/usr/bin/ffmpeg', tier, command: copyTierCommand(config, tier) })
+    source.start({ tier: { sound }, reason: 'view', defer: vi.fn(), write: vi.fn(), fail: vi.fn() } as any)
+    return spawned.at(-1)!.args
+  }
+
+  it('a tier passed through from the main stream, with its maps and the sound as Opus', () => {
+    expect(started({ ...videoConfig, audio: true }, 0, true)).toMatchSnapshot()
+  })
+
+  it('a tier passed through from the small stream, with the sound and without it', () => {
+    expect([started({ ...videoConfig, audio: true }, 1, true), started({ ...videoConfig, audio: true }, 1, false)]).toMatchSnapshot()
+  })
+
+  it('a camera without sound, with debug', () => {
+    expect(started({ ...videoConfig, debug: true }, 0, true)).toMatchSnapshot()
   })
 })
