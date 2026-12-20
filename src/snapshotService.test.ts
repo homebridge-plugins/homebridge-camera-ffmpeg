@@ -345,25 +345,24 @@ describe('the snapshot feed', () => {
     expect(feeds()).toHaveLength(1)
   })
 
-  it('gives way to the size the Homebridge UI asks for, once requests for another size stop', async () => {
+  it('takes a request without a reason of another size for the Home app\'s: fetched each time, and starting no feed', async () => {
     const snapshots = service()
-    // Two requests without a reason for a larger size, from elsewhere, start a feed of that size.
-    await ask(snapshots, { width: 1280, height: 720 })
-    await wait(15000)
-    await ask(snapshots, { width: 1280, height: 720 })
-    expect(feeds()).toHaveLength(1)
-    expect(feeds()[0]!.args.join(' ')).toContain('min(1280,iw)')
-
-    // The UI's requests are fetched meanwhile, and do not keep that feed going.
-    for (let poll = 0; poll < 3; poll++) {
+    // The Home app may give no reason for a camera that does not record; it asks for other sizes than the UI's 640x360.
+    for (let poll = 0; poll < 4; poll++) {
+      expect((await ask(snapshots, { width: 1280, height: 720 })).toString()).toContain('min(1280,iw)')
       await wait(15000)
-      expect((await ask(snapshots)).toString()).toBe(`resize ${scale}`)
     }
-    expect(quit(feeds()[0]!)).toBe(true)
-    expect(feeds()).toHaveLength(2)
-    expect(feeds()[1]!.args.join(' ')).toContain('min(640,iw)')
+    expect(feeds()).toHaveLength(0)
+
+    // The UI's requests still start the feed, and a request of another size still gets a fetched snapshot.
+    await ask(snapshots)
     await wait(15000)
+    await ask(snapshots)
+    expect(feeds()).toHaveLength(1)
+    expect(feeds()[0]!.args.join(' ')).toContain('min(640,iw)')
+    await wait(4000)
     expect(await ask(snapshots)).toEqual(jpeg('picture'))
+    expect((await ask(snapshots, { width: 1280, height: 720 })).toString()).toContain('min(1280,iw)')
   })
 
   it('stops 45 seconds after the last request without a reason, and at shutdown', async () => {
