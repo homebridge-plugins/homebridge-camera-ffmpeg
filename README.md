@@ -27,6 +27,8 @@ Brings IP cameras, doorbells, USB cameras and anything else FFmpeg can read to t
 - A camera FFmpeg can read: RTSP, HTTP, a USB camera or a file.
 - For recording: a home hub (an Apple TV or a HomePod) and an iCloud+ plan.
 
+[Requirements](https://homebridge-plugins.github.io/homebridge-camera-ffmpeg/requirements/) lists what each feature needs, such as HomeKit's newer camera form, and what happens without it.
+
 ## Install
 
 In the [Homebridge UI](https://github.com/homebridge/homebridge-config-ui-x), open **Plugins**, search for **Homebridge Camera FFmpeg** and install `@homebridge-plugins/homebridge-camera-ffmpeg`. The old, unscoped `homebridge-camera-ffmpeg` package no longer gets updates.

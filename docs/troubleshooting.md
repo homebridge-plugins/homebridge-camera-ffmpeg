@@ -113,6 +113,8 @@ PLAY TEST TONE, through a camera speaker the plugin talks to itself:
 
 The log says so in one line, with the camera's name and the kind of failure, and the live view goes on without talking back: `unreachable` (nothing answered, or the connection broke), `timeout` (the camera did not answer in time), `auth` (the camera refused the user name or password) or `unsupported` (the camera does not take talking back this way, as for the test tone above). A TP-Link camera that drops the connection is connected again, and the log says so once. Only one viewer talks at a time; a second live view at the same time has no microphone. Turn on Log FFmpeg output for talk-back (`debugReturn`) on the Advanced tab to see each step.
 
+In the standard form, the FFmpeg of `returnAudioTarget` stops when no sound comes from HomeKit for a while: about 20 seconds after it starts when none has come yet, and about 10 seconds after the last sound. That is FFmpeg's own default for RTP described by SDP, the same from FFmpeg 4.4 to 9.1. The live view goes on. In HomeKit's newer form there is no such limit: the FFmpeg of a viewer's voice runs until that viewer lets the speaker go.
+
 TEST CONNECTION, for the MQTT broker:
 
 - "Nothing answered at …": check the address and port, and that the broker is running.
