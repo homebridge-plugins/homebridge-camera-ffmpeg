@@ -113,7 +113,7 @@ export const cameraTabText = {
   setUpFrom: (model: string) => `Set up from: ${model}`,
   sourceMissing: 'Enter the camera\'s stream address.',
   smallStream: 'This camera also has a smaller stream',
-  smallStreamHint: 'Used for video motion analysis. It needs far less CPU than the main stream.',
+  smallStreamHint: 'Used for video motion analysis and the snapshots of the Homebridge UI\'s camera tiles. It needs far less CPU than the main stream.',
   smallStreamAddress: 'Small stream address',
   homeApp: 'Shown in the Home app',
   homeAppHint: 'Empty fields show what the plugin shows by default.',

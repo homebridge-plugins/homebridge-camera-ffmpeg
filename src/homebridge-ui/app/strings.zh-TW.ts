@@ -83,7 +83,7 @@ export const zhTW: Translation = {
     setUpFrom: model => `依型號設定：${model}`,
     sourceMissing: '請輸入攝影機的串流位址。',
     smallStream: '這台攝影機另有較小的子串流',
-    smallStreamHint: '用於視訊動作分析，所需的 CPU 遠少於主串流。',
+    smallStreamHint: '用於視訊動作分析，以及 Homebridge UI 中攝影機的快照，所需的 CPU 遠少於主串流。',
     smallStreamAddress: '子串流位址',
     homeApp: '在「家庭」App 中顯示的資訊',
     homeAppHint: '欄位留空時，顯示外掛程式的預設值。',

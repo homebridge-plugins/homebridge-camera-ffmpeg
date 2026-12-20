@@ -152,7 +152,7 @@
                 "title": "Sub Stream Source",
                 "type": "string",
                 "placeholder": "-rtsp_transport tcp -i rtsp://username:password@example.com:554/sub",
-                "description": "FFmpeg options for the camera's lower resolution stream. FFmpeg Motion Detection uses it. Same syntax as 'source'."
+                "description": "FFmpeg options for the camera's lower resolution stream. FFmpeg Motion Detection and the snapshots of the Homebridge UI's camera tiles use it. Same syntax as 'source'."
               },
               "stillImageSource": {
                 "title": "Still Image Source",
