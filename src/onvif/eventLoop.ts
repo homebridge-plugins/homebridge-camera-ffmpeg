@@ -39,6 +39,8 @@ export interface EventLoopOptions {
   onEvents: (messages: Array<CameraEventMessage>) => void
   /** Each change of state, with the failure behind a loss. */
   onState?: (state: EventLoopState, failure?: OnvifFailure) => void
+  /** Each time the loop signed in to the camera. */
+  onConnected?: () => void
   /** A clock that only goes forward, in milliseconds; for the tests. */
   now?: () => number
   /** For the jitter; for the tests. */
@@ -188,6 +190,9 @@ export class EventLoop {
             return
           }
           this.connection = connection
+          try {
+            this.options.onConnected?.()
+          } catch {}
         }
         if (!this.connection.session.services.events) {
           this.setState('no-events')

@@ -245,6 +245,20 @@ describe('the event loop', () => {
     expect(camera.log).toContain('pull 2 60000 100')
   })
 
+  it('says each time it signed in', async () => {
+    const camera = fakeCamera()
+    camera.connectErrors.push(new OnvifFailure('unreachable', 'Nothing answered.'))
+    camera.script.push(failNow('unreachable'))
+    const onConnected = vi.fn()
+    listen(camera, { onConnected })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(onConnected).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(onConnected).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(onConnected).toHaveBeenCalledTimes(2)
+  })
+
   it('waits 10 minutes after the camera refused the password, as cameras lock out', async () => {
     const camera = fakeCamera()
     camera.connectErrors.push(new OnvifFailure('auth', 'The camera refused the user name or password.'))

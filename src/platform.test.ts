@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process, { execPath } from 'node:process'
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import { CameraSnapshot } from './cameraSnapshot.js'
 import { killAllFfmpeg } from './ffmpegRunner.js'
@@ -628,6 +628,37 @@ describe('the snapshot address cameras give through ONVIF', () => {
     await vi.waitFor(() => expect(log.info).toHaveBeenCalledWith('[Front Door] Could not take the camera\'s snapshot address from ONVIF (Nothing answered at 192.0.2.40). Trying again in 1 minute.'))
     shutdown()
     expect(onvifConnect).toHaveBeenCalledTimes(1)
+  })
+
+  it('is asked of a camera that also listens to its events after the event source signed in, and not after a refused password', async () => {
+    const both = { ...camera, motion: true, onvif: { address, username: 'admin', password: 'S3ntinel', events: true } }
+    const unreachable = onvifConnect.getMockImplementation()!
+    onTestFinished(() => void onvifConnect.mockImplementation(unreachable))
+    const targets: Array<string> = []
+    let answer!: () => void
+    onvifConnect.mockImplementation(async () => {
+      targets.push('connect')
+      await new Promise<void>(resolve => (answer = resolve))
+      throw new OnvifFailure('unreachable', 'Nothing answered at 192.0.2.40.')
+    })
+    const first = launch(both)
+    await vi.waitFor(() => expect(targets).toHaveLength(1))
+    // One sign-in at a time: the lookup waits for the event source's.
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(targets).toHaveLength(1)
+    answer()
+    await vi.waitFor(() => expect(targets).toHaveLength(2))
+    answer()
+    first.shutdown()
+
+    onvifConnect.mockClear()
+    onvifConnect.mockImplementation(async () => {
+      throw new OnvifFailure('auth', 'The camera refused the user name or password.')
+    })
+    const second = launch(both)
+    await vi.waitFor(() => expect(second.log.info).toHaveBeenCalledWith('[Front Door] The camera refused the ONVIF user name or password, so its snapshot address is not asked for, and snapshots come from the video. The plugin asks again when Homebridge restarts.'))
+    expect(onvifConnect).toHaveBeenCalledTimes(1)
+    second.shutdown()
   })
 
   it('is not asked of a camera with a stillImageSource, nor of one that says to ignore it', async () => {

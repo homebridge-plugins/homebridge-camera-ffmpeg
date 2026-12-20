@@ -2,6 +2,7 @@ import type { Logger } from '../logger.js'
 import type { FakeSnapshotCamera } from '../snapshotServer.test.helper.js'
 import type { OnvifClient } from './client.js'
 import type { FakeDevice } from './fakeDevice.test.helper.js'
+import type { OnvifSignIn } from './snapshotLookup.js'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -193,6 +194,51 @@ describe('the snapshot address a camera gives through ONVIF', () => {
     await lookup.stop()
     await vi.advanceTimersByTimeAsync(10 * LOOKUP_RETRY)
     expect(connect).toHaveBeenCalledTimes(2)
+  })
+
+  it('is asked of a camera that listens to its ONVIF events only after its event source signed in, and not after a refused password', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const started = (signIn?: OnvifSignIn) => {
+      const connect = vi.fn(async () => {
+        throw new OnvifFailure('unreachable', 'Nothing answered.')
+      })
+      let settle!: (signIn: OnvifSignIn) => void
+      const { snapshots, config } = camera()
+      const lookup = new OnvifSnapshotLookup({ camera: config, client: { check: vi.fn(), connect }, snapshot: snapshots.camera, log, afterSignIn: new Promise(resolve => (settle = resolve)) })
+      lookups.push(lookup)
+      lookup.start()
+      if (signIn) {
+        settle(signIn)
+      }
+      return { connect, settle, lookup }
+    }
+
+    const waiting = started()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(waiting.connect).not.toHaveBeenCalled()
+    waiting.settle('signed-in')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(waiting.connect).toHaveBeenCalledTimes(1)
+
+    // A camera that could not be reached is asked as before, which tries again by itself.
+    const failed = started('failed')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(failed.connect).toHaveBeenCalledTimes(1)
+
+    vi.mocked(log.info).mockClear()
+    const refused = started('refused')
+    const stopped = started('stopped')
+    await vi.advanceTimersByTimeAsync(60 * LOOKUP_RETRY)
+    expect(refused.connect).not.toHaveBeenCalled()
+    expect(stopped.connect).not.toHaveBeenCalled()
+    expect(vi.mocked(log.info).mock.calls).toEqual([['The camera refused the ONVIF user name or password, so its snapshot address is not asked for, and snapshots come from the video. The plugin asks again when Homebridge restarts.', 'Porch']])
+
+    // Nor once Homebridge shuts down while it waits.
+    const shutDown = started()
+    await shutDown.lookup.stop()
+    shutDown.settle('signed-in')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(shutDown.connect).not.toHaveBeenCalled()
   })
 
   it('is not asked again of a camera that refuses the sign-in, which might lock its account', async () => {

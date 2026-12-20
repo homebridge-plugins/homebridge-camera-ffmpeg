@@ -86,9 +86,20 @@ describe('the ONVIF event source', () => {
     // A repeated state never rings, and a second press within 5 s is the same press.
     expect(rings).toHaveLength(1)
 
+    expect(await source.signedIn).toBe('signed-in')
     await source.stop()
     expect(device.pullPoints()).toBe(0)
     expect(lines.join('\n')).not.toContain(PASSWORD)
+  })
+
+  it('says how its first sign-in went, for the camera\'s snapshot lookup to wait for', async () => {
+    const device = await fake([CELL])
+    expect(await run({ name: 'Porch', motion: true, onvif: linked(device, { password: 'wrong-Secret' }) }).source.signedIn).toBe('refused')
+    // Nothing answers on port 9 of this computer.
+    expect(await run({ name: 'Porch', motion: true, onvif: linked(device, { address: 'http://127.0.0.1:9/onvif/device_service' }) }).source.signedIn).toBe('failed')
+    const { source } = run({ name: 'Porch', motion: true, onvif: linked(device) })
+    await source.stop()
+    expect(await source.signedIn).toBe('stopped')
   })
 
   it('uses the most reliable motion topic the camera offers when the config names none', async () => {

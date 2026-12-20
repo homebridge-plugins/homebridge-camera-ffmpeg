@@ -7,8 +7,10 @@
  * A camera that cannot be reached, or whose picture could not be fetched, is asked again later,
  * waiting twice as long each time. A camera that gives no address, one whose address is not a
  * JPEG, and one that refuses the user name or password, is not asked again until Homebridge
- * restarts: a sign-in that keeps failing can lock the camera's account, which its stream uses too. `stillImageSource` always comes first, and `onvif.ignoreSnapshot`
- * turns the lookup off for a camera whose own picture is wrong.
+ * restarts: a sign-in that keeps failing can lock the camera's account, which its stream uses too.
+ * For the same reason, a camera that also listens to its ONVIF events is asked only after its event
+ * source signed in, and not at all when that sign-in was refused. `stillImageSource` always comes
+ * first, and `onvif.ignoreSnapshot` turns the lookup off for a camera whose own picture is wrong.
  */
 import type { CameraSnapshot } from '../cameraSnapshot.js'
 import type { OnvifClient } from './client.js'
@@ -109,12 +111,25 @@ function minutes(milliseconds: number): string {
   return count === 1 ? '1 minute' : `${count} minutes`
 }
 
+/**
+ * How the camera's ONVIF event source's first sign-in went: signed in; failed otherwise than by a
+ * refused password, such as a camera that could not be reached; refused the password; or the source
+ * stopped first.
+ */
+export type OnvifSignIn = 'signed-in' | 'failed' | 'refused' | 'stopped'
+
 export interface OnvifSnapshotLookupOptions {
   camera: OnvifSnapshotCamera
   client: OnvifClient
   snapshot: CameraSnapshot
   log: SnapshotLookupLog
   debug?: boolean
+  /**
+   * For a camera that also listens to its ONVIF events: how the event source's first sign-in went.
+   * The lookup waits for it, so that the camera is not signed in to twice at once, and does not
+   * ask at all once it refused the password.
+   */
+  afterSignIn?: Promise<OnvifSignIn>
 }
 
 export class OnvifSnapshotLookup {
@@ -125,9 +140,20 @@ export class OnvifSnapshotLookup {
 
   constructor(private readonly options: OnvifSnapshotLookupOptions) {}
 
-  /** Asks the camera, in the background. */
+  /** Asks the camera, in the background; after the event source's first sign-in when there is one. */
   start(): void {
-    this.schedule(0)
+    const after = this.options.afterSignIn
+    if (!after) {
+      this.schedule(0)
+      return
+    }
+    void after.then((signIn) => {
+      if (signIn === 'refused') {
+        this.refused('The camera refused the ONVIF user name or password, so its snapshot address is not asked for, and snapshots come from the video. The plugin asks again when Homebridge restarts.')
+      } else if (signIn !== 'stopped') {
+        this.schedule(0)
+      }
+    })
   }
 
   /** Asks no more, when Homebridge shuts down. */
@@ -166,9 +192,9 @@ export class OnvifSnapshotLookup {
   }
 
   /** Asks no more, for a camera that refused the sign-in: once more might lock its account. */
-  private refused(): void {
+  private refused(message = 'The camera refused the ONVIF user name or password for its snapshot address, so snapshots come from the video. The plugin asks again when Homebridge restarts.'): void {
     if (!this.stopped) {
-      this.options.log.info('The camera refused the ONVIF user name or password for its snapshot address, so snapshots come from the video. The plugin asks again when Homebridge restarts.', this.options.camera.name)
+      this.options.log.info(message, this.options.camera.name)
     }
   }
 

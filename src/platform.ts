@@ -886,8 +886,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       }
     }
 
-    this.startOnvifEvents()
-    this.startOnvifSnapshots()
+    this.startOnvif()
 
     if (this.config.mqtt) {
       this.connectMqtt().catch((error: Error) => {
@@ -999,51 +998,40 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
    * FFmpeg is asked for its version and encoders first; what it does not answer is left out.
    */
   /**
-   * Listens to the ONVIF events of each camera that asks for them. The ONVIF library is loaded only
-   * then: a config without them runs as it did before.
+   * Listens to the ONVIF events of each camera that asks for them, and asks each camera linked to
+   * ONVIF without a stillImageSource for its snapshot address, in the background: see
+   * OnvifEventSource and OnvifSnapshotLookup. The ONVIF library is loaded only then: a config
+   * without them runs as it did before. A camera that does both is asked for its snapshot address
+   * after its event source signed in, so that it is not signed in to twice at once, and not at all
+   * when it refused the password, so that a wrong one is not tried twice.
    */
-  private startOnvifEvents(): void {
-    const wanting = this.accessories.flatMap((accessory) => {
+  private startOnvif(): void {
+    const listening = this.accessories.flatMap((accessory) => {
       const cameraConfig = this.cameraConfigs.get(accessory.UUID)
       return cameraConfig && wantsOnvifEvents(cameraConfig) ? [{ accessory, cameraConfig }] : []
     })
-    if (wanting.length === 0) {
-      return
-    }
-    import('./onvif/adapter.js').then(({ onvifClient }) => {
-      if (this.shuttingDown) {
-        return
-      }
-      const store = this.provenStore()
-      for (const { accessory, cameraConfig } of wanting) {
-        const source = new OnvifEventSource({ camera: cameraConfig, events: this.cameraEvents(accessory), client: onvifClient, store, log: this.log })
-        this.eventSources.push(source)
-        source.start()
-      }
-    }).catch((error: Error) => {
-      this.log.error(`Could not load the ONVIF client: ${error.message}`)
-    })
-  }
-
-  /**
-   * Asks each camera linked to ONVIF without a stillImageSource for its snapshot address, in the
-   * background: see OnvifSnapshotLookup. The ONVIF library is loaded only then.
-   */
-  private startOnvifSnapshots(): void {
-    const wanting = this.accessories.flatMap((accessory) => {
+    const looking = this.accessories.flatMap((accessory) => {
       const cameraConfig = this.cameraConfigs.get(accessory.UUID)
       const delegate = this.delegates.get(accessory.UUID)
-      return cameraConfig && delegate && wantsOnvifSnapshot(cameraConfig) ? [{ cameraConfig, delegate }] : []
+      return cameraConfig && delegate && wantsOnvifSnapshot(cameraConfig) ? [{ accessory, cameraConfig, delegate }] : []
     })
-    if (wanting.length === 0) {
+    if (listening.length === 0 && looking.length === 0) {
       return
     }
     import('./onvif/adapter.js').then(({ onvifClient }) => {
       if (this.shuttingDown) {
         return
       }
-      for (const { cameraConfig, delegate } of wanting) {
-        const lookup = new OnvifSnapshotLookup({ camera: cameraConfig, client: onvifClient, snapshot: delegate.snapshots.camera, log: this.log, debug: cameraConfig.videoConfig?.debug })
+      const signIns = new Map<string, OnvifEventSource['signedIn']>()
+      const store = listening.length > 0 ? this.provenStore() : undefined
+      for (const { accessory, cameraConfig } of listening) {
+        const source = new OnvifEventSource({ camera: cameraConfig, events: this.cameraEvents(accessory), client: onvifClient, store: store!, log: this.log })
+        this.eventSources.push(source)
+        signIns.set(accessory.UUID, source.signedIn)
+        source.start()
+      }
+      for (const { accessory, cameraConfig, delegate } of looking) {
+        const lookup = new OnvifSnapshotLookup({ camera: cameraConfig, client: onvifClient, snapshot: delegate.snapshots.camera, log: this.log, debug: cameraConfig.videoConfig?.debug, afterSignIn: signIns.get(accessory.UUID) })
         this.snapshotLookups.push(lookup)
         lookup.start()
       }

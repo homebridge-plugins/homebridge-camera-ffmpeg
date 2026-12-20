@@ -10,6 +10,7 @@
 import type { OnvifClient, OnvifFailure } from '../onvif/client.js'
 import type { EventLoopState } from '../onvif/eventLoop.js'
 import type { CameraEventMessage } from '../onvif/match.js'
+import type { OnvifSignIn } from '../onvif/snapshotLookup.js'
 import type { OnvifTopicRule } from '../onvif/topics.js'
 import type { CameraEvents, EventSource } from './cameraEvents.js'
 import type { MotionEndMode, ProvenStore } from './motionEnd.js'
@@ -66,6 +67,12 @@ export class OnvifEventSource implements EventSource {
   private rules: { motion?: Array<OnvifTopicRule>, doorbell?: Array<OnvifTopicRule> }
   private readonly lastPress = new Map<number, number>()
   private listened = false
+  private settleSignIn?: (signIn: OnvifSignIn) => void
+  /**
+   * How the first sign-in went, for the snapshot lookup of the same camera to wait for: see
+   * OnvifSignIn.
+   */
+  readonly signedIn = new Promise<OnvifSignIn>(resolve => (this.settleSignIn = resolve))
 
   constructor(private readonly options: OnvifEventSourceOptions) {
     const onvif = section(options.camera.onvif)
@@ -93,7 +100,13 @@ export class OnvifEventSource implements EventSource {
       },
       onEvents: messages => this.handle(messages),
       onState: (state, failure) => this.changed(state, failure),
+      onConnected: () => this.signIn('signed-in'),
     })
+  }
+
+  private signIn(signIn: OnvifSignIn): void {
+    this.settleSignIn?.(signIn)
+    this.settleSignIn = undefined
   }
 
   start(): void {
@@ -130,7 +143,12 @@ export class OnvifEventSource implements EventSource {
         this.listened = true
         break
       case 'lost':
+        this.signIn(failure?.kind === 'auth' ? 'refused' : 'failed')
         log.warn(`Lost the camera's ONVIF events: ${why} Trying again.`, events.name)
+        break
+      case 'stopped':
+        this.signIn('stopped')
+        log.debug(`ONVIF events: ${state}.`, events.name)
         break
       case 'no-events':
         log.warn('The camera offers no ONVIF events, so its own motion detection and doorbell are not used.', events.name)
