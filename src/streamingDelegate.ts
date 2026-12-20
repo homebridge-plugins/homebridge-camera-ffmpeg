@@ -1,4 +1,5 @@
 import type { Socket } from 'node:dgram'
+import type { NetworkInterfaceInfo } from 'node:os'
 
 import type { API, AudioRecordingCodec, CameraController, CameraControllerOptions, CameraStreamingDelegate, HAP, PlatformAccessory, PrepareStreamCallback, PrepareStreamRequest, PrepareStreamResponse, SnapshotRequest, SnapshotRequestCallback, StartStreamRequest, StreamingRequest, StreamRequestCallback } from 'homebridge'
 
@@ -8,7 +9,8 @@ import type { CameraConfig, PickPortOptions, SessionInfo, VideoConfig } from './
 
 import { Buffer } from 'node:buffer'
 import { createSocket } from 'node:dgram'
-import { isIP } from 'node:net'
+import { BlockList, isIP } from 'node:net'
+import { networkInterfaces } from 'node:os'
 
 import { APIEvent, AudioRecordingCodecType, AudioRecordingSamplerate, AudioStreamingCodecType, AudioStreamingSamplerate, StreamRequestTypes } from 'homebridge'
 import { pickPort } from 'pick-port'
@@ -39,6 +41,35 @@ export function isControllerAddress(address: unknown): address is string {
     // eslint-disable-next-line no-control-regex
     && !/[\s\x00-\x1F\x7F]/.test(address)
     && isIP(address) !== 0
+}
+
+/**
+ * Whether HomeKit asks for a live view to this machine itself: the Homebridge UI's live view, which
+ * the UI's own server receives here, or any other HAP client on this machine, such as the Home app
+ * on the Mac that runs Homebridge. A home hub, iPhone or iPad elsewhere never is. Loopback
+ * addresses count, and an IPv4 address also in its IPv4-mapped IPv6 form.
+ */
+export function isOwnAddress(address: string, interfaces: NodeJS.Dict<Array<NetworkInterfaceInfo>> = networkInterfaces()): boolean {
+  const [plain, zone] = address.split('%')
+  const family = isIP(plain)
+  if (family === 0) {
+    return false
+  }
+  const own = new BlockList()
+  own.addSubnet('127.0.0.0', 8, 'ipv4')
+  own.addAddress('::1', 'ipv6')
+  for (const [name, infos] of Object.entries(interfaces)) {
+    for (const info of infos ?? []) {
+      const [ownAddress] = info.address.split('%')
+      const ownFamily = isIP(ownAddress)
+      // A link-local address with a zone is this machine's only on that interface.
+      if (ownFamily === 0 || (zone && ownFamily === 6 && /^fe[89ab]/i.test(ownAddress) && name !== zone)) {
+        continue
+      }
+      own.addAddress(ownAddress, ownFamily === 6 ? 'ipv6' : 'ipv4')
+    }
+  }
+  return own.check(plain, family === 6 ? 'ipv6' : 'ipv4')
 }
 
 export interface ActiveSession {
@@ -287,6 +318,9 @@ export class StreamingDelegate implements CameraStreamingDelegate {
   private startStream(request: StartStreamRequest, callback: StreamRequestCallback): void {
     const sessionInfo = this.pendingSessions.get(request.sessionID)
     if (sessionInfo) {
+      // Such a viewer, the Homebridge UI's live view in the first place, sends no sound to the
+      // camera. It does not take the camera's speaker from a Home app that may want it later.
+      const ownMachine = isOwnAddress(sessionInfo.address)
       const video = args.liveVideo(this.videoConfig, {
         width: request.video.width,
         height: request.video.height,
@@ -296,7 +330,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
 
       this.log.debug(`Video stream requested: ${request.video.width} x ${request.video.height}, ${request.video.fps} fps, ${request.video.max_bit_rate} kbps, MTU ${request.video.mtu}`, this.cameraName, this.videoConfig.debug)
       this.log.info(`Starting video stream: ${video.width > 0 ? video.width : 'native'} x ${video.height > 0 ? video.height : 'native'}, ${video.fps > 0 ? video.fps : 'native'
-      } fps, ${video.bitrate > 0 ? video.bitrate : '???'} kbps${this.videoConfig.audio ? (` (${request.audio.codec})`) : ''}`, this.cameraName)
+      } fps, ${video.bitrate > 0 ? video.bitrate : '???'} kbps${this.videoConfig.audio ? (` (${request.audio.codec})`) : ''}${ownMachine ? ', viewer on this machine (Homebridge UI)' : ''}`, this.cameraName)
 
       const ffmpegArgs: Array<string> = [
         ...video.args,
@@ -370,7 +404,10 @@ export class StreamingDelegate implements CameraStreamingDelegate {
 
       activeSession.mainProcess = new FfmpegProcess(this.cameraName, request.sessionID, this.videoProcessor, ffmpegArgs, this.log, this.videoConfig.debug, this, callback)
 
-      if (this.talkbackRoute.way === 'ffmpeg' || this.talkbackRoute.way === 'built-in') {
+      const talksBack = this.talkbackRoute.way === 'ffmpeg' || this.talkbackRoute.way === 'built-in'
+      if (talksBack && ownMachine) {
+        this.log.debug('A viewer on this machine, such as the Homebridge UI, does not take the camera\'s speaker.', this.cameraName, this.videoConfig.debugReturn)
+      } else if (talksBack) {
         const opus = request.audio.codec === AudioStreamingCodecType.OPUS
         const sdpReturnAudio = args.returnAudioSdp({
           opus,

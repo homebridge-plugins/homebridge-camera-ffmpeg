@@ -56,6 +56,12 @@ vi.mock('node:child_process', () => ({
   }),
 }))
 vi.mock('pick-port', () => ({ pickPort: vi.fn(async () => 40000) }))
+// This machine's network interfaces: never the address the streams go to, whatever machine runs the tests.
+vi.mock('node:os', async (importOriginal) => {
+  const os = await importOriginal<typeof import('node:os')>()
+  const networkInterfaces = (): unknown => ({ lo0: [{ address: '127.0.0.1', family: 'IPv4' }, { address: '::1', family: 'IPv6' }] })
+  return { ...os, default: { ...os, networkInterfaces }, networkInterfaces }
+})
 vi.mock('ffmpeg-for-homebridge', () => ({ default: '/usr/bin/ffmpeg' }))
 // The camera's speaker, for talking back without FFmpeg output options: no test here talks to a camera.
 vi.mock('./talkback/open.js', () => ({ openTalkback: vi.fn(async () => ({ codec: 'PCMA', sampleRate: 8000, write: () => {}, close: async () => {} })) }))

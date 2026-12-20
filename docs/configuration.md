@@ -194,7 +194,7 @@ With a `talkback` block, the Home app's microphone plays through the camera's sp
 
 Without `username` and `password`, the plugin signs in with the user name and password in `source`, or, for a camera linked to ONVIF whose `source` has none, with the ONVIF ones; so nothing new is stored. Each of `username` and `password` replaces only its own part.
 
-One viewer talks at a time: while a live view has the camera's speaker, another one at the same time has no microphone. When talking back fails, at the start or later, the log says so in one line with the kind of failure, and the video goes on. A TP-Link camera that drops the connection is connected again. Turn on `debugReturn` to see each step.
+One viewer talks at a time: while a live view has the camera's speaker, another one at the same time has no microphone. A live view to the machine that runs Homebridge, such as the Homebridge UI's, never takes the speaker, so it does not keep the Home app from talking; this also means that the Home app on the Mac that runs Homebridge cannot talk through the camera. When talking back fails, at the start or later, the log says so in one line with the kind of failure, and the video goes on. A TP-Link camera that drops the connection is connected again. Turn on `debugReturn` to see each step.
 
 When both `returnAudioTarget` and `talkback` are set, the plugin uses `returnAudioTarget` and says once at start-up that `talkback` is ignored. The settings page writes only one of the two. Saving in the classic form may add `"talkback": { "https": false }` to a camera; a block without a `type` is off.
 

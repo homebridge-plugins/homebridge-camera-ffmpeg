@@ -15,7 +15,7 @@ import { PassThrough } from 'node:stream'
 import { pickPort } from 'pick-port'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { boundedSizeExpressions, hardwareFrames, isControllerAddress, PENDING_SESSION_TIMEOUT, SLOW_SNAPSHOT_WARNING_INTERVAL, SNAPSHOT_TIMEOUT, StreamingDelegate } from './streamingDelegate.js'
+import { boundedSizeExpressions, hardwareFrames, isControllerAddress, isOwnAddress, PENDING_SESSION_TIMEOUT, SLOW_SNAPSHOT_WARNING_INTERVAL, SNAPSHOT_TIMEOUT, StreamingDelegate } from './streamingDelegate.js'
 import { openTalkback } from './talkback/open.js'
 import { TalkbackFailure } from './talkback/sink.js'
 
@@ -51,6 +51,25 @@ vi.mock('node:child_process', () => ({
 }))
 
 vi.mock('pick-port', () => ({ pickPort: vi.fn(async () => 50000) }))
+
+// This machine's network interfaces. None of the addresses the other tests stream to is among them.
+const thisMachine = vi.hoisted(() => ({
+  lo0: [
+    { address: '127.0.0.1', family: 'IPv4' },
+    { address: '::1', family: 'IPv6' },
+    { address: 'fe80::1', family: 'IPv6' },
+  ],
+  en0: [
+    { address: '192.168.1.10', family: 'IPv4' },
+    { address: 'fe80::aede:48ff:fe00:1122', family: 'IPv6' },
+    { address: '2001:db8::10', family: 'IPv6' },
+  ],
+}))
+vi.mock('node:os', async (importOriginal) => {
+  const os = await importOriginal<typeof import('node:os')>()
+  const networkInterfaces = (): unknown => thisMachine
+  return { ...os, default: { ...os, networkInterfaces }, networkInterfaces }
+})
 
 // Mock the dependencies
 vi.mock('ffmpeg-for-homebridge', () => ({ default: '/usr/bin/ffmpeg' }))
@@ -224,6 +243,24 @@ describe('controller address', () => {
   it('rejects anything that is not a plain IP address', () => {
     for (const address of ['', 'camera.local', 'rtsp://cam.local/stream', '192.168.1.20 -i x', '192.168.1.20\r\na=x', 'fe80::1%en0 -f x', 'fe80::1%a/b', undefined, 42]) {
       expect(isControllerAddress(address), String(address)).toBe(false)
+    }
+  })
+})
+
+describe('viewers on this machine', () => {
+  const interfaces = thisMachine as any
+
+  it('are at a loopback address or one of this machine\'s own, in any form', () => {
+    for (const address of ['127.0.0.1', '127.0.1.1', '::1', '0:0:0:0:0:0:0:1', '::ffff:127.0.0.1', '192.168.1.10', '::ffff:192.168.1.10', '::FFFF:c0a8:010a', '2001:DB8::10', '2001:db8:0:0:0:0:0:10', 'fe80::aede:48ff:fe00:1122', 'fe80::aede:48ff:fe00:1122%en0']) {
+      expect(isOwnAddress(address, interfaces), address).toBe(true)
+    }
+    // Loopback also on a machine whose interfaces cannot be listed.
+    expect(isOwnAddress('127.0.0.1', {})).toBe(true)
+  })
+
+  it('are not at another device\'s address', () => {
+    for (const address of ['192.168.1.20', '::ffff:192.168.1.20', '192.0.2.20', '2001:db8::20', 'fe80::1%en0', 'fe80::aede:48ff:fe00:1122%en1', '0.0.0.0', 'camera.local', '']) {
+      expect(isOwnAddress(address, interfaces), address).toBe(false)
     }
   })
 })
@@ -695,10 +732,10 @@ describe('talking back through a camera the plugin talks to itself', () => {
     return delegate
   }
 
-  async function start(delegate: StreamingDelegate, sessionID = 'session-1', callback = vi.fn(), opus = false): Promise<void> {
+  async function start(delegate: StreamingDelegate, sessionID = 'session-1', callback = vi.fn(), opus = false, targetAddress = '192.0.2.20'): Promise<void> {
     await delegate.prepareStream({
       sessionID,
-      targetAddress: '192.0.2.20',
+      targetAddress,
       addressVersion: 'ipv4',
       video: { port: 50000, srtpCryptoSuite: 0, srtp_key: Buffer.alloc(16, 1), srtp_salt: Buffer.alloc(14, 2) },
       audio: { port: 50002, srtpCryptoSuite: 0, srtp_key: Buffer.alloc(16, 3), srtp_salt: Buffer.alloc(14, 4) },
@@ -809,6 +846,41 @@ describe('talking back through a camera the plugin talks to itself', () => {
     await vi.waitFor(() => expect(openTalkback).toHaveBeenCalledTimes(2))
     delegate.stopStream('session-3')
     await vi.waitFor(() => expect(second.close).toHaveBeenCalled())
+  })
+
+  it('does not give a viewer on this machine, such as the Homebridge UI, the camera\'s speaker', async () => {
+    const speaker = sink()
+    vi.mocked(openTalkback).mockResolvedValue(speaker)
+    const delegate = camera()
+    const streaming: Array<boolean> = []
+    delegate.onStreamingChange = value => streaming.push(value)
+
+    await start(delegate, 'session-ui', vi.fn(), true, '192.168.1.10')
+    await turn()
+    expect(openTalkback).not.toHaveBeenCalled()
+    expect(spawned).toHaveLength(1)
+    expect(vi.mocked(log.info).mock.calls.at(-1)![0]).toMatch(/^Starting video stream: .*, viewer on this machine \(Homebridge UI\)$/)
+    expect(vi.mocked(log.debug).mock.calls.map(([message]) => message)).toContain('A viewer on this machine, such as the Homebridge UI, does not take the camera\'s speaker.')
+    // It still counts as a viewer, for streamTopic.
+    expect(streaming).toEqual([true])
+
+    // The Home app, while the UI still watches, gets the speaker.
+    await start(delegate, 'session-phone')
+    await vi.waitFor(() => expect(openTalkback).toHaveBeenCalledOnce())
+    expect(vi.mocked(log.info).mock.calls.at(-1)![0]).not.toContain('this machine')
+    delegate.stopStream('session-phone')
+    await vi.waitFor(() => expect(speaker.close).toHaveBeenCalled())
+  })
+
+  it('starts no FFmpeg for talking back for a viewer on this machine, with returnAudioTarget', async () => {
+    const delegate = camera({ talkback: undefined, returnAudioTarget: '-f rtp rtp://192.0.2.10:5656' })
+    await start(delegate, 'session-ui', vi.fn(), false, '127.0.0.1')
+    expect(spawned).toHaveLength(1)
+    expect(spawned[0]!.args).not.toContain('rtp://192.0.2.10:5656')
+
+    await start(delegate, 'session-phone')
+    expect(spawned).toHaveLength(3)
+    expect(spawned[2]!.args).toContain('rtp://192.0.2.10:5656')
   })
 
   it('keeps the video going, in one line, when the speaker does not open', async () => {
