@@ -358,6 +358,9 @@ describe('the snapshots of a camera in HomeKit\'s newer form', () => {
     // Without a tier of it, its size is not known.
     expect(smallStreamFor(videoConfig, [tiers[0]], 320, 180)).toBeUndefined()
     expect(smallStreamFor({ source: videoConfig.source }, tiers, 320, 180)).toBeUndefined()
+    // Video filters are written for the main stream's picture.
+    expect(smallStreamFor({ ...videoConfig, videoFilter: 'crop=1280:720:0:0' }, tiers, 320, 180)).toBeUndefined()
+    expect(smallStreamFor({ ...videoConfig, videoFilter: 'none' }, tiers, 320, 180)).toBe('-i rtsp://camera/sub')
     // As the camera's tiers say.
     const built = build(config())
     expect(built.camera.snapshots.fetchInput({ width: 640, height: 360 })).toBe('-i rtsp://192.0.2.10/sub')

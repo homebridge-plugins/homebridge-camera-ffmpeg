@@ -14,7 +14,7 @@ import type { OpenVoiceRoute, VoiceRoute } from './speaker.js'
 import type { TierSource } from './tierSource.js'
 
 import { talkbackRoute } from '../config/talkback.js'
-import { TIER_SOUND_KBPS } from '../ffmpeg/args.js'
+import { softwareVideoFilters, TIER_SOUND_KBPS } from '../ffmpeg/args.js'
 import { knownCapabilities } from '../ffmpeg/capabilities.js'
 import { SnapshotService } from '../snapshotService.js'
 import { FfmpegVoiceRoute, ModernSpeaker } from './speaker.js'
@@ -52,10 +52,15 @@ export const LAST_SNAPSHOT_SIZES = 4
 
 /**
  * `subSource`, when a tier passes it through at a size at least `width` x `height`: the stream is
- * then known to be that size. Undefined otherwise, for `source`.
+ * then known to be that size. Undefined otherwise, for `source`, and always for a camera whose
+ * snapshots have video filters: those are written for `source`'s picture, where a crop or a mask
+ * would miss on a smaller one.
  */
 export function smallStreamFor(videoConfig: VideoConfig, tiers: ReadonlyArray<PlannedTier>, width: number, height: number): string | undefined {
   const small = videoConfig.subSource?.trim()
+  if (softwareVideoFilters(videoConfig.videoFilter)) {
+    return undefined
+  }
   return small && tiers.some(tier => tier.stream === 'subSource' && tier.width >= width && tier.height >= height) ? small : undefined
 }
 
