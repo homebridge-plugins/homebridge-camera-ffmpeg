@@ -305,6 +305,11 @@ function readRun(data: Buffer, trun: Box, trackId: number, defaultSize: number |
     offset += 4
   }
   const fields = [SAMPLE_DURATION, SAMPLE_SIZE, SAMPLE_FLAGS, SAMPLE_CTO].filter(field => flags & field).length
+  // A trun without a field for each sample could state any count: each sample is one entry below,
+  // so the count is held to what the fragment could carry, a byte for each.
+  if (sampleCount > data.length) {
+    throw new Error(`a trun of track ${trackId} states ${sampleCount} samples, more than its fragment can carry`)
+  }
   if (offset + sampleCount * fields * 4 > trun.end) {
     throw new Error(`a trun of track ${trackId} is shorter than its ${sampleCount} samples`)
   }

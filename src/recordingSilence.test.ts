@@ -256,6 +256,17 @@ describe('a fragment laid out otherwise', () => {
     expect(runBytes(silenced, secondVideoRun).equals(video[2]!)).toBe(true)
     expect(silenced.length).toBe(moof!.data.length + 8 + 3 * frame.length + 220)
   })
+
+  it('is refused when a trun without a field for each sample states more samples than the fragment can carry', () => {
+    const moof = box(
+      'moof',
+      box('mfhd', words(0, 1)),
+      box('traf', box('tfhd', words(0x020018, 2, 1024, 0)), box('tfdt', words(0, 0)), box('trun', words(0x000001, 0xFFFFFFFF, 0))),
+    )
+    const fragment = Buffer.concat([moof, box('mdat', Buffer.alloc(16))])
+    const info = readInitSegment(split(recording).init)
+    expect(() => silenceFragment(fragment, info, silentAacFrame(1)!)).toThrow('more than its fragment can carry')
+  })
 })
 
 describe('a fragment that cannot be silenced', () => {
