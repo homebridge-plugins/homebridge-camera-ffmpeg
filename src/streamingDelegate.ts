@@ -593,7 +593,10 @@ export class StreamingDelegate implements CameraStreamingDelegate {
     }
     this.ongoingSessions.delete(sessionId)
     this.pendingSessions.delete(sessionId)
-    this.log.info('Stopped video stream.', this.cameraName)
+    // HomeKit also says STOP for a stream that has already ended, such as after FFmpeg exited.
+    if (session) {
+      this.log.info('Stopped video stream.', this.cameraName)
+    }
     this.updateStreaming()
   }
 

@@ -334,6 +334,24 @@ describe('streamingDelegate requests', () => {
     expect(changes).toEqual([true, false])
   })
 
+  it('says once that a stream stopped, though HomeKit stops it again after FFmpeg has ended it', async () => {
+    const delegate = new StreamingDelegate(log, cameraConfig, api, hap, {} as any)
+    const stopped = (): number => vi.mocked(log.info).mock.calls.filter(([message]) => message === 'Stopped video stream.').length
+    await streamArgs({}, delegate)
+    // FFmpeg fails at the start: the plugin ends the stream and fails the START, and HomeKit then says STOP.
+    spawned[0]!.emit('close', 1, null)
+    await new Promise(resolve => setImmediate(resolve))
+    expect(delegate.ongoingSessions.size).toBe(0)
+    delegate.handleStreamRequest({ type: 2, sessionID: 'session-1' } as any, vi.fn())
+    expect(stopped()).toBe(1)
+
+    // A stream HomeKit prepared but never started was not running.
+    await delegate.prepareStream(prepareRequest('192.168.1.20'), vi.fn())
+    delegate.handleStreamRequest({ type: 2, sessionID: 'session-1' } as any, vi.fn())
+    delegate.stopStream('unknown-session')
+    expect(stopped()).toBe(1)
+  })
+
   it('keeps the video going when the FFmpeg for talking back fails', async () => {
     const delegate = new StreamingDelegate(log, { name: 'Test Camera', videoConfig: { source: '-i rtsp://camera/stream', returnAudioTarget: '-f rtp rtp://192.0.2.10:5656' } }, api, hap, {} as any)
     await streamArgs({}, delegate)
