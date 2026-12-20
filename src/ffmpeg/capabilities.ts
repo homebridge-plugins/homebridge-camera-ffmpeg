@@ -10,6 +10,8 @@
  */
 import { execFile, spawnSync } from 'node:child_process'
 
+import { trackFfmpegQuestion } from '../ffmpegRunner.js'
+
 export interface FfmpegCapabilities {
   /** `-fps_mode`, which FFmpeg 5.1 brought. */
   fpsMode?: boolean
@@ -48,12 +50,16 @@ export function parseCapabilities(longHelp: string, sdpHelp: string): FfmpegCapa
 const probes = new Map<string, Promise<FfmpegCapabilities>>()
 const known = new Map<string, FfmpegCapabilities>()
 
+/**
+ * One question, killed outright when it takes longer than `timeout`, as a program that does not
+ * answer may not stop when asked to either, and when Homebridge shuts down or this process exits.
+ */
 function ask(path: string, args: ReadonlyArray<string>, timeout: number): Promise<string> {
   return new Promise((resolve) => {
     try {
-      execFile(path, [...args], { timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
+      trackFfmpegQuestion(execFile(path, [...args], { timeout, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
         resolve(error ? '' : String(stdout))
-      })
+      }))
     } catch {
       resolve('')
     }
@@ -102,7 +108,7 @@ export function capabilitiesNow(path: string, timeout = 3000): FfmpegCapabilitie
     for (const args of CAPABILITY_QUESTIONS) {
       let answer = ''
       try {
-        const result = spawnSync(path, [...args], { timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true, encoding: 'utf8' })
+        const result = spawnSync(path, [...args], { timeout, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024, windowsHide: true, encoding: 'utf8' })
         answer = result.status === 0 ? result.stdout : ''
       } catch {}
       if (!answer) {

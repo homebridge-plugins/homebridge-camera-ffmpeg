@@ -1,10 +1,11 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { execPath } from 'node:process'
+import process, { execPath } from 'node:process'
 
-import { afterAll, afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 
+import { killAllFfmpeg, stopAllFfmpeg } from '../ffmpegRunner.js'
 import { snapshotFeed } from './args.js'
 import { capabilitiesNotice, capabilitiesNow, ffmpegCapabilities, forgetCapabilities, knownCapabilities, parseCapabilities, passthroughOption } from './capabilities.js'
 
@@ -90,6 +91,55 @@ describe('asking FFmpeg what it can do', () => {
     expect(await ffmpegCapabilities(ffmpeg.path)).toBe(now)
     expect(ffmpeg.asked()).toBe(2)
   })
+
+  /** A program that never answers, ignores SIGTERM, and writes its process id where the test reads it. */
+  function silent(): { path: string, pid: () => number | undefined } {
+    const path = join(dir, `silent-${Math.random().toString(36).slice(2)}`)
+    const pids = `${path}.pid`
+    writeFileSync(path, `#!${execPath}\nrequire('node:fs').appendFileSync(${JSON.stringify(pids)}, process.pid + '\\n')\nprocess.on('SIGTERM', () => {})\nsetInterval(() => {}, 1000)\n`)
+    chmodSync(path, 0o755)
+    return { path, pid: () => existsSync(pids) ? Number(readFileSync(pids, 'utf8').split('\n')[0]) : undefined }
+  }
+  const alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  it('kills a program that does not answer in time, even one that ignores a request to stop', async () => {
+    // Long enough for Node.js to start and write its process id on a busy computer.
+    const program = silent()
+    await expect(ffmpegCapabilities(program.path, 2000)).resolves.toEqual({})
+    const pids = (): Array<number> => readFileSync(`${program.path}.pid`, 'utf8').trim().split('\n').map(Number)
+    expect(pids()).toHaveLength(2)
+    await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]))
+    forgetCapabilities()
+    expect(capabilitiesNow(program.path, 2000)).toEqual({})
+    // The first question went unanswered, so the second was not asked.
+    expect(pids()).toHaveLength(3)
+    await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]))
+  }, 15_000)
+
+  it('kills a question still running when Homebridge shuts down or the process exits', async () => {
+    const program = silent()
+    const probe = ffmpegCapabilities(program.path, 60_000)
+    await vi.waitFor(() => expect(program.pid()).toBeDefined(), { timeout: 5000 })
+    const pid = program.pid()!
+    expect(alive(pid)).toBe(true)
+    killAllFfmpeg()
+    await expect(probe).resolves.toEqual({})
+    await vi.waitFor(() => expect(alive(pid)).toBe(false))
+    forgetCapabilities()
+    const again = silent()
+    const second = ffmpegCapabilities(again.path, 60_000)
+    await vi.waitFor(() => expect(again.pid()).toBeDefined(), { timeout: 5000 })
+    stopAllFfmpeg()
+    await expect(second).resolves.toEqual({})
+    await vi.waitFor(() => expect(alive(again.pid()!)).toBe(false))
+  }, 15_000)
 
   it('knows nothing of an FFmpeg that is not there, and never fails', async () => {
     const missing = join(dir, 'missing')

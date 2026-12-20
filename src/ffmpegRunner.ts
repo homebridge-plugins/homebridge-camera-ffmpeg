@@ -37,6 +37,31 @@ export interface FfmpegExit {
 }
 
 const running = new Set<FfmpegRun>()
+/** Short runs of FFmpeg that do not go through FfmpegRun, such as the questions about its options. */
+const questions = new Set<ChildProcess>()
+
+/**
+ * Counts a short run of FFmpeg, such as a question about its options, among those killed when
+ * Homebridge shuts down or this process exits: one that does not answer would otherwise outlive it.
+ */
+export function trackFfmpegQuestion(child: ChildProcess): void {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
+    return
+  }
+  questions.add(child)
+  const forget = (): void => {
+    questions.delete(child)
+  }
+  child.once('exit', forget)
+  child.once('error', forget)
+}
+
+function killQuestions(): void {
+  for (const child of questions) {
+    child.kill('SIGKILL')
+  }
+  questions.clear()
+}
 
 /**
  * One FFmpeg process. Every place that runs FFmpeg goes through this, so they all start it the same
@@ -135,6 +160,8 @@ export function stopAllFfmpeg(): void {
   for (const run of running) {
     run.stop()
   }
+  // A question has nothing to finish.
+  killQuestions()
 }
 
 /**
@@ -145,6 +172,7 @@ export function killAllFfmpeg(): void {
   for (const run of running) {
     run.kill()
   }
+  killQuestions()
 }
 
 let killingAtExit = false
