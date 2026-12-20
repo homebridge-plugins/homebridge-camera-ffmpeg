@@ -16,16 +16,28 @@ The plugin asks the FFmpeg in use for its options once at start-up, never by its
 
 ### By Feature
 
-| Feature | Homebridge (HAP-NodeJS) | FFmpeg | Also needs | With less |
-| --- | --- | --- | --- | --- |
-| The standard camera form: live view, snapshots, HomeKit Secure Video, motion and doorbell, talking back | 1.9 (0.12) | 4.4 | | |
-| [HomeKit's newer camera form]({{ site.baseurl }}/configuration/#homekits-newer-camera-form-ios-27) (`"homekitForm": "modern"`) | 2.6 (2.4.0) | 4.4 | Node.js 22.20, as Homebridge 2.6 needs; a camera that sends H.265; a motion sensor or doorbell; every Apple device and home hub in the home on version 27 or later | With an older Homebridge, the camera stays in the standard form, and the log says why. An Apple device on an older version cannot use the camera: HomeKit does not fall back to the standard form for it. |
-| Talking back in the newer form | 2.6 (2.4.0) | 5.0 | | The camera has no speaker in HomeKit, and the log says that talking back needs FFmpeg 5.0 or later. FFmpeg 4.4 cannot listen for the voice on this computer alone (`-localaddr` for an SDP input), and would take it from every network the computer is on. |
-| The prebuffer stops while the camera is switched off in the Home app | 2.6 (2.4.0) | | | The prebuffer runs while recording is on, as in 4.4.0. |
-| Turning off Record Audio during a recording takes the sound out of the rest of it | 2.6 (2.4.0) | 4.4 | | The sound stays in until the recording ends. |
-| The snapshot feed for the Homebridge UI's camera tiles | 1.9 | 4.4 | Homebridge UI 5.31, which asks for the tiles' snapshots | With FFmpeg 4.4 or 5.0, which have no `-fps_mode`, the feed uses `-vsync passthrough` in its place, and the log says so once. FFmpeg 9 has `-fps_mode` only. |
-| [Camera tiles and live view in the Homebridge UI]({{ site.baseurl }}/configuration/#watching-in-the-homebridge-ui) | 1.9 | | Homebridge UI 5.31; Homebridge in insecure mode; the UI's camera setting on | The UI shows no tiles. |
-| HomeKit Camera Type on the settings page | 2.6 (2.4.0) | | The plugin restarted since it was updated, so that `runtime.json` says what the running Homebridge has | The Recording tab offers no HomeKit Camera Type, and says why for a camera set to Modern. The classic form shows `homekitForm` and `tiers` with every Homebridge. |
+- **The standard camera form**: live view, snapshots, HomeKit Secure Video, motion and doorbell, and talking back.
+  - Needs: Homebridge 1.9 (HAP-NodeJS 0.12) and FFmpeg 4.4.
+- **[HomeKit's newer camera form]({{ site.baseurl }}/configuration/#homekits-newer-camera-form-ios-27)** (`"homekitForm": "modern"`).
+  - Needs: Homebridge 2.6 (HAP-NodeJS 2.4.0), and so Node.js 22.20, as Homebridge 2.6 does; FFmpeg 4.4; a camera that sends H.265; a motion sensor or doorbell; every Apple device and home hub in the home on version 27 or later.
+  - With less: with an older Homebridge, the camera stays in the standard form, and the log says why. An Apple device on an older version cannot use the camera: HomeKit does not fall back to the standard form for it.
+- **Talking back in the newer form.**
+  - Needs: FFmpeg 5.0, for `-localaddr` on its SDP input, which keeps the viewer's voice on this computer.
+  - With less: the camera has no speaker in HomeKit, and the log says that talking back needs FFmpeg 5.0 or later. FFmpeg 4.4 would take the voice from every network the computer is on.
+- **The prebuffer stops while the camera is switched off in the Home app.**
+  - Needs: Homebridge 2.6 (HAP-NodeJS 2.4.0).
+  - With less: the prebuffer runs while recording is on, as in 4.4.0.
+- **Turning off Record Audio during a recording takes the sound out of the rest of it.**
+  - Needs: Homebridge 2.6 (HAP-NodeJS 2.4.0).
+  - With less: the sound stays in until the recording ends.
+- **The snapshot feed for the Homebridge UI's camera tiles.**
+  - Needs: the Homebridge UI 5.31, which asks for the tiles' snapshots, and FFmpeg 4.4.
+  - With less: FFmpeg 4.4 and 5.0 have no `-fps_mode`, which came with 5.1, so the feed uses `-vsync passthrough` in its place, and the log says so once. FFmpeg 9 has `-fps_mode` only.
+- **[Camera tiles and live view in the Homebridge UI]({{ site.baseurl }}/configuration/#watching-in-the-homebridge-ui).**
+  - Needs: the Homebridge UI 5.31, Homebridge in insecure mode, and the UI's camera setting on.
+- **HomeKit Camera Type on the settings page.**
+  - Needs: Homebridge 2.6 (HAP-NodeJS 2.4.0), and the plugin restarted since it was updated, so that `runtime.json` says what the running Homebridge has.
+  - With less: the Recording tab offers no HomeKit Camera Type, and says why for a camera set to Modern. The classic form shows `homekitForm` and `tiers` with every Homebridge.
 
 ### Checked With
 

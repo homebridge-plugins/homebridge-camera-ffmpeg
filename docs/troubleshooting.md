@@ -36,7 +36,7 @@ To install it:
 1. Add `"allowScripts": { "ffmpeg-for-homebridge": true }` to the `package.json` in the Homebridge storage folder, the folder that holds `config.json`, beside its `"dependencies"`.
 2. Reinstall the plugin.
 
-Since 4.5.0 the plugin declares that script in its own `package.json`. The Homebridge UI allows the scripts a plugin declares when it installs the plugin globally; when it installs plugins into the storage folder, as on most Homebridge servers and in Docker, it names them in a warning instead, and step 1 is still needed. Reinstalling also helps when the download itself failed. To use another FFmpeg instead, turn on Use a different FFmpeg in Plugin Settings (`videoProcessor`); the line is then not logged.
+Since 4.5.0 the plugin declares that script in its own `package.json`. The Homebridge UI allows the scripts a plugin declares when it installs the plugin globally; when it installs plugins into the storage folder, as on most Homebridge servers and in Docker, it names them in a warning instead, and step 1 is still needed, as it is for `hb-service add`, which installs into that folder too. A global install from a terminal takes the permission on the command line instead: `npm install -g --allow-scripts=ffmpeg-for-homebridge @homebridge-plugins/homebridge-camera-ffmpeg`. Reinstalling also helps when the download itself failed. To use another FFmpeg instead, turn on Use a different FFmpeg in Plugin Settings (`videoProcessor`); the line is then not logged.
 
 ### Live view works on the iPhone but not on an Apple TV, iPad or Mac, or stays black
 
@@ -113,7 +113,7 @@ PLAY TEST TONE, through a camera speaker the plugin talks to itself:
 
 The log says so in one line, with the camera's name and the kind of failure, and the live view goes on without talking back: `unreachable` (nothing answered, or the connection broke), `timeout` (the camera did not answer in time), `auth` (the camera refused the user name or password) or `unsupported` (the camera does not take talking back this way, as for the test tone above). A TP-Link camera that drops the connection is connected again, and the log says so once. Only one viewer talks at a time; a second live view at the same time has no microphone. Turn on Log FFmpeg output for talk-back (`debugReturn`) on the Advanced tab to see each step.
 
-In the standard form, the FFmpeg of `returnAudioTarget` stops when no sound comes from HomeKit for a while: about 20 seconds after it starts when none has come yet, and about 10 seconds after the last sound. That is FFmpeg's own default for RTP described by SDP, the same from FFmpeg 4.4 to 9.1. The live view goes on. In HomeKit's newer form there is no such limit: the FFmpeg of a viewer's voice runs until that viewer lets the speaker go.
+In the standard form, the FFmpeg that takes a viewer's voice, for `returnAudioTarget` or `talkback`, stops when HomeKit sends it no sound for a while: about 20 seconds after it starts when none has come yet, and about 10 seconds after the last sound. That is FFmpeg's own default for RTP described by SDP, the same from FFmpeg 4.4 to 9.1. The log then says "Talking back stopped for this stream; the video goes on", and talking back stays off until the next live view. In HomeKit's newer form there is no such limit: the FFmpeg of a viewer's voice runs until that viewer lets the speaker go.
 
 TEST CONNECTION, for the MQTT broker:
 

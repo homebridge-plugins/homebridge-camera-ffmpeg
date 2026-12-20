@@ -43,7 +43,7 @@ All notable changes to this project will be documented in this file. This projec
 * troubleshooting explains the start-up line about the FFmpeg that comes with the plugin, and how to install it with npm 12
 * the settings page guide describes HomeKit Camera Type on the Recording tab, what each item of its list checks, what switching asks and writes, and the preview's Stream choice
 * a Requirements page: what each feature needs of Homebridge and its HAP-NodeJS, Node.js, FFmpeg, the Homebridge UI and the Apple devices, what happens without it, and the versions 4.5.0 was checked with
-* troubleshooting says when the FFmpeg of `returnAudioTarget` stops in the standard form: about 20 seconds after it starts if HomeKit has sent no sound yet, and about 10 seconds after the last sound, FFmpeg's own default
+* troubleshooting says when the FFmpeg that takes a viewer's voice stops in the standard form: about 20 seconds after it starts if HomeKit has sent no sound yet, and about 10 seconds after the last sound, FFmpeg's own default; talking back then stays off until the next live view
 * "Watching in the Homebridge UI", in the Config Reference and linked from the README: what the UI's camera tiles and live view need (Homebridge UI 5.31 or later, insecure mode, the UI's camera setting), what they cost (the snapshot feed, one FFmpeg and one `maxStreams` for each live view, `vcodec: copy` as the cheap way), that a viewer there does not take the camera's speaker, and that a tab in the background keeps streaming
 
 ### Package
