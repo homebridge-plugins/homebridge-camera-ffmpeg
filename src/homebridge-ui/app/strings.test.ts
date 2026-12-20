@@ -100,6 +100,7 @@ const SAME_IN_EVERY_LANGUAGE = new Set([
   'previewText.decibels',
   'previewText.simulations.watch',
   'settingsText.pluginName',
+  'modernFormText.kbits',
 ])
 
 function sameInEveryLanguage(path: string): boolean {

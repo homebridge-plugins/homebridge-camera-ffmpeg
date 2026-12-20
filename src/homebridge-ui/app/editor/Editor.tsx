@@ -4,6 +4,7 @@ import type { PreviewMode } from '../../protocol.js'
 import type { LastDelete } from '../deletion.js'
 import type { Host } from '../host.js'
 import type { PlayerOptions } from '../player/client.js'
+import type { PreviewedStream } from '../PreviewPanel.js'
 import type { Store } from '../store.js'
 import type { TabId } from '../strings.js'
 
@@ -22,7 +23,7 @@ import { AdvancedTab } from './AdvancedTab.js'
 import { CameraTab } from './CameraTab.js'
 import { ChipBar } from './ChipBar.js'
 import { ConfigChanges } from './ConfigChanges.js'
-import { ModernCameraSlot } from './ModernCameraSlot.js'
+import { ModernBadge, takesModernForm } from './ModernCamera.js'
 import { MotionTab } from './MotionTab.js'
 import { RecordingTab } from './RecordingTab.js'
 import { SnapshotsTab } from './SnapshotsTab.js'
@@ -87,6 +88,7 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
   const row = store.cameras.value[index]
   const camera = cameraList(store.draft.value)[index]
   const [soundCheck, setSoundCheck] = useState<{ count: number, mode: PreviewMode }>()
+  const [streamCheck, setStreamCheck] = useState<{ count: number, stream: PreviewedStream }>()
   const title = useRef<HTMLHeadingElement>(null)
   const gone = !row || !camera
   const videoConfig = camera && isObject(camera.videoConfig) ? camera.videoConfig : undefined
@@ -102,7 +104,8 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
   }
 
   const withErrors = new Set(store.problems.value.filter(problem => problem.index === index).map(tabOf))
-  const hevc = sendsHevc(camera)
+  // A camera in HomeKit's newer form passes its H.265 through in tiers, not through the live view.
+  const hevc = sendsHevc(camera) && !takesModernForm(camera)
   if (hevc) {
     withErrors.add('video')
   }
@@ -113,7 +116,7 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
       <div class="cf-titlebar">
         <h5 class="cf-title cf-editor-title" ref={title} tabIndex={-1}>{row.name}</h5>
         <CameraState camera={row} />
-        <ModernCameraSlot host={host} place="title" />
+        <ModernBadge host={host} camera={camera} />
         <div class="cf-titlebar-actions">
           <RevertButton key={index} store={store} index={index} name={row.name} title={title} />
           {onDeleted && <DeleteButton key={`d${index}`} store={store} index={index} name={row.name} onDeleted={onDeleted} />}
@@ -134,11 +137,12 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
         onReport={(report, address) => rememberReport(address, report)}
         onBitrate={rememberBitrate}
         soundCheck={soundCheck}
+        streamCheck={streamCheck}
       />
       <Tabs selected={tab} onSelect={onTab} withErrors={withErrors}>
         {tab === 'camera' && <CameraTab key={index} store={store} host={host} index={index} />}
         {tab === 'video' && <VideoTab key={index} store={store} host={host} index={index} />}
-        {tab === 'recording' && <RecordingTab key={index} store={store} host={host} index={index} />}
+        {tab === 'recording' && <RecordingTab key={index} store={store} host={host} index={index} onCheckStream={stream => setStreamCheck({ count: (streamCheck?.count ?? 0) + 1, stream })} />}
         {tab === 'advanced' && <AdvancedTab key={index} store={store} index={index} />}
         {tab === 'snapshots' && <SnapshotsTab key={index} store={store} host={host} index={index} />}
         {tab === 'motion' && <MotionTab key={index} store={store} host={host} index={index} />}

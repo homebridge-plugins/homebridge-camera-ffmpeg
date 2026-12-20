@@ -790,6 +790,96 @@ video.cf-preview-canvas {
   word-break: break-all;
 }
 
+/* HomeKit camera type, at the end of the Recording tab. */
+.cf-modern {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cf-need-text {
+  min-width: 0;
+}
+
+.cf-stream-checks {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cf-stream-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 3px 0;
+  color: var(--cf-muted);
+}
+
+.cf-stream-check > .cf-icon {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+.cf-stream-check-tier {
+  color: inherit;
+}
+
+.cf-stream-check-tier > .cf-icon {
+  color: var(--cf-good);
+}
+
+.cf-stream-check-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cf-button-small {
+  padding: 0 10px;
+  font-size: 12px;
+  line-height: 22px;
+}
+
+.cf-modern-tiers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cf-modern-subtitle {
+  font-weight: 500;
+}
+
+.cf-tier-list {
+  margin: 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
+.cf-modern-use {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.cf-confirm-list {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+.cf-tag-modern {
+  color: var(--cf-accent-text);
+}
+
+@media (max-width: 575.98px) {
+  .cf-modern .cf-choice-body {
+    padding-left: 16px;
+  }
+}
+
 /* A question asked in place: the Homebridge UI does not let the page open a dialog. */
 .cf-confirm {
   display: flex;

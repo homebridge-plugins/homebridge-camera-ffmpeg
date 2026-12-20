@@ -65,6 +65,37 @@ export function SwitchRow({ label, hint, checked, onChange, disabled = false, ba
   )
 }
 
+/**
+ * One thing a feature needs, in a list of them: met, missing, or not something the page can see.
+ * A missing one says what to do; any of them can say more.
+ */
+export function Need({ met, label, hint, missing, states, children }: {
+  met: boolean | undefined
+  label: ComponentChildren
+  /** Said under the label, unless the need is missing and says what to do. */
+  hint?: ComponentChildren
+  missing?: ComponentChildren
+  /** The words a screen reader adds for each state. */
+  states: { met: string, notMet: string, unknown: string }
+  /** More under the label, such as a list of the parts checked. */
+  children?: ComponentChildren
+}): JSX.Element {
+  const icon = met === undefined ? 'info' : met ? 'check' : 'warning'
+  const state = met === undefined ? states.unknown : met ? states.met : states.notMet
+  const note = met === false && missing ? missing : hint
+  return (
+    <li class={`cf-need${met === false ? ' cf-need-missing' : ''}${met ? ' cf-need-met' : ''}`}>
+      <Icon name={icon} />
+      <span class="cf-need-text">
+        {label}
+        <span class="visually-hidden">{`: ${state}`}</span>
+        {note && <span class="cf-row-hint">{note}</span>}
+        {children}
+      </span>
+    </li>
+  )
+}
+
 /** One of a few choices, as a card the whole of which can be clicked. */
 export function ChoiceCard({ name, checked, disabled = false, title, hint, badge, onSelect, children }: {
   name: string

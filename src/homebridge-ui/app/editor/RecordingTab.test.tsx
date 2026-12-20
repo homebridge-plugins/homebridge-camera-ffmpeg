@@ -35,7 +35,7 @@ describe('the Recording tab', () => {
     await page.tab('Recording')
     expect(need(t.sensor)).toContain('cf-need-met')
 
-    // HomeKit's newer camera form comes in a later release: no control, and the key stays.
+    // The running plugin has not said that this Homebridge has HomeKit's newer camera form: no control, and the key stays.
     expect(page.root.textContent).not.toMatch(/camera type/i)
     expect(page.camera().homekitForm).toBe('legacy')
   })

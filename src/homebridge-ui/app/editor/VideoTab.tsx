@@ -9,7 +9,9 @@ import { useEffect, useId, useState } from 'preact/hooks'
 
 import { cameraAt, CONTROLS, GPU_DEVICE_OPTIONS, HARDWARE_ENCODERS, TURNS, valueIn } from '../../../config/controls.js'
 import { inputStream, inputStreams, knownEncoders, loadRuntime } from '../facts.js'
+import { Icon } from '../icons.js'
 import { videoTabText as t } from '../strings.js'
+import { inModernForm } from './ModernCamera.js'
 import { ChoiceCard, Collapsible, SettingRow, SwitchRow, TextField, textValue, wholeNumber } from './rows.js'
 
 const SIZES: Array<[string, PictureSize]> = [['1920x1080', { width: 1920, height: 1080 }], ['1280x720', { width: 1280, height: 720 }], ['640x360', { width: 640, height: 360 }]]
@@ -83,6 +85,12 @@ export function VideoTab({ store, host, index }: { store: Store, host: Host, ind
 
   return (
     <div class="cf-rows">
+      {inModernForm(camera) && (
+        <div class="cf-info-line">
+          <Icon name="info" />
+          <span>{t.modernNote}</span>
+        </div>
+      )}
       <h6 class="cf-group-title">{t.how}</h6>
       {custom
         ? (
