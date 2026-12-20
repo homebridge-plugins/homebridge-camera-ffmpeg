@@ -103,6 +103,19 @@ describe('the prebuffer and the camera\'s switches in the Home app', () => {
     expect(running()).toBe(true)
   })
 
+  it('hears Record Audio turned off, with HAP-NodeJS 2.4', async () => {
+    const { delegate, recording } = setUp(hap24 as unknown as HAP)
+    const recordingDelegate = delegate.recordingDelegate as unknown as { recordAudioTurnedOff: number }
+    const recordAudio = (delegate.controller as any).recordingManagement.recordingManagementService.getCharacteristic(hap24.Characteristic.RecordingAudioActive)
+    await write(recording, 1)
+    await write(recordAudio, 1)
+    expect(recordingDelegate.recordAudioTurnedOff).toBe(0)
+    await write(recordAudio, 0)
+    expect(recordingDelegate.recordAudioTurnedOff).toBe(1)
+    await write(recordAudio, 1)
+    expect(recordingDelegate.recordAudioTurnedOff).toBe(1)
+  })
+
   it('follows recording alone with the HAP-NodeJS of Homebridge before 2.6, as before', async () => {
     const hap = await homebridgeHap()
     const events = (hap.CameraControllerEvents ?? {}) as Record<string, string>

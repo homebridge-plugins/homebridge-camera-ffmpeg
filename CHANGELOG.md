@@ -7,12 +7,10 @@ All notable changes to this project will be documented in this file. This projec
 ### Changes in behaviour
 
 * When the FFmpeg that comes with the plugin is not installed, and no other FFmpeg is set up, the log says so once at start-up, with why and what to do: npm 12 and later skip the install script that downloads it unless it is allowed.
-
 * An encoded live view gets a keyframe at least every 2 seconds (`-g` at twice the frame rate) when `encoderOptions` is not set, so the picture recovers within 2 seconds after a lost packet; it could take about 8 seconds with libx264's own default. This costs a little more bitrate at the same quality. `encoderOptions` still replaces it, and `copy` keeps the camera's keyframes.
 * A camera that sends no sound (`audio` off) and has no talking back offers HomeKit Opus for live view instead of AAC-ELD. It sends no sound either way, but the Homebridge UI's live view no longer starts an FFmpeg to convert AAC-ELD it never gets. The `acodec` default stays AAC-ELD.
 * The warning that fetching a snapshot took 5 seconds or more is logged at most once every 5 minutes for each camera, and the others with debug. The Homebridge UI 5.31 asks for a snapshot of each camera on screen about every 15 seconds, which repeated it all day for a slow camera.
 * Live video is sent in packets no larger than the MTU the viewer asks for, such as 1200 bytes for the Homebridge UI's live view and, conventionally, 1228 for the Home app over IPv6. It used 1316 bytes, or `packetSize`, whatever was asked; a smaller `packetSize` still applies. The debug log names the MTU asked for.
-
 * With HAP-NodeJS 2.4, which Homebridge 2.6 brings, the prebuffer runs only while the camera may record: it stops while the camera is switched off in the Home app, though recording stays on there, and starts again when the camera is switched back on. That saves its FFmpeg and its connection to the camera. With older Homebridge versions it runs while recording is on, as before.
 
 ### Features
@@ -22,6 +20,7 @@ All notable changes to this project will be documented in this file. This projec
 ### Bug Fixes
 
 * no FFmpeg outlives Homebridge or the plugin's child bridge: one still running when the process exits, such as one that was still connecting to the camera when it was asked to stop, is killed
+* with HAP-NodeJS 2.4, which Homebridge 2.6 brings, turning off Record Audio in the Home app during a HomeKit Secure Video recording leaves the camera's sound out of the rest of that recording, as HomeKit expects: the plugin replaces the sound in each fragment from then on with silence, so the clip keeps its sound track and FFmpeg keeps running. The camera's sound stayed in until the recording ended. A recording whose sound cannot be replaced ends there instead. Turning Record Audio back on applies from the next recording. Older Homebridge versions do not say when the switch changes during a recording.
 * "Stopped video stream." is logged once per live view; HomeKit stops a live view again after it has already ended, such as when FFmpeg failed at the start, which logged it a second time
 
 ### Documentation

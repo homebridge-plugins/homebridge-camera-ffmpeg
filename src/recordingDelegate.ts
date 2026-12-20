@@ -13,6 +13,7 @@ import { APIEvent, AudioRecordingCodecType, H264Level, H264Profile } from 'homeb
 
 import { FfmpegRun } from './ffmpegRunner.js'
 import { PreBuffer } from './prebuffer.js'
+import { readInitSegment, silenceForTrack, silenceFragment } from './recordingSilence.js'
 import { ffmpegPathString, PREBUFFER_LENGTH, softwareVideoFilters } from './settings.js'
 
 // FFmpeg's fragments are far smaller; a larger size means the stream is corrupt.
@@ -241,6 +242,11 @@ export class RecordingDelegate implements CameraRecordingDelegate {
   private controller?: CameraController
   /** The controller, where it tells of the camera's switches: HAP-NodeJS 2.4 and later. */
   private operatingMode?: OperatingModeController
+  /**
+   * How often Record Audio was turned off in the Home app: a recording that started with the
+   * camera's sound silences it once this differs from what it was at the start.
+   */
+  private recordAudioTurnedOff = 0
   private preBuffer?: PreBuffer
   private shuttingDown = false
 
@@ -299,6 +305,9 @@ export class RecordingDelegate implements CameraRecordingDelegate {
    * while the camera is switched off, where recording itself stays on.
    */
   private operatingModeChanged(change: OperatingModeChange): void {
+    if (change.field === 'recordingAudioActive' && !change.value) {
+      this.recordAudioTurnedOff++
+    }
     if (!RECORDING_SWITCHES.has(change.field)) {
       return
     }
@@ -471,6 +480,12 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       this.log.debug(`HKSV: Recording with audio`, this.cameraName)
     }
     videoArgs.unshift(...mapArgs, ...audioArgs)
+    // HAP-NodeJS 2.4 and later say when Record Audio is turned off during the recording; from then
+    // on, the fragments carry no sound of the camera.
+    const audioOffAtStart = this.recordAudioTurnedOff
+    const mustSilence = (): boolean => !!this.operatingMode && silenceInput === undefined && this.recordAudioTurnedOff !== audioOffAtStart
+    let initSegment: Buffer | undefined
+    let silence: ((fragment: Buffer) => Buffer) | undefined
 
     // Start FFmpeg session with enhanced error handling
     let session, run, generator
@@ -504,6 +519,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
             const fragment = Buffer.concat(pending)
             pending = []
             isFirstFragment = false
+            initSegment = fragment
             this.log.debug(`HKSV: Sending initialization segment, size: ${fragment.length}`, this.cameraName)
             yield fragment
           }
@@ -511,9 +527,19 @@ export class RecordingDelegate implements CameraRecordingDelegate {
           if (type === 'moof') {
             moofBuffer = Buffer.concat([header, data])
           } else if (type === 'mdat' && moofBuffer) {
-            const fragment = Buffer.concat([moofBuffer, header, data])
+            let fragment: Buffer = Buffer.concat([moofBuffer, header, data])
             moofBuffer = null // Immediately releases the moofBuffer reference.
             fragmentCount++
+            if (mustSilence()) {
+              // A fragment that cannot be silenced ends the recording: it is never sent as it is.
+              try {
+                silence ??= this.silencer(initSegment)
+                fragment = silence(fragment)
+              } catch (error) {
+                this.log.error(`HKSV: Record Audio was turned off in the Home app, and the recording ends here, as its sound cannot be left out: ${(error as Error).message}.`, this.cameraName)
+                return
+              }
+            }
             this.log.debug(`HKSV: Fragment ${fragmentCount}, size: ${fragment.length}`, this.cameraName)
             yield fragment
           }
@@ -539,6 +565,27 @@ export class RecordingDelegate implements CameraRecordingDelegate {
         this.onRecordingChange?.()
       }
     }
+  }
+
+  /**
+   * What replaces the camera's sound with silence in each fragment of a recording, once Record
+   * Audio is turned off in the Home app while it runs. Throws when the recording's sound cannot be
+   * replaced.
+   */
+  private silencer(initSegment: Buffer | undefined): (fragment: Buffer) => Buffer {
+    if (!initSegment) {
+      throw new Error('the recording has no initialization segment')
+    }
+    const init = readInitSegment(initSegment)
+    if (!init.audio) {
+      throw new Error('the recording has no sound track')
+    }
+    const frame = silenceForTrack(init.audio)
+    if (typeof frame === 'string') {
+      throw new TypeError(frame)
+    }
+    this.log.info('HKSV: Record Audio was turned off in the Home app, so the rest of this recording carries silence in place of the camera\'s sound.', this.cameraName)
+    return fragment => silenceFragment(fragment, init, frame)
   }
 
   private startFFMPegFragmetedMP4Session(ffmpegPath: string, ffmpegInput: string[], videoOutputArgs: string[], silentAudio: boolean): Promise<{
