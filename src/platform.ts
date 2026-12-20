@@ -469,7 +469,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       this.log.info(tierInUseMessage(tier), name)
     }
     if (cameraConfig.videoConfig?.videoFilter) {
-      this.log.info(VIDEO_FILTER_SNAPSHOTS_ONLY, name)
+      this.log.warn(VIDEO_FILTER_SNAPSHOTS_ONLY, name)
     }
     return camera
   }

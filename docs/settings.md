@@ -129,11 +129,13 @@ Modern lists what it needs, each **Done**, **Missing**, or **Not checked** where
 - **Opus audio**: Modern sends the camera's sound as Opus, whatever the Sound format is, so the FFmpeg in use needs `libopus`.
 - **Every Apple device and home hub is on iOS 27, tvOS 27 or later**: "Homebridge cannot see this. Check it yourself."
 - **A motion sensor or doorbell is set up**: Modern starts its recordings at their events.
+- **Live view and recordings need no video filter**, only for a camera with `videoFilter`, always **Missing**: Modern passes the camera's video through as it is, so the filters apply to snapshots only, and what they crop, mask or turn is seen as the camera sends it in live view and in recordings. Filters that need the GPU, which snapshots leave out too, do not count.
 
 Choosing Modern asks first, "Switch Front Door to Modern?":
 
 - The Home app hides this camera's recordings while it is Modern. They come back when you switch it back to Standard.
 - Every Apple device and home hub in your home must be on iOS 27, tvOS 27 or later. Devices on older versions cannot use this camera.
+- For a camera with `videoFilter`: the video filters, named, apply to snapshots only: live view and recordings show the camera's video as it sends it, with nothing cropped or masked.
 - The camera stays paired, and keeps its room and automations.
 
 **SWITCH TO MODERN** writes `homekitForm` and the tiers: each H.265 stream with the size, frame rate and bitrate the preview found, as it found them, the best one for live view and recording and the other for live view. It stays off until a stream gives a tier. Going back to Standard asks the same way for a camera saved as Modern, and keeps its tiers; for one that was Standard when you opened the page, it puts the camera back as it was.

@@ -10,16 +10,14 @@ import type { StillAddress } from './stillAddress.js'
 
 import { splitArgs } from './splitArgs.js'
 import { PLAIN_ADDRESS, stillAddress } from './stillAddress.js'
+import { softwareVideoFilters } from './videoFilters.js'
 
-export { splitArgs }
+export { softwareVideoFilters, splitArgs }
 
 export type HardwareFrames = 'vaapi' | 'qsv'
 
 /** The audio codecs HomeKit asks a live view for. */
 export type LiveAudioCodec = 'opus' | 'aac-eld'
-
-// Filters that need frames in GPU memory, which software decoding and encoding cannot give them.
-const HARDWARE_FILTER = /hwupload|hwmap|hwdownload|_vaapi|_qsv|vpp_|_cuda|_npp|_opencl|_vulkan/
 
 /**
  * Whether live audio uses Opus instead of AAC-ELD. FFmpeg builds without libfdk_aac, such as most
@@ -61,15 +59,6 @@ export function boundedSizeExpressions(width: number, height: number): { width: 
 export function withInputOptions(sourceArgs: Array<string>, options: Array<string>): Array<string> {
   const input = sourceArgs.indexOf('-i')
   return input < 0 ? sourceArgs : [...sourceArgs.slice(0, input), ...options, ...sourceArgs.slice(input)]
-}
-
-/**
- * The user's videoFilter for a picture decoded and encoded in software, as for snapshots and
- * recordings: without 'none', and empty when it holds GPU filters, which would fail there.
- */
-export function softwareVideoFilters(videoFilter?: string): string {
-  const filters = (videoFilter ?? '').split(',').filter(filter => filter.length > 0 && filter !== 'none').join(',')
-  return HARDWARE_FILTER.test(filters) ? '' : filters
 }
 
 /**

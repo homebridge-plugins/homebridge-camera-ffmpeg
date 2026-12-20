@@ -11,6 +11,7 @@ import { cameraAt, CONTROLS, valueIn } from '../../../config/controls.js'
 import { homekitFormOf, modernPlan, plannedTiers, tierAdvice, tiersFromStreams } from '../../../config/modernForm.js'
 import { originalAt } from '../../../config/patch.js'
 import { talkbackRoute } from '../../../config/talkback.js'
+import { softwareVideoFilters } from '../../../ffmpeg/videoFilters.js'
 import { checkedStream, knownEncoders, loadRuntime, modernCameraShown, runningVersions } from '../facts.js'
 import { Icon } from '../icons.js'
 import { codecName, modernFormText as t } from '../strings.js'
@@ -130,6 +131,7 @@ export function ModernCameraChoice({ store, host, index, onCheckStream }: {
 
   const draft = store.draft.value
   const camera = cameraAt(draft, index)
+  const filters = videoFiltersOf(camera)
   const formControl = CONTROLS['recording.homekitForm']
   const tiersControl = CONTROLS['recording.tiers']
   const form = formControl.read(camera)
@@ -219,7 +221,7 @@ export function ModernCameraChoice({ store, host, index, onCheckStream }: {
       <div class="cf-confirm-text">
         <div class="cf-confirm-title" id={`${id}-ask`}>{asking === 'modern' ? t.confirmModern(name) : t.confirmStandard(name)}</div>
         <ul class="cf-confirm-list">
-          {(asking === 'modern' ? [t.hidesRecordings, t.everyDevice, t.staysPaired] : [t.hidesModernRecordings, t.staysPaired]).map(line => <li key={line}>{line}</li>)}
+          {(asking === 'modern' ? [t.hidesRecordings, t.everyDevice, ...(filters ? [t.filtersSnapshotsOnly(filters)] : []), t.staysPaired] : [t.hidesModernRecordings, t.staysPaired]).map(line => <li key={line}>{line}</li>)}
         </ul>
         {asking === 'modern' && !canSwitch && <div class="cf-row-hint">{t.needsTier}</div>}
       </div>
@@ -262,6 +264,15 @@ export function ModernCameraChoice({ store, host, index, onCheckStream }: {
   )
 }
 
+/**
+ * The camera's video filters that FFmpeg applies in software, which the newer form, passing the
+ * video through, applies to snapshots only; empty without any.
+ */
+function videoFiltersOf(camera: unknown): string {
+  const videoFilter = valueIn(camera, ['videoConfig', 'videoFilter'])
+  return typeof videoFilter === 'string' ? softwareVideoFilters(videoFilter) : ''
+}
+
 /** What the newer form needs, each checked where the page can see it, with the camera's streams. */
 function Needs({ camera, hevc, streams, found, made, onCheckStream }: {
   camera: Camera
@@ -278,6 +289,7 @@ function Needs({ camera, hevc, streams, found, made, onCheckStream }: {
   const encoders = knownEncoders()
   const opus = !sound ? true : encoders === undefined ? undefined : encoders.includes('libopus')
   const sensor = valueIn(camera, ['motion']) === true || valueIn(camera, ['doorbell']) === true
+  const filters = videoFiltersOf(camera)
   return (
     <ul class="cf-needs" aria-label={t.needs}>
       <Need met label={t.hap} hint={versions.hap && t.hapRunning(versions.hap)} states={states} />
@@ -298,6 +310,7 @@ function Needs({ camera, hevc, streams, found, made, onCheckStream }: {
       <Need met={opus} label={t.opus} hint={sound ? t.opusHint : t.noSound} missing={t.opusMissing} states={states} />
       <Need met={undefined} label={t.devices} hint={t.devicesHint} states={states} />
       <Need met={sensor} label={t.trigger} missing={t.triggerMissing} states={states} />
+      {filters && <Need met={false} label={t.videoFilter} missing={t.videoFilterMissing(filters)} states={states} />}
     </ul>
   )
 }

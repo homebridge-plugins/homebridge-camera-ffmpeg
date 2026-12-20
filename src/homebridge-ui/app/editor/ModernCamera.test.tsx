@@ -215,6 +215,29 @@ describe('the HomeKit camera type on the Recording tab', () => {
     expect(text()).not.toContain(t.watchAway(t.streamNames.subSource, 180))
   })
 
+  it('says, before and when switching, that the video filters apply to snapshots only', async () => {
+    const filters = 'crop=1280:720:0:0,drawbox=x=0:y=0:w=200:h=100:color=black:t=fill'
+    const shown = await visit([camera({}, { videoFilter: `none,${filters}` })], runtime(true))
+    await previewed(MAIN, 'hevc', 2560, 1440, 20, 2900)
+    await shown.click(radio(t.modern)!)
+    expect(need(t.videoFilter).className).toContain('cf-need-missing')
+    expect(need(t.videoFilter).textContent).toContain(t.videoFilterMissing(filters))
+    expect(question()!.textContent).toContain(t.filtersSnapshotsOnly(filters))
+    // Switching still works: it is the user's choice.
+    await shown.click(shown.button(t.switchToModern)!)
+    expect(shown.camera().homekitForm).toBe('modern')
+    expect(need(t.videoFilter).className).toContain('cf-need-missing')
+
+    // Nothing to say without filters, or with only GPU filters, which snapshots leave out too.
+    for (const videoFilter of [undefined, 'none', 'scale_vaapi=w=1280:h=720']) {
+      await visit([camera({}, { videoFilter })], runtime(true))
+      expect(need(t.videoFilter), String(videoFilter)).toBeUndefined()
+      await previewed(MAIN, 'hevc', 2560, 1440, 20, 2900)
+      await page!.click(radio(t.modern)!)
+      expect(question()!.textContent).not.toContain(t.filtersSnapshotsOnly(''))
+    }
+  })
+
   it('says why a camera set to Modern would stay Standard', async () => {
     await visit([camera({ homekitForm: 'modern', motion: false })], runtime(true))
     expect(text()).toContain(t.refusals.tiersMissing)
@@ -354,6 +377,11 @@ describe('the HomeKit camera type on the Recording tab', () => {
       await page!.click(radio('新式（HomeKit 安全錄影 3）')!)
       expect(question()!.textContent).toContain('要將「Front Door」切換為新式嗎？')
       expect(text()).toContain('請開始預覽以檢查。')
+      await visit([camera({}, { videoFilter: 'hflip' })], runtime(true))
+      await page!.click(radio('新式（HomeKit 安全錄影 3）')!)
+      expect(text()).toContain('即時影像與錄影不需要視訊濾鏡')
+      expect(text()).toContain('新式會直接轉送攝影機的視訊，因此視訊濾鏡（hflip）只套用在快照上')
+      expect(question()!.textContent).toContain('視訊濾鏡（hflip）只套用在快照上：即時影像與錄影會顯示攝影機傳送的原始視訊')
     } finally {
       await shut()
       await setLanguage('en')
