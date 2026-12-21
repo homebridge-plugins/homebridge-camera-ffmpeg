@@ -29,6 +29,11 @@ vi.mock('./prebuffer.js', () => ({
   }),
 }))
 
+// The FFmpeg that comes with the plugin is missing where its download was skipped, as npm 12 does,
+// and the start-up warning about that would join the warnings checked here. settings.test.ts tests
+// that warning; here the FFmpeg counts as installed, and the one the plugin runs stays as it is.
+vi.mock('./settings.js', async importOriginal => ({ ...await importOriginal<typeof import('./settings.js')>(), bundledFfmpeg: 'ffmpeg' }))
+
 interface Library {
   hap: HAP
   IdentifierCache: new (username: string) => unknown
