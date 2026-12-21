@@ -78,24 +78,24 @@
             "name": "Manufacturer",
             "type": "string",
             "placeholder": "Homebridge",
-            "description": "Set the manufacturer name for display in the Home app."
+            "description": "Set the manufacturer name for display in the Home app. Leave it empty for a camera linked to ONVIF to show the manufacturer the camera reports."
           },
           "model": {
             "name": "Model",
             "type": "string",
             "placeholder": "Camera FFmpeg",
-            "description": "Set the model for display in the Home app."
+            "description": "Set the model for display in the Home app. Leave it empty for a camera linked to ONVIF to show the model the camera reports."
           },
           "serialNumber": {
             "name": "Serial Number",
             "type": "string",
             "placeholder": "SerialNumber",
-            "description": "Set the serial number for display in the Home app."
+            "description": "Set the serial number for display in the Home app. Leave it empty for a camera linked to ONVIF to show the serial number the camera reports."
           },
           "firmwareRevision": {
             "name": "Firmware Revision",
             "type": "string",
-            "description": "Set the firmware revision for display in the Home app."
+            "description": "Set the firmware revision for display in the Home app. Leave it empty for a camera linked to ONVIF to show the firmware version the camera reports, such as 5.5.800."
           },
           "motion": {
             "title": "Enable Motion Sensor",

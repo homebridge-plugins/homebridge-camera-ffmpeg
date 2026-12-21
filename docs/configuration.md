@@ -49,10 +49,10 @@ Each camera is published as its own accessory instead of through the Homebridge 
 - `motionDoorbell`: Rings the doorbell when motion is activated. This allows for motion alerts to appear on Apple TVs. (Default: `false`)
 - `ffmpegMotionDetection`: Detects motion by analyzing the camera's video with FFmpeg. Requires `motion` to be enabled and `subSource` to be configured in `videoConfig`. Prefer the camera's own motion events when it has them; see [FFmpeg motion detection](#ffmpeg-motion-detection). (Default: `false`)
 - `ffmpegMotionSensitivity`: Sensitivity threshold for FFmpeg motion detection. Lower values are more sensitive (range: 0.01-0.1). (Default: `0.03`)
-- `manufacturer`: Set the manufacturer name for display in the Home app. (Default: `Homebridge`)
-- `model`: Set the model for display in the Home app. (Default: `Camera FFmpeg`)
-- `serialNumber`: Set the serial number for display in the Home app. (Default: `SerialNumber`)
-- `firmwareRevision`: Set the firmware revision for display in the Home app. (Default: current plugin version)
+- `manufacturer`: Set the manufacturer name for display in the Home app. (Default: what a camera [linked to ONVIF]({{ site.baseurl }}/onvif/#the-cameras-details-in-the-home-app) reports, else `Homebridge`)
+- `model`: Set the model for display in the Home app. (Default: what a camera linked to ONVIF reports, else `Camera FFmpeg`)
+- `serialNumber`: Set the serial number for display in the Home app. (Default: what a camera linked to ONVIF reports, else `SerialNumber`)
+- `firmwareRevision`: Set the firmware revision for display in the Home app. (Default: what a camera linked to ONVIF reports, else the current plugin version)
 - `onvif`: The camera's link to ONVIF, and its own motion and doorbell events. See [ONVIF Parameters](#onvif-parameters).
 - `template`: The camera model the settings page set this camera up from, such as `reolink/rlc-410w`. The settings page writes it and shows it on the Camera tab as "Set up from"; the plugin does not read it.
 - `homekitForm`: The form the camera takes in HomeKit: `legacy`, the standard one, which works with every Apple device, or `modern`, HomeKit's newer camera form for iOS 27, which needs `tiers` in `videoConfig`. See [HomeKit's Newer Camera Form](#homekits-newer-camera-form-ios-27). (Default: `legacy`)
