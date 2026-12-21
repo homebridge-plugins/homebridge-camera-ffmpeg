@@ -10,7 +10,7 @@ import type { StillAddress } from './stillAddress.js'
 
 import { splitArgs } from './splitArgs.js'
 import { PLAIN_ADDRESS, stillAddress } from './stillAddress.js'
-import { softwareVideoFilters } from './videoFilters.js'
+import { isNoneFilter, softwareVideoFilters, videoFilterEntries } from './videoFilters.js'
 
 export { softwareVideoFilters, splitArgs }
 
@@ -81,14 +81,12 @@ export function resolution(videoConfig: VideoConfig, request: { width: number, h
     }
   }
 
-  const filters: Array<string> = (videoConfig.videoFilter ?? '').split(',').filter(filter => filter.length > 0)
-  const noneFilter = filters.indexOf('none')
-  if (noneFilter >= 0) {
-    filters.splice(noneFilter, 1)
-  }
+  const written = videoFilterEntries(videoConfig.videoFilter)
+  const noneFilter = written.some(isNoneFilter)
+  const filters = written.filter(filter => !isNoneFilter(filter))
   // Snapshots are decoded and encoded in software.
   resInfo.snapFilter = softwareVideoFilters(videoConfig.videoFilter)
-  if (noneFilter < 0 && hardware) {
+  if (!noneFilter && hardware) {
     // Hardware encoders take frames in GPU memory: upload them, which passes through frames that a
     // hardware decoder left there, then scale on the GPU. The aspect ratio is kept in the size
     // expressions, since not every FFmpeg version has force_original_aspect_ratio for these filters.
@@ -97,7 +95,7 @@ export function resolution(videoConfig: VideoConfig, request: { width: number, h
       const size = boundedSizeExpressions(resInfo.width, resInfo.height)
       filters.push(`scale_${hardware}=w='${size.width}':h='${size.height}'`)
     }
-  } else if ((noneFilter < 0) && (resInfo.width > 0 || resInfo.height > 0)) {
+  } else if (!noneFilter && (resInfo.width > 0 || resInfo.height > 0)) {
     resInfo.resizeFilter = `scale=${resInfo.width > 0 ? `'min(${resInfo.width},iw)'` : 'iw'}:${resInfo.height > 0 ? `'min(${resInfo.height},ih)'` : 'ih'
     }:force_original_aspect_ratio=decrease`
     filters.push(resInfo.resizeFilter)
