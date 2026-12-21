@@ -1,6 +1,10 @@
+import type { AddressInfo } from 'node:net'
+
 import type { FakeDevice } from '../onvif/fakeDevice.test.helper.js'
 import type { CameraEvents } from './cameraEvents.js'
 import type { EventSourceLog, OnvifEventsCamera, OnvifEventSourceOptions } from './onvifEventSource.js'
+
+import { createServer } from 'node:net'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -25,6 +29,15 @@ async function fake(events: Array<string>): Promise<FakeDevice> {
   const device = await startFakeDevice({ auth: 'digest', password: PASSWORD, events })
   cleanup.push(() => device.close())
   return device
+}
+
+// An ONVIF address whose line breaks at once: this test's own server closes every connection. A
+// port with nothing on it is not enough, as some computers answer it late or not at all.
+async function brokenLine(): Promise<string> {
+  const server = createServer(socket => socket.destroy())
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  cleanup.push(() => new Promise<void>(resolve => server.close(() => resolve())))
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/onvif/device_service`
 }
 
 function run(camera: OnvifEventsCamera, onDevice?: OnvifEventSourceOptions['onDevice']) {
@@ -96,8 +109,7 @@ describe('the ONVIF event source', () => {
   it('says how its first sign-in went, for the camera\'s snapshot lookup to wait for', async () => {
     const device = await fake([CELL])
     expect(await run({ name: 'Porch', motion: true, onvif: linked(device, { password: 'wrong-Secret' }) }).source.signedIn).toBe('refused')
-    // Nothing answers on port 9 of this computer.
-    expect(await run({ name: 'Porch', motion: true, onvif: linked(device, { address: 'http://127.0.0.1:9/onvif/device_service' }) }).source.signedIn).toBe('failed')
+    expect(await run({ name: 'Porch', motion: true, onvif: linked(device, { address: await brokenLine() }) }).source.signedIn).toBe('failed')
     const { source } = run({ name: 'Porch', motion: true, onvif: linked(device) })
     await source.stop()
     expect(await source.signedIn).toBe('stopped')
