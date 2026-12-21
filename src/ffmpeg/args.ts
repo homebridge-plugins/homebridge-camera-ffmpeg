@@ -81,7 +81,7 @@ export function resolution(videoConfig: VideoConfig, request: { width: number, h
     }
   }
 
-  const filters: Array<string> = videoConfig.videoFilter?.split(',') || []
+  const filters: Array<string> = (videoConfig.videoFilter ?? '').split(',').filter(filter => filter.length > 0)
   const noneFilter = filters.indexOf('none')
   if (noneFilter >= 0) {
     filters.splice(noneFilter, 1)
