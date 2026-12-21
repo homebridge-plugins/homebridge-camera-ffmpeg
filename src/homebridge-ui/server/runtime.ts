@@ -1,5 +1,7 @@
+import type { StoredDetails } from '../../cameraDetailsStore.js'
 import type { RuntimeFacts } from '../../runtimeFacts.js'
 
+import { readStoredDetails } from '../../cameraDetailsStore.js'
 import { modernCameraOffered, readRuntimeFacts } from '../../runtimeFacts.js'
 
 /** What the settings page is told about the plugin Homebridge is running. */
@@ -12,6 +14,8 @@ export interface RuntimeAnswer {
   restartPending: boolean
   /** Whether the page may offer HomeKit's newer camera form. */
   modernCamera: boolean
+  /** What each camera reported of itself through ONVIF to the running plugin, by camera name. */
+  cameraDetails: Record<string, StoredDetails>
 }
 
 export async function runtimeAnswer(storagePath: string | undefined, pluginVersion: string): Promise<RuntimeAnswer> {
@@ -21,5 +25,6 @@ export async function runtimeAnswer(storagePath: string | undefined, pluginVersi
     ...(running ? { running } : {}),
     restartPending: running !== undefined && running.pluginVersion !== pluginVersion,
     modernCamera: modernCameraOffered(running, pluginVersion),
+    cameraDetails: storagePath ? readStoredDetails(storagePath) : {},
   }
 }

@@ -61,7 +61,8 @@ describe('a camera opened from the list', () => {
     expect(root.querySelector('h5')?.textContent).toBe('Garage')
     expect(button('Start Preview')).toBeDefined()
     expect(root.querySelector('.cf-cameras')).toBeNull()
-    expect(request).not.toHaveBeenCalled()
+    // Only what the running plugin wrote, which reads a file and reaches no camera.
+    expect(request.mock.calls.map(([path]) => path)).toEqual(['/runtime'])
     // The other cameras are a chip away; All Cameras goes back to the list.
     expect([...root.querySelectorAll('.cf-chipbar button')].map(chip => chip.textContent || chip.getAttribute('aria-label'))).toEqual([editorText.allCameras, 'Front Door', 'Garage', editorText.add, text.pluginSettings])
     await act(async () => button('Front Door')!.click())

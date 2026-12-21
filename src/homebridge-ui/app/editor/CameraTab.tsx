@@ -4,16 +4,17 @@ import type { SourceKey } from '../../../config/controls.js'
 import type { Host } from '../host.js'
 import type { Store } from '../store.js'
 
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 
 import { cameraAt, CONTROLS, extraInputOptions, loadedFields, valueIn, writeAddress, writeSourceText } from '../../../config/controls.js'
 import { originalAt } from '../../../config/patch.js'
 import { parseSource } from '../../../config/sourceParser.js'
 import { templateName, useCatalog } from '../catalog/load.js'
+import { loadRuntime, reportedDetails } from '../facts.js'
 import { Icon } from '../icons.js'
 import { pendingKey } from '../store.js'
 import { modelText, cameraTabText as t } from '../strings.js'
-import { FillFromCamera, OnvifPanel } from './OnvifPanel.js'
+import { OnvifPanel, UseCameraDetails } from './OnvifPanel.js'
 import { Collapsible, SettingRow, SwitchRow, TextField } from './rows.js'
 import { asAddress, blankAddress, partLabel, StreamAddress } from './StreamAddress.js'
 
@@ -60,6 +61,8 @@ function TemplateLine({ id }: { id: string }): JSX.Element {
 
 /** The Camera tab: name, stream address, smaller stream, the link to ONVIF, and what the Home app shows. */
 export function CameraTab({ store, host, index }: { store: Store, host: Host, index: number }): JSX.Element {
+  // What the running plugin heard from the cameras, for the Home app's empty fields.
+  useEffect(() => loadRuntime(host), [])
   const draft = store.draft.value
   const camera = cameraAt(draft, index)
   const original = originalAt(draft, ['cameras', index])
@@ -69,6 +72,7 @@ export function CameraTab({ store, host, index }: { store: Store, host: Host, in
   const nameProblem = problems.find(problem => problem.code === 'nameMissing' || problem.code === 'nameDuplicate')
   const { fields } = parseSource(valueIn(camera, ['videoConfig', 'source']))
   const extra = fields ? extraInputOptions(fields) : []
+  const reported = reportedDetails(valueIn(camera, ['onvif']))
   const hasSmall = valueIn(camera, ['videoConfig', 'subSource']) !== undefined
   const [smallOn, setSmallOn] = useState(hasSmall)
   const template = CONTROLS['camera.template'].read(camera)
@@ -135,14 +139,16 @@ export function CameraTab({ store, host, index }: { store: Store, host: Host, in
       <OnvifPanel store={store} host={host} index={index} />
       <Collapsible title={t.homeApp}>
         <div class="cf-row-hint">{t.homeAppHint}</div>
-        <FillFromCamera store={store} host={host} index={index} />
+        <UseCameraDetails store={store} host={host} index={index} />
         {([
           ['manufacturer', t.manufacturer, 'Homebridge'],
           ['model', t.model, 'Camera FFmpeg'],
           ['serialNumber', t.serialNumber, 'SerialNumber'],
           ['firmwareRevision', t.firmwareRevision, ''],
-        ] as const).map(([key, label, placeholder]) => {
+        ] as const).map(([key, label, fallback]) => {
           const control = CONTROLS[`camera.${key}`]
+          // An empty field shows what the Home app shows: what the camera reports, else the default.
+          const placeholder = reported?.[key] ?? fallback
           return (
             <SettingRow key={key} label={label} htmlFor={`cf-camera-${key}`}>
               <TextField

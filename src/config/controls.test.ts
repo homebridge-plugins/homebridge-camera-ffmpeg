@@ -201,7 +201,7 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
   { tab: 'Camera', control: 'Main stream profile, Small stream profile', keys: ['onvif.profile', 'onvif.subProfile'], by: ['camera.onvif.profile', 'camera.onvif.subProfile'] },
   { tab: 'Camera', control: 'Also update the password in the stream addresses', keys: ['videoConfig.source', 'videoConfig.subSource', 'videoConfig.stillImageSource'], by: ['advanced.source', 'advanced.subSource', 'snapshots.still'] },
   { tab: 'Camera', control: 'Refresh from Camera', keys: ['videoConfig.source', 'videoConfig.subSource', 'manufacturer', 'model', 'serialNumber', 'firmwareRevision'], by: ['advanced.source', 'advanced.subSource', 'camera.manufacturer', 'camera.model', 'camera.serialNumber', 'camera.firmwareRevision'] },
-  { tab: 'Camera', control: 'Fill from Camera', keys: ['manufacturer', 'model', 'serialNumber', 'firmwareRevision'], by: ['camera.manufacturer', 'camera.model', 'camera.serialNumber', 'camera.firmwareRevision'] },
+  { tab: 'Camera', control: 'Use the Camera\'s Details', keys: ['manufacturer', 'model', 'serialNumber', 'firmwareRevision'], by: ['camera.manufacturer', 'camera.model', 'camera.serialNumber', 'camera.firmwareRevision'] },
   { tab: 'Camera', control: 'Set up from: <model>', keys: ['template'], by: ['camera.template'] },
   { tab: 'Camera', control: 'Shown in the Home app', keys: ['manufacturer', 'model', 'serialNumber', 'firmwareRevision'], by: ['camera.manufacturer', 'camera.model', 'camera.serialNumber', 'camera.firmwareRevision'] },
   { tab: 'Video', control: 'How video reaches HomeKit', keys: ['videoConfig.vcodec'], by: ['video.encoder'] },

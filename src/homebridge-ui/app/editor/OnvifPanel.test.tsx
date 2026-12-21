@@ -43,6 +43,10 @@ describe('the ONVIF panel', () => {
     requests = []
     page = await mountPage(CONFIG, (homebridge) => {
       vi.spyOn(homebridge, 'request').mockImplementation(async (path: string, body?: any) => {
+        // What the running plugin wrote reaches no camera; the tests follow what does.
+        if (path === '/runtime') {
+          return answers[path]?.(body) ?? {}
+        }
         requests.push([path, body])
         const answer = answers[path] ?? {
           [ONVIF_PATHS.check]: () => ({ ok: true, address: `http://${body.host}/onvif/device_service` }),
@@ -79,16 +83,15 @@ describe('the ONVIF panel', () => {
     const changes = panel().querySelector('.cf-onvif-changes')!.textContent!
     expect(changes).toContain('rtsp://admin:\u2022\u2022\u2022\u2022\u2022\u2022@192.168.1.21:554/main')
     expect(changes).not.toContain('old-pw')
-    expect([...panel().querySelectorAll('.cf-onvif-change-label')].map(item => item.textContent)).toEqual(['Stream address:', 'Manufacturer:', 'Model:', 'Serial number:', 'Firmware version:'])
+    // Only the details the settings fill in otherwise: the empty ones already follow the camera.
+    expect([...panel().querySelectorAll('.cf-onvif-change-label')].map(item => item.textContent)).toEqual(['Stream address:', 'Manufacturer:'])
+    expect(changes).toContain(`Acme \u2192 Hikvision ${t.fromCamera}`)
     expect(page.store.changed.value).toBe(false)
     await page.click(page.button(t.apply)!)
-    expect(page.camera()).toMatchObject({
-      manufacturer: 'Hikvision',
-      model: 'DS-2CD2143G2-I',
-      serialNumber: 'DS-1',
-      firmwareRevision: 'V5.7.3',
-      videoConfig: { ...LINKED.videoConfig, source: '-rtsp_transport tcp -i rtsp://admin:old-pw@192.168.1.21:554/main' },
-    })
+    // The manufacturer is emptied, not written: the Home app goes on following the camera.
+    expect(page.camera()).not.toHaveProperty('manufacturer')
+    expect(page.camera()).not.toHaveProperty('firmwareRevision')
+    expect(page.videoConfig()).toEqual({ ...LINKED.videoConfig, source: '-rtsp_transport tcp -i rtsp://admin:old-pw@192.168.1.21:554/main' })
     expect(panel().textContent).toContain(t.matches)
 
     // With the camera's profiles read, the streams are chosen among them.
@@ -143,11 +146,40 @@ describe('the ONVIF panel', () => {
     await settle()
     expect(requests.map(([path]) => path)).toEqual([ONVIF_PATHS.check, ONVIF_PATHS.connect, ONVIF_PATHS.addresses])
     expect(requests[2]![1].profiles).toEqual(['Profile_1', 'Profile_2'])
-    // The stream reads Profile_2's address; only the camera's details differ.
+    // The stream reads Profile_2's address, and the empty details follow the camera: nothing differs.
     expect(page.camera(1).onvif).toEqual({ address: 'http://192.168.1.22/onvif/device_service', username: 'viewer', password: 'pw', profile: 'Profile_2' })
-    expect([...panel().querySelectorAll('.cf-onvif-change-label')].map(item => item.textContent)).toEqual(['Manufacturer:', 'Model:', 'Serial number:', 'Firmware version:'])
+    expect([...panel().querySelectorAll('.cf-onvif-change-label')]).toEqual([])
     expect(page.videoConfig(1)).toEqual(PLAIN.videoConfig)
     expect(panel().textContent).toContain(t.linked)
+    // The empty fields show what the camera reports, as the Home app will.
+    await page.click(page.button(cameraTabText.homeApp)!)
+    expect(page.field(cameraTabText.manufacturer).placeholder).toBe('Hikvision')
+    expect(page.field(cameraTabText.firmwareRevision).placeholder).toBe('5.7.3')
+    expect(page.camera(1)).not.toHaveProperty('manufacturer')
+  })
+
+  it('shows what the running plugin heard from a camera whose details are left empty, at its link only', async () => {
+    const followed = Object.fromEntries(Object.entries(LINKED).filter(([key]) => key !== 'manufacturer'))
+    const heard = { manufacturer: 'Hikvision', model: 'DS-2CD2143G2-I', serialNumber: 'DS-1', firmwareRevision: '5.7.3' }
+    const asked: Array<string> = []
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [followed] }], (homebridge) => {
+      vi.spyOn(homebridge, 'request').mockImplementation(async (path: string) => {
+        asked.push(path)
+        return path === '/runtime' ? { pluginVersion: '4.5.0', restartPending: false, cameraDetails: { 'Front Door': { address: ADDRESS, details: heard, heardAt: '2026-12-21T08:00:00.000Z' } } } : {}
+      })
+    })
+    await page.open('Front Door')
+    await settle()
+    // Named as the camera reported itself, and nothing reached the camera.
+    expect(panel().textContent).toContain('Hikvision DS-2CD2143G2-I \u00B7 192.168.1.21')
+    expect(asked).toEqual(['/runtime'])
+    await page.click(page.button(cameraTabText.homeApp)!)
+    expect(page.field(cameraTabText.manufacturer).placeholder).toBe('Hikvision')
+    expect(page.field(cameraTabText.serialNumber).placeholder).toBe('DS-1')
+    // Linked to another address, the plugin heard nothing of it: the defaults.
+    await page.type(inPanel(t.address), 'http://192.168.1.99/onvif/device_service')
+    expect(page.field(cameraTabText.manufacturer).placeholder).toBe('Homebridge')
+    expect(page.field(cameraTabText.serialNumber).placeholder).toBe('SerialNumber')
   })
 
   it('writes no link when the user cancels while it is read', async () => {
@@ -177,12 +209,21 @@ describe('the ONVIF panel', () => {
     expect(page.camera(1)).toEqual(PLAIN)
   })
 
-  it('fills the Home app details and the snapshot address from the camera', async () => {
+  it('has the Home app follow the camera\'s details, and takes the snapshot address from the camera', async () => {
     await open('Front Door')
     await page.click(page.button(cameraTabText.homeApp)!)
-    await page.click(page.button(t.fillFromCamera)!)
+    expect(page.field(cameraTabText.manufacturer).value).toBe('Acme')
+    expect(page.field(cameraTabText.manufacturer).placeholder).toBe('Homebridge')
+    await page.click(page.button(t.useCameraDetails)!)
     await settle()
-    expect(page.camera()).toMatchObject({ manufacturer: 'Hikvision', model: 'DS-2CD2143G2-I', serialNumber: 'DS-1', firmwareRevision: 'V5.7.3' })
+    // Emptied, so that a firmware update shows without editing anything; the fields show what the camera reports.
+    expect(page.camera()).not.toHaveProperty('manufacturer')
+    expect(page.field(cameraTabText.manufacturer).value).toBe('')
+    expect(page.field(cameraTabText.manufacturer).placeholder).toBe('Hikvision')
+    expect(page.field(cameraTabText.model).placeholder).toBe('DS-2CD2143G2-I')
+    expect(page.field(cameraTabText.serialNumber).placeholder).toBe('DS-1')
+    expect(page.field(cameraTabText.firmwareRevision).placeholder).toBe('5.7.3')
+    expect(page.root.querySelector('.cf-actions [role="status"]')!.textContent).toBe(t.followsCamera)
     expect(page.videoConfig()).toEqual(LINKED.videoConfig)
     await page.tab('Snapshots')
     await page.click(page.button(t.useCameraAddress)!)

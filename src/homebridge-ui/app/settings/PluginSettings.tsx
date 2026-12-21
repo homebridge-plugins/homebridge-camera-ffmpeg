@@ -267,7 +267,7 @@ export function PluginSettings({ store, host, onList, onOpen, onAdd }: {
         )}
         {cameraList(store.draft.value).length > 0 && (
           <Collapsible title={shareText.open}>
-            <Share store={store} />
+            <Share store={store} host={host} />
           </Collapsible>
         )}
       </Section>

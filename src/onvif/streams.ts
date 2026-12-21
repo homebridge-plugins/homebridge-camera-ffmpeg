@@ -204,7 +204,6 @@ export interface OnvifChoice {
   username?: string
   password?: string
   deviceId?: string
-  device: OnvifDeviceInfo
   main: { profile: string, uri: string }
   small?: { profile: string, uri: string }
   snapshot?: string
@@ -221,15 +220,12 @@ export interface OnvifChoice {
 /**
  * The camera for the draft. Only what the user chose or the camera said is written; settings left
  * at the plugin's defaults get no key. Its stream is a plain FFmpeg source; the onvif block is
- * extra, so an older plugin still streams it.
+ * extra, so an older plugin still streams it. The camera's manufacturer, model, serial number and
+ * firmware are not written: left empty, they follow what the camera reports (see cameraDetails.ts).
  */
 export function onvifCamera(choice: OnvifChoice): Record<string, unknown> {
-  const identity = (['manufacturer', 'model', 'serialNumber', 'firmwareRevision'] as const)
-    .map(key => [key, key === 'firmwareRevision' ? choice.device.firmwareVersion : choice.device[key]] as const)
-    .filter(([, value]) => value !== '')
   return {
     name: choice.name.trim(),
-    ...Object.fromEntries(identity),
     ...(choice.motion && { motion: true }),
     ...(choice.doorbell && { doorbell: true }),
     videoConfig: {

@@ -10,11 +10,13 @@ import type { Store } from '../store.js'
 
 import { useId, useState } from 'preact/hooks'
 
+import { DETAIL_KEYS, detailsFromOnvif } from '../../../cameraDetails.js'
 import { cameraAt, CONTROLS, valueIn } from '../../../config/controls.js'
 import { originalAt } from '../../../config/patch.js'
 import { hidePasswords } from '../../../config/secrets.js'
 import { atReachedHost, linkOf, pickMain, pickSmall, pinnedSnapshotAddress, profileOfSource, readsStream, refreshedSource, snapshotSource, suggestedName, withNewPassword } from '../../../onvif/streams.js'
 import { ONVIF_PATHS } from '../../protocol.js'
+import { rememberDetails, reportedDetails } from '../facts.js'
 import { Icon } from '../icons.js'
 import { ask, problemText, readCamera } from '../onvifRequests.js'
 import { useQuestionFocus } from '../questionFocus.js'
@@ -23,14 +25,17 @@ import { useMounted } from '../useMounted.js'
 import { Field, SettingRow, TextField, wholeNumber } from './rows.js'
 
 const MASK = '\u2022\u2022\u2022\u2022\u2022\u2022'
-const DEVICE_KEYS = ['manufacturer', 'model', 'serialNumber', 'firmwareRevision'] as const
-type DeviceKey = typeof DEVICE_KEYS[number]
+type DeviceKey = typeof DETAIL_KEYS[number]
 
-/** A setting the camera says otherwise about, and what it says. */
+/**
+ * A setting the camera says otherwise about, and what it says. A detail for the Home app is not
+ * written with what the camera says but emptied (`follow`), so that it goes on following the camera.
+ */
 export interface CameraChange {
   key: 'source' | 'subSource' | DeviceKey
   from: string
   to: string
+  follow?: true
 }
 
 function hostOf(address: string): string {
@@ -41,7 +46,11 @@ function hostOf(address: string): string {
   }
 }
 
-/** Where the camera's settings differ from what the camera says: its stream addresses and its details. */
+/**
+ * Where the camera's settings differ from what the camera says: its stream addresses, and the
+ * details for the Home app that the settings fill in otherwise than the camera reports them. An
+ * empty detail is no difference: the Home app already shows what the camera reports.
+ */
 export function cameraChanges(camera: unknown, link: OnvifLink, read: CameraRead): Array<CameraChange> {
   const found: Array<CameraChange> = []
   for (const [key, profile] of [['source', link.profile], ['subSource', link.subProfile]] as const) {
@@ -56,11 +65,12 @@ export function cameraChanges(camera: unknown, link: OnvifLink, read: CameraRead
       found.push({ key, from: typeof current === 'string' ? current : '', to: refreshedSource(current, reached, link.username, link.password) })
     }
   }
-  for (const key of DEVICE_KEYS) {
-    const said = (key === 'firmwareRevision' ? read.session.device.firmwareVersion : read.session.device[key]).trim()
+  const reported = detailsFromOnvif(read.session.device)
+  for (const key of DETAIL_KEYS) {
+    const said = reported[key]
     const current = CONTROLS[`camera.${key}`].read(camera as Record<string, unknown>)
-    if (said !== '' && said !== current) {
-      found.push({ key, from: current, to: said })
+    if (said !== undefined && current.trim() !== '' && current !== said) {
+      found.push({ key, from: current, to: said, follow: true })
     }
   }
   return found
@@ -75,7 +85,7 @@ export function applyChanges(draft: ConfigDraft, index: number, changes: Readonl
       case 'subSource':
         return CONTROLS['advanced.subSource'].write(next, index, change.to)
       default:
-        return CONTROLS[`camera.${change.key}`].write(next, index, change.to)
+        return CONTROLS[`camera.${change.key}`].write(next, index, change.follow ? '' : change.to)
     }
   }, draft)
 }
@@ -119,6 +129,7 @@ function Changes({ changes, onApply, onKeep }: { changes: ReadonlyArray<CameraCh
             <span class="cf-mono cf-onvif-change-from">{shown(change.from)}</span>
             <span aria-hidden="true">{' \u2192 '}</span>
             <span class="cf-mono">{shown(change.to)}</span>
+            {change.follow && <span class="cf-onvif-change-note">{` ${t.fromCamera}`}</span>}
           </li>
         ))}
       </ul>
@@ -180,6 +191,7 @@ function LinkForm({ store, host, index, onLinked, onCancel }: {
       setFailure(problemText(read.error, typed))
       return
     }
+    rememberDetails(target, detailsFromOnvif(read.session.device))
     // The profiles the camera's addresses already read, or the ones the add flow would choose.
     const now = cameraAt(store.draft.value, index)
     const video = read.session.profiles.filter(profile => profile.video)
@@ -303,6 +315,7 @@ export function OnvifPanel({ store, host, index }: { store: Store, host: Host, i
       setFailure(answer.error)
       return
     }
+    rememberDetails(target, detailsFromOnvif(answer.session.device))
     setRead(answer)
     setChanges(cameraChanges(cameraAt(store.draft.value, index), target, answer))
   }
@@ -317,7 +330,10 @@ export function OnvifPanel({ store, host, index }: { store: Store, host: Host, i
   const original = linkOf(originalAt(draft, ['cameras', index]))
   const password = CONTROLS['camera.onvif.password']
   const video = read?.session.profiles.filter(profile => profile.video) ?? []
-  const name = read ? suggestedName(read.session.device) : [CONTROLS['camera.manufacturer'].read(camera), CONTROLS['camera.model'].read(camera)].filter(Boolean).join(' ')
+  const reported = reportedDetails(valueIn(camera, ['onvif']))
+  const name = read
+    ? suggestedName(read.session.device)
+    : (['manufacturer', 'model'] as const).map(key => CONTROLS[`camera.${key}`].read(camera) || reported?.[key]).filter(Boolean).join(' ')
   const textRow = (key: 'address' | 'username', label: string, hint?: string): JSX.Element => {
     const control = CONTROLS[`camera.onvif.${key}`]
     return (
@@ -417,11 +433,17 @@ export function OnvifPanel({ store, host, index }: { store: Store, host: Host, i
   )
 }
 
-/** Fill from Camera, for Shown in the Home app: the camera's own make, model, serial number and firmware. */
-export function FillFromCamera({ store, host, index }: { store: Store, host: Host, index: number }): JSX.Element | null {
+/**
+ * Use the Camera's Details, for Shown in the Home app: reads what the camera reports of its make,
+ * model, serial number and firmware, and empties each field the camera reports, the same as it or
+ * not, so that the Home app follows the camera from then on. A camera added through ONVIF before
+ * 4.5.0 has the camera's details written in, which no longer follow its firmware.
+ */
+export function UseCameraDetails({ store, host, index }: { store: Store, host: Host, index: number }): JSX.Element | null {
   const link = linkOf(cameraAt(store.draft.value, index))
   const [reading, setReading] = useState(false)
   const [failure, setFailure] = useState<string>()
+  const [done, setDone] = useState(false)
   const mounted = useMounted()
   if (!link) {
     return null
@@ -429,6 +451,7 @@ export function FillFromCamera({ store, host, index }: { store: Store, host: Hos
   const fill = async (): Promise<void> => {
     setReading(true)
     setFailure(undefined)
+    setDone(false)
     const answer = await readCamera(host, link, () => ({ profiles: [] }))
     if (!mounted.current) {
       return
@@ -438,13 +461,19 @@ export function FillFromCamera({ store, host, index }: { store: Store, host: Hos
       setFailure(problemText(answer.error, hostOf(link.address)))
       return
     }
-    const changes = cameraChanges(cameraAt(store.draft.value, index), { ...link, profile: undefined, subProfile: undefined }, answer)
-    store.edit(next => applyChanges(next, index, changes))
+    const reported = detailsFromOnvif(answer.session.device)
+    rememberDetails(link, reported)
+    const followed = DETAIL_KEYS.filter(key => reported[key] !== undefined && CONTROLS[`camera.${key}`].read(cameraAt(store.draft.value, index)) !== '')
+    if (followed.length > 0) {
+      store.edit(next => followed.reduce((draft, key) => CONTROLS[`camera.${key}`].write(draft, index, ''), next))
+    }
+    setDone(true)
   }
   return (
     <div class="cf-actions">
-      <button type="button" class="btn btn-control cf-button" disabled={reading} onClick={() => void fill()}>{reading ? t.reading : t.fillFromCamera}</button>
+      <button type="button" class="btn btn-control cf-button" disabled={reading} onClick={() => void fill()}>{reading ? t.reading : t.useCameraDetails}</button>
       {failure && <span class="cf-info-line cf-warning-line" role="alert">{failure}</span>}
+      {done && !failure && <span class="cf-info-line cf-good-line" role="status">{t.followsCamera}</span>}
     </div>
   )
 }

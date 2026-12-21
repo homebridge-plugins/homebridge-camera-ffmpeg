@@ -127,7 +127,6 @@ describe('the camera the add flow puts into the draft', () => {
     username: 'admin',
     password: 'pw',
     deviceId: 'urn:uuid:1',
-    device: { manufacturer: 'Acme', model: 'Cam 1000', firmwareVersion: '5.7', serialNumber: '', hardwareId: '88' },
     main: { profile: 'Profile_1', uri: 'rtsp://192.168.1.21:554/main' },
     small: { profile: 'Profile_2', uri: 'rtsp://192.168.1.21:554/sub' },
     snapshot: 'http://192.168.1.21/snap.jpg',
@@ -139,11 +138,9 @@ describe('the camera the add flow puts into the draft', () => {
   }
 
   it('writes what was chosen and what the camera said, in the schema\'s order, and nothing at its default', () => {
+    // Not the camera's manufacturer, model, serial number or firmware: left empty, they follow the camera.
     expect(JSON.stringify(onvifCamera(choice))).toBe(JSON.stringify({
       name: 'Porch',
-      manufacturer: 'Acme',
-      model: 'Cam 1000',
-      firmwareRevision: '5.7',
       motion: true,
       videoConfig: {
         source: '-rtsp_transport tcp -i rtsp://admin:pw@192.168.1.21:554/main',
@@ -163,7 +160,7 @@ describe('the camera the add flow puts into the draft', () => {
   })
 
   it('writes the least for a camera with no password, one stream and nothing turned on', () => {
-    const plain = onvifCamera({ ...choice, username: undefined, password: undefined, deviceId: undefined, small: undefined, snapshot: undefined, sound: false, motion: false, events: false, device: { manufacturer: '', model: '', firmwareVersion: '', serialNumber: '', hardwareId: '' } })
+    const plain = onvifCamera({ ...choice, username: undefined, password: undefined, deviceId: undefined, small: undefined, snapshot: undefined, sound: false, motion: false, events: false })
     expect(plain).toEqual({ name: 'Porch', videoConfig: { source: '-rtsp_transport tcp -i rtsp://192.168.1.21:554/main' }, onvif: { address: 'http://192.168.1.21/onvif/device_service', profile: 'Profile_1' } })
   })
 

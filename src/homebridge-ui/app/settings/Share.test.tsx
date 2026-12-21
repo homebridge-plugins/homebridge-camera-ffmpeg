@@ -67,6 +67,23 @@ describe('sharing a working configuration', () => {
     expect(copy().disabled).toBe(true)
   })
 
+  it('names a camera and keeps its serial number out as it reported them through ONVIF, where its settings leave them empty', async () => {
+    const address = 'http://192.168.1.30/onvif/device_service'
+    const camera = { name: 'Backyard', videoConfig: { source: '-rtsp_transport tcp -i rtsp://192.168.1.30:554/h264Preview_01_main' }, onvif: { address } }
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [camera] }], (homebridge) => {
+      vi.spyOn(homebridge, 'request').mockImplementation(async (path: string) => path === '/runtime'
+        ? { pluginVersion: '4.5.0', restartPending: false, cameraDetails: { Backyard: { address, details: { manufacturer: 'Reolink', model: 'RLC-410W', serialNumber: '00112233' }, heardAt: '2026-12-21T08:00:00.000Z' } } }
+        : {})
+    })
+    await page.click(page.button(text.pluginSettings)!)
+    await page.click(page.button(t.open)!)
+    expect(page.field(t.title).value).toBe('Reolink RLC-410W')
+    const notes = page.root.querySelector<HTMLTextAreaElement>(`#${CSS.escape([...page.root.querySelectorAll('label')].find(label => label.textContent === t.notes)!.htmlFor)}`)!
+    await page.type(notes as unknown as HTMLInputElement, 'Serial 00112233 on the label.')
+    expect(page.root.querySelector('[role="alert"]')?.textContent).toBe(t.own)
+    expect(copy().disabled).toBe(true)
+  })
+
   it('says why there is nothing to share for a camera that streams a file', async () => {
     await open()
     await page.choose(page.field(t.camera) as unknown as HTMLSelectElement, '1')

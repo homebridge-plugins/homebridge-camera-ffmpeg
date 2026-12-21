@@ -38,6 +38,7 @@ function runtime(modernCamera: boolean, running: Partial<RuntimeFacts> = {}): Ru
     },
     restartPending: false,
     modernCamera,
+    cameraDetails: {},
   }
 }
 

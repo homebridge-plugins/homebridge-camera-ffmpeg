@@ -6,6 +6,7 @@ import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { fileDetailsStore } from '../../cameraDetailsStore.js'
 import { runtimeFactsPath, writeRuntimeFacts } from '../../runtimeFacts.js'
 import { cachedAccessories } from './cachedAccessories.js'
 import { runtimeAnswer } from './runtime.js'
@@ -45,11 +46,12 @@ describe('the settings page\'s server', () => {
         running: facts('4.4.0'),
         restartPending: false,
         modernCamera: false,
+        cameraDetails: {},
       })
     })
 
     it('knows only its own version where the plugin wrote nothing', async () => {
-      const unknown = { pluginVersion: '4.4.0', restartPending: false, modernCamera: false }
+      const unknown = { pluginVersion: '4.4.0', restartPending: false, modernCamera: false, cameraDetails: {} }
       expect(await runtimeAnswer(storage, '4.4.0')).toEqual(unknown)
       expect(await runtimeAnswer(undefined, '4.4.0')).toEqual(unknown)
       expect(await runtimeAnswer(join(storage, 'missing'), '4.4.0')).toEqual(unknown)
@@ -59,6 +61,14 @@ describe('the settings page\'s server', () => {
       expect(await runtimeAnswer(storage, '4.4.0')).toEqual(unknown)
       await writeFile(runtimeFactsPath(storage), JSON.stringify({ ...facts('4.4.0'), schema: 2 }))
       expect(await runtimeAnswer(storage, '4.4.0')).toEqual(unknown)
+    })
+
+    it('passes on what the cameras reported of themselves to the running plugin', async () => {
+      const address = 'http://192.168.1.21/onvif/device_service'
+      fileDetailsStore(storage).write('Porch', { address, deviceId: 'urn:uuid:1' }, { manufacturer: 'Acme', firmwareRevision: '5.7.3' })
+      expect((await runtimeAnswer(storage, '4.5.0')).cameraDetails).toEqual({
+        Porch: { address, deviceId: 'urn:uuid:1', details: { manufacturer: 'Acme', firmwareRevision: '5.7.3' }, heardAt: expect.any(String) },
+      })
     })
 
     it('says a restart is pending while Homebridge still runs the version before an update', async () => {

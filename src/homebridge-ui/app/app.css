@@ -1773,7 +1773,8 @@ video.cf-preview-canvas {
   margin-right: 6px;
 }
 
-.cf-onvif-change-from {
+.cf-onvif-change-from,
+.cf-onvif-change-note {
   color: var(--cf-muted);
 }
 

@@ -144,12 +144,9 @@ describe('adding a camera through ONVIF', () => {
     await page.click(page.button(addText.add)!)
     expect(JSON.stringify(page.store.draft.value.blocks[0])).toBe(JSON.stringify({
       ...CONFIG[0],
+      // Not the camera's manufacturer, model, serial number or firmware: left empty, the Home app follows the camera.
       cameras: [...CONFIG[0].cameras, {
         name: 'Reolink RLC-410W',
-        manufacturer: 'Reolink',
-        model: 'RLC-410W',
-        serialNumber: '00112233',
-        firmwareRevision: 'v3.0.0',
         motion: true,
         doorbell: true,
         videoConfig: {
@@ -164,6 +161,12 @@ describe('adding a camera through ONVIF', () => {
     }))
     // The editor has the new camera open.
     expect(page.field(cameraTabText.name).value).toBe('Reolink RLC-410W')
+    // Its empty details show what the camera reported, as the Home app will.
+    await page.click(page.button(cameraTabText.homeApp)!)
+    expect(page.field(cameraTabText.manufacturer).value).toBe('')
+    expect(page.field(cameraTabText.manufacturer).placeholder).toBe('Reolink')
+    expect(page.field(cameraTabText.serialNumber).placeholder).toBe('00112233')
+    expect(page.field(cameraTabText.firmwareRevision).placeholder).toBe('3.0.0')
   })
 
   it('says why nothing answered, and checks a typed address instead', async () => {
@@ -251,10 +254,6 @@ describe('adding a camera through ONVIF', () => {
     await page.click(page.button(addText.add)!)
     expect(page.camera(1)).toEqual({
       name: 'Reolink RLC-410W',
-      manufacturer: 'Reolink',
-      model: 'RLC-410W',
-      serialNumber: '00112233',
-      firmwareRevision: 'v3.0.0',
       videoConfig: { source: '-rtsp_transport tcp -i rtsp://192.168.1.24:554/main', subSource: '-rtsp_transport tcp -i rtsp://192.168.1.24:554/sub', audio: true },
       onvif: { address: FOUND.address, deviceId: FOUND.id, profile: 'Profile_3', subProfile: 'Profile_4' },
       template: 'reolink/rlc-410w',
@@ -279,8 +278,6 @@ describe('adding a camera through ONVIF', () => {
     await page.click(page.button(addText.add)!)
     expect(page.camera(1)).toEqual({
       name: 'DoorBird D2101V',
-      manufacturer: 'DoorBird',
-      model: 'D2101V',
       motion: true,
       doorbell: true,
       videoConfig: { source: `-rtsp_transport tcp -i rtsp://admin:${PASSWORD}@192.168.1.24:554/mpeg/media.amp`, audio: true },

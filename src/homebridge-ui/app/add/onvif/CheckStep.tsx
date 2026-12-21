@@ -7,11 +7,13 @@ import type { Addresses, SignedIn, Streams, Target } from './OnvifAdd.js'
 
 import { useId, useState } from 'preact/hooks'
 
+import { detailsFromOnvif } from '../../../../cameraDetails.js'
 import { addCamera, cameraList } from '../../../../config/patch.js'
 import { isH265, offersDoorbell, offersMotion, onvifCamera, snapshotSource, streamSource, suggestedName } from '../../../../onvif/streams.js'
 import { templateName, useCatalog } from '../../catalog/load.js'
 import { templateForDevice } from '../../catalog/search.js'
 import { Field } from '../../editor/rows.js'
+import { rememberDetails } from '../../facts.js'
 import { Icon } from '../../icons.js'
 import { PreviewPanel } from '../../PreviewPanel.js'
 import { addText, catalogText, modelText, onvifAddText as t } from '../../strings.js'
@@ -85,7 +87,6 @@ export function CheckStep({ store, host, playerOptions, target, signedIn, stream
         username: username || undefined,
         password: username ? password : undefined,
         deviceId: target.id,
-        device: session.device,
         main: { profile: streams.main, uri: addresses.main.uri },
         ...(addresses.small && streams.small && { small: { profile: streams.small, uri: addresses.small.uri } }),
         snapshot: addresses.snapshot,
@@ -98,6 +99,8 @@ export function CheckStep({ store, host, playerOptions, target, signedIn, stream
       }),
       ...(known && { template: known.id }),
     }))
+    // Its details are not written: the Camera tab shows what the camera reported, as the Home app will.
+    rememberDetails({ address: target.address, deviceId: target.id }, detailsFromOnvif(session.device))
     onAdded(index)
   }
 
