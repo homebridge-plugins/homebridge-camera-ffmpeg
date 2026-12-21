@@ -44,6 +44,16 @@ describe('ffmpeg/args', () => {
     expect(gop({ maxFPS: 0, forceMax: true })).toBeUndefined()
   })
 
+  it('leaves empty filters out of a live view\'s videoFilter', async () => {
+    const args = await import('./args.js')
+    const request = { width: 1280, height: 720, fps: 30, maxBitrate: 299 }
+    const scale = `scale='min(1280,iw)':'min(720,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2`
+    expect(args.resolution({ source: '-i rtsp://camera/stream', videoFilter: '' }, request, false).videoFilter).toBe(scale)
+    expect(args.resolution({ source: '-i rtsp://camera/stream', videoFilter: 'hflip,' }, request, false).videoFilter).toBe(`hflip,${scale}`)
+    expect(args.resolution({ source: '-i rtsp://camera/stream', videoFilter: 'hflip,,vflip' }, request, false).videoFilter).toBe(`hflip,vflip,${scale}`)
+    expect(args.resolution({ source: '-i rtsp://camera/stream', videoFilter: '' }, request, false, 'vaapi').videoFilter).toMatch(/^format=nv12\|vaapi,/)
+  })
+
   it('keeps video packets within the MTU HomeKit asks for', async () => {
     const args = await import('./args.js')
     // The Home app over IPv4, over IPv6, and the Homebridge UI's live view.
