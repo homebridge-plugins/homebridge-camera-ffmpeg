@@ -7,7 +7,7 @@
  * A camera that cannot be reached never holds up Homebridge or the camera's stream: the loop
  * tries again by itself, and the log gets one line for each change (listening, lost, back).
  */
-import type { OnvifClient, OnvifFailure } from '../onvif/client.js'
+import type { OnvifClient, OnvifDeviceInfo, OnvifFailure } from '../onvif/client.js'
 import type { EventLoopState } from '../onvif/eventLoop.js'
 import type { CameraEventMessage } from '../onvif/match.js'
 import type { OnvifSignIn } from '../onvif/snapshotLookup.js'
@@ -58,6 +58,8 @@ export interface OnvifEventSourceOptions {
   client: OnvifClient
   store: ProvenStore
   log: EventSourceLog
+  /** Told what the camera says of itself, each time the source signed in. */
+  onDevice?: (device: OnvifDeviceInfo) => void
 }
 
 export class OnvifEventSource implements EventSource {
@@ -100,7 +102,15 @@ export class OnvifEventSource implements EventSource {
       },
       onEvents: messages => this.handle(messages),
       onState: (state, failure) => this.changed(state, failure),
-      onConnected: () => this.signIn('signed-in'),
+      onConnected: () => {
+        this.signIn('signed-in')
+        const device = this.loop.session?.device
+        if (device) {
+          try {
+            options.onDevice?.(device)
+          } catch {}
+        }
+      },
     })
   }
 

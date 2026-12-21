@@ -5,6 +5,8 @@ import type { MqttClient } from 'mqtt'
 
 import type { CameraEvents, EventSource } from './automation/cameraEvents.js'
 import type { ProvenStore } from './automation/motionEnd.js'
+import type { CameraDetails, DetailKey } from './cameraDetails.js'
+import type { DetailsStore } from './cameraDetailsStore.js'
 import type { TalkbackProblem } from './config/talkback.js'
 import type { CameraIssue, CameraIssueCode } from './config/validate.js'
 import type { AutomationReturn, CameraConfig, FfmpegPlatformConfig, MqttAction } from './settings.js'
@@ -18,6 +20,8 @@ import { RE2JS } from 're2js'
 
 import { fileProvenStore } from './automation/motionEnd.js'
 import { OnvifEventSource, wantsOnvifEvents } from './automation/onvifEventSource.js'
+import { cameraLink, defaultDetails, DETAIL_KEYS, detailsFromOnvif, firmwareRevision, sameDetails, settingsDetails, shownDetails } from './cameraDetails.js'
+import { fileDetailsStore, memoryDetailsStore } from './cameraDetailsStore.js'
 import { homekitFormOf, modernPlan } from './config/modernForm.js'
 import { talkbackRoute } from './config/talkback.js'
 import { checkCameras } from './config/validate.js'
@@ -30,13 +34,30 @@ import { ModernCamera } from './modern/camera.js'
 import { missingForModernCamera, modernHap } from './modern/gate.js'
 import { inUseMessage, refusalMessage, refusedByHapMessage, TALKBACK_NEEDS_FFMPEG_5, tierInUseMessage, tierProblemMessage, unsupportedMessage, VIDEO_FILTER_NOT_APPLIED, VIDEO_FILTER_SNAPSHOTS_ONLY } from './modern/messages.js'
 import { mqttConnection } from './mqttConnection.js'
-import { OnvifSnapshotLookup, wantsOnvifSnapshot } from './onvif/snapshotLookup.js'
+import { OnvifStartupLookup, wantsOnvifSnapshot } from './onvif/snapshotLookup.js'
 import { mayCarryImage, postedJpeg, readBody } from './postedImage.js'
 import { RUNTIME_FACTS_SCHEMA, runtimeFactsPath, writeRuntimeFacts } from './runtimeFacts.js'
 import { bundledFfmpeg, ffmpegPathString, getVersion, missingBundledFfmpegNotice, PLATFORM_NAME, PLUGIN_NAME, withInputOptions } from './settings.js'
 import { StreamingDelegate } from './streamingDelegate.js'
 
 const version = getVersion()
+
+/** How the log names each of the Home app's details. */
+const DETAIL_NAMES: Record<DetailKey, string> = {
+  manufacturer: 'manufacturer',
+  model: 'model',
+  serialNumber: 'serial number',
+  firmwareRevision: 'firmware',
+}
+
+/**
+ * Whether the plugin asks a camera for its details for the Home app: a camera linked to ONVIF whose
+ * settings leave any of them empty.
+ */
+export function wantsOnvifDetails(cameraConfig: CameraConfig): boolean {
+  const set = settingsDetails(cameraConfig as Record<string, unknown>)
+  return cameraLink(cameraConfig.onvif) !== undefined && DETAIL_KEYS.some(key => set[key] === undefined)
+}
 
 // Automation requests need no body. Cameras may still POST their own event data; drop anything larger.
 const MAX_HTTP_BODY_BYTES = 64 * 1024
@@ -186,8 +207,10 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
   private readonly streamingStates: Map<string, string> = new Map()
   /** Each camera's delegate in the standard form, or the camera in HomeKit's newer form. */
   private readonly delegates: Map<string, Pick<StreamingDelegate, 'useSnapshot' | 'snapshots'>> = new Map()
-  /** The lookups of the snapshot address that cameras linked to ONVIF give. */
-  private readonly snapshotLookups: Array<OnvifSnapshotLookup> = []
+  /** What the plugin asks cameras linked to ONVIF at start-up: their snapshot address and their details. */
+  private readonly snapshotLookups: Array<OnvifStartupLookup> = []
+  /** What cameras reported of themselves through ONVIF, kept across restarts; made when first needed. */
+  private detailsStore?: DetailsStore
   private warnedAboutPostedImages = false
   private httpServer?: http.Server
 
@@ -292,6 +315,68 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     }
   }
 
+  /** Where the plugin keeps what cameras reported of themselves; in memory without a storage folder. */
+  private details(): DetailsStore {
+    if (!this.detailsStore) {
+      const storagePath = this.api.user?.storagePath?.()
+      this.detailsStore = storagePath
+        ? fileDetailsStore(storagePath, error => this.log.debug(`Could not write the cameras' details: ${error.message}`))
+        : memoryDetailsStore()
+    }
+    return this.detailsStore
+  }
+
+  /**
+   * The Home app's details of a camera: each from the settings, else from what the camera last
+   * reported through ONVIF at the link its settings name, else the plugin's default.
+   */
+  private showDetails(accessory: PlatformAccessory, cameraConfig: CameraConfig, reported?: CameraDetails): void {
+    const accInfo = accessory.getService(this.api.hap.Service.AccessoryInformation)
+    if (!accInfo) {
+      return
+    }
+    const link = cameraLink(cameraConfig.onvif)
+    const camera = reported ?? (link && cameraConfig.name ? this.details().read(cameraConfig.name, link) : undefined)
+    const shown = shownDetails(settingsDetails(cameraConfig as Record<string, unknown>), camera, defaultDetails(version))
+    const { Manufacturer, Model, SerialNumber, FirmwareRevision } = this.api.hap.Characteristic
+    accInfo.updateCharacteristic(Manufacturer, shown.manufacturer.value)
+    accInfo.updateCharacteristic(Model, shown.model.value)
+    accInfo.updateCharacteristic(SerialNumber, shown.serialNumber.value)
+    accInfo.updateCharacteristic(FirmwareRevision, shown.firmwareRevision.value)
+  }
+
+  /**
+   * What a camera said of itself when the plugin signed in to it through ONVIF: kept for the next
+   * start, and shown in the Home app at once for each detail the settings leave empty. Said again
+   * as it was, it changes nothing and logs nothing.
+   */
+  private heardDetails(accessory: PlatformAccessory, cameraConfig: CameraConfig, device: Parameters<typeof detailsFromOnvif>[0]): void {
+    const link = cameraLink(cameraConfig.onvif)
+    const name = cameraConfig.name
+    if (!link || !name || this.shuttingDown) {
+      return
+    }
+    const reported = detailsFromOnvif(device)
+    if (sameDetails(this.details().read(name, link), reported)) {
+      return
+    }
+    this.details().write(name, link, reported)
+    this.showDetails(accessory, cameraConfig, reported)
+    const set = settingsDetails(cameraConfig as Record<string, unknown>)
+    const followed = DETAIL_KEYS.filter(key => reported[key] !== undefined && set[key] === undefined)
+    if (followed.length > 0) {
+      this.log.info(`The Home app shows what the camera reports through ONVIF: ${followed.map(key => `${DETAIL_NAMES[key]} ${reported[key]}`).join(', ')}.`, name)
+    }
+    const kept = DETAIL_KEYS.filter(key => reported[key] !== undefined && set[key] !== undefined && set[key] !== reported[key])
+    if (kept.length > 0) {
+      this.log.debug(`The settings' ${kept.map(key => `${DETAIL_NAMES[key]} ${set[key]}`).join(', ')} stay, where the camera reports ${kept.map(key => reported[key]).join(', ')}.`, name, cameraConfig.videoConfig?.debug)
+    }
+    const firmware = typeof device.firmwareVersion === 'string' ? device.firmwareVersion.trim() : ''
+    if (firmware !== '' && firmwareRevision(firmware) !== firmware) {
+      this.log.debug(`The camera gives its firmware as "${firmware}"; the Home app takes a version such as 1.2.3, so it shows ${reported.firmwareRevision ?? 'none of it'}.`, name, cameraConfig.videoConfig?.debug)
+    }
+  }
+
   addMqttActions(accessory: PlatformAccessory, cameraConfig: CameraConfig): void {
     const mqttConfig = cameraConfig.mqtt ?? {}
     const add = (topic: string | undefined, message: string | undefined, pattern: string | undefined, setting: string, details: MqttAction): void => {
@@ -318,13 +403,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       this.log.info('Identify requested.', accessory.displayName)
     })
 
-    const accInfo = accessory.getService(this.api.hap.Service.AccessoryInformation)
-    if (accInfo) {
-      accInfo.setCharacteristic(this.api.hap.Characteristic.Manufacturer, cameraConfig.manufacturer || 'Homebridge')
-      accInfo.setCharacteristic(this.api.hap.Characteristic.Model, cameraConfig.model || 'Camera FFmpeg')
-      accInfo.setCharacteristic(this.api.hap.Characteristic.SerialNumber, cameraConfig.serialNumber || 'SerialNumber')
-      accInfo.setCharacteristic(this.api.hap.Characteristic.FirmwareRevision, cameraConfig.firmwareRevision || version)
-    }
+    this.showDetails(accessory, cameraConfig)
 
     const motionSensor = this.motionSensor(accessory, cameraConfig)
     const doorbell = accessory.getService(this.api.hap.Service.Doorbell)
@@ -1001,21 +1080,28 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
    */
   /**
    * Listens to the ONVIF events of each camera that asks for them, and asks each camera linked to
-   * ONVIF without a stillImageSource for its snapshot address, in the background: see
-   * OnvifEventSource and OnvifSnapshotLookup. The ONVIF library is loaded only then: a config
-   * without them runs as it did before. A camera that does both is asked for its snapshot address
-   * after its event source signed in, so that it is not signed in to twice at once, and not at all
-   * when it refused the password, so that a wrong one is not tried twice.
+   * ONVIF, in the background, for its snapshot address when it has no stillImageSource and for its
+   * details when its settings leave any empty: see OnvifEventSource and OnvifStartupLookup. The
+   * ONVIF library is loaded only then: a config without them runs as it did before. A camera that
+   * listens to its events hands its details over from that sign-in, and is asked for its snapshot
+   * address after its event source signed in, so that it is not signed in to twice at once, and
+   * not at all when it refused the password, so that a wrong one is not tried twice.
    */
   private startOnvif(): void {
     const listening = this.accessories.flatMap((accessory) => {
       const cameraConfig = this.cameraConfigs.get(accessory.UUID)
       return cameraConfig && wantsOnvifEvents(cameraConfig) ? [{ accessory, cameraConfig }] : []
     })
+    const listens = new Set(listening.map(({ accessory }) => accessory.UUID))
     const looking = this.accessories.flatMap((accessory) => {
       const cameraConfig = this.cameraConfigs.get(accessory.UUID)
+      if (!cameraConfig) {
+        return []
+      }
       const delegate = this.delegates.get(accessory.UUID)
-      return cameraConfig && delegate && wantsOnvifSnapshot(cameraConfig) ? [{ accessory, cameraConfig, delegate }] : []
+      const snapshot = delegate && wantsOnvifSnapshot(cameraConfig) ? delegate.snapshots.camera : undefined
+      const details = wantsOnvifDetails(cameraConfig)
+      return snapshot || (details && !listens.has(accessory.UUID)) ? [{ accessory, cameraConfig, snapshot, details }] : []
     })
     if (listening.length === 0 && looking.length === 0) {
       return
@@ -1027,13 +1113,22 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       const signIns = new Map<string, OnvifEventSource['signedIn']>()
       const store = listening.length > 0 ? this.provenStore() : undefined
       for (const { accessory, cameraConfig } of listening) {
-        const source = new OnvifEventSource({ camera: cameraConfig, events: this.cameraEvents(accessory), client: onvifClient, store: store!, log: this.log })
+        const onDevice = wantsOnvifDetails(cameraConfig) ? (device: Parameters<typeof detailsFromOnvif>[0]) => this.heardDetails(accessory, cameraConfig, device) : undefined
+        const source = new OnvifEventSource({ camera: cameraConfig, events: this.cameraEvents(accessory), client: onvifClient, store: store!, log: this.log, onDevice })
         this.eventSources.push(source)
         signIns.set(accessory.UUID, source.signedIn)
         source.start()
       }
-      for (const { accessory, cameraConfig, delegate } of looking) {
-        const lookup = new OnvifSnapshotLookup({ camera: cameraConfig, client: onvifClient, snapshot: delegate.snapshots.camera, log: this.log, debug: cameraConfig.videoConfig?.debug, afterSignIn: signIns.get(accessory.UUID) })
+      for (const { accessory, cameraConfig, snapshot, details } of looking) {
+        const lookup = new OnvifStartupLookup({
+          camera: cameraConfig,
+          client: onvifClient,
+          snapshot,
+          ...(details && { onDevice: device => this.heardDetails(accessory, cameraConfig, device) }),
+          log: this.log,
+          debug: cameraConfig.videoConfig?.debug,
+          afterSignIn: signIns.get(accessory.UUID),
+        })
         this.snapshotLookups.push(lookup)
         lookup.start()
       }

@@ -1,19 +1,24 @@
 /**
- * The snapshot address a camera linked to ONVIF gives, for a camera without `stillImageSource`:
- * asked once at start-up, in the background, of the profile the camera's `onvif` block names (or
- * the main one), and used as the camera's own snapshot once a JPEG came from it (see
- * {@link CameraSnapshot}). Nothing waits for it: snapshots come from the video until then.
+ * What the plugin asks a camera linked to ONVIF once at start-up, in the background, with one
+ * sign-in: its snapshot address, for a camera without `stillImageSource`, and its details for the
+ * Home app (manufacturer, model, serial number, firmware; see cameraDetails.ts), for a camera whose
+ * settings leave any of them empty.
+ *
+ * The snapshot address is asked of the profile the camera's `onvif` block names (or the main one),
+ * and used as the camera's own snapshot once a JPEG came from it (see {@link CameraSnapshot}).
+ * Nothing waits for it: snapshots come from the video until then. `stillImageSource` always comes
+ * first, and `onvif.ignoreSnapshot` turns the address off for a camera whose own picture is wrong.
  *
  * A camera that cannot be reached, or whose picture could not be fetched, is asked again later,
  * waiting twice as long each time. A camera that gives no address, one whose address is not a
  * JPEG, and one that refuses the user name or password, is not asked again until Homebridge
  * restarts: a sign-in that keeps failing can lock the camera's account, which its stream uses too.
  * For the same reason, a camera that also listens to its ONVIF events is asked only after its event
- * source signed in, and not at all when that sign-in was refused. `stillImageSource` always comes
- * first, and `onvif.ignoreSnapshot` turns the lookup off for a camera whose own picture is wrong.
+ * source signed in, and not at all when that sign-in was refused; its event source hands over the
+ * details, so it is not asked for those alone.
  */
 import type { CameraSnapshot } from '../cameraSnapshot.js'
-import type { OnvifClient } from './client.js'
+import type { OnvifClient, OnvifDeviceInfo } from './client.js'
 
 import { hidePasswords } from '../config/secrets.js'
 import { pickMain, pinnedSnapshotAddress } from './streams.js'
@@ -70,25 +75,31 @@ function withoutPassword(message: string, password: string | undefined): string 
   return hidePasswords(password ? message.split(password).join('\u2022\u2022\u2022\u2022\u2022\u2022') : message, '\u2022\u2022\u2022\u2022\u2022\u2022')
 }
 
+function signIn(link: Record<string, unknown>, address: string): Parameters<OnvifClient['connect']>[0] {
+  return {
+    address,
+    username: text(link.username),
+    password: typeof link.password === 'string' ? link.password : undefined,
+    timeout: LOOKUP_CALL_TIMEOUT,
+  }
+}
+
 /**
  * The snapshot address a camera linked to ONVIF gives, for the profile its `onvif` block names or
  * its main stream, at the host the camera was reached at and without user info; undefined when it
  * gives none. Throws when the camera cannot be asked, and UnusableSnapshotAddress for an address
- * that cannot be pinned to that host (see pinnedSnapshotAddress).
+ * that cannot be pinned to that host (see pinnedSnapshotAddress). `onDevice` is told what the
+ * camera says of itself as soon as it signed in.
  */
-export async function findOnvifSnapshot(client: OnvifClient, onvif: unknown): Promise<string | undefined> {
+export async function findOnvifSnapshot(client: OnvifClient, onvif: unknown, onDevice?: (device: OnvifDeviceInfo) => void): Promise<string | undefined> {
   const link = section(onvif)
   const address = text(link.address)
   if (!address) {
     return undefined
   }
-  const connection = await client.connect({
-    address,
-    username: text(link.username),
-    password: typeof link.password === 'string' ? link.password : undefined,
-    timeout: LOOKUP_CALL_TIMEOUT,
-  })
+  const connection = await client.connect(signIn(link, address))
   try {
+    onDevice?.(connection.session.device)
     const { profiles } = connection.session
     const named = text(link.profile)
     const profile = named && profiles.some(entry => entry.token === named) ? named : pickMain(profiles)
@@ -106,6 +117,18 @@ export async function findOnvifSnapshot(client: OnvifClient, onvif: unknown): Pr
   }
 }
 
+/** What a camera linked to ONVIF says of itself; undefined without a link. Throws when the camera cannot be asked. */
+export async function readOnvifDevice(client: OnvifClient, onvif: unknown): Promise<OnvifDeviceInfo | undefined> {
+  const link = section(onvif)
+  const address = text(link.address)
+  if (!address) {
+    return undefined
+  }
+  const connection = await client.connect(signIn(link, address))
+  await connection.close().catch(() => {})
+  return connection.session.device
+}
+
 function minutes(milliseconds: number): string {
   const count = Math.round(milliseconds / 60000)
   return count === 1 ? '1 minute' : `${count} minutes`
@@ -118,10 +141,13 @@ function minutes(milliseconds: number): string {
  */
 export type OnvifSignIn = 'signed-in' | 'failed' | 'refused' | 'stopped'
 
-export interface OnvifSnapshotLookupOptions {
+export interface OnvifStartupLookupOptions {
   camera: OnvifSnapshotCamera
   client: OnvifClient
-  snapshot: CameraSnapshot
+  /** The camera's snapshots, to use the address it gives; absent when only its details are asked. */
+  snapshot?: CameraSnapshot
+  /** Told what the camera says of itself, each time it signed in; absent when its details are not wanted. */
+  onDevice?: (device: OnvifDeviceInfo) => void
   log: SnapshotLookupLog
   debug?: boolean
   /**
@@ -132,13 +158,13 @@ export interface OnvifSnapshotLookupOptions {
   afterSignIn?: Promise<OnvifSignIn>
 }
 
-export class OnvifSnapshotLookup {
+export class OnvifStartupLookup {
   private timer?: NodeJS.Timeout
   private stopped = false
   private retry = LOOKUP_RETRY
   private running?: Promise<void>
 
-  constructor(private readonly options: OnvifSnapshotLookupOptions) {}
+  constructor(private readonly options: OnvifStartupLookupOptions) {}
 
   /** Asks the camera, in the background; after the event source's first sign-in when there is one. */
   start(): void {
@@ -186,7 +212,8 @@ export class OnvifSnapshotLookup {
     if (this.stopped) {
       return
     }
-    this.debug(`Could not take the camera's snapshot address from ONVIF (${why}). Trying again in ${minutes(this.retry)}.`)
+    const what = this.options.snapshot ? 'take the camera\'s snapshot address' : 'read the camera\'s details'
+    this.debug(`Could not ${what} from ONVIF (${why}). Trying again in ${minutes(this.retry)}.`)
     this.schedule(this.retry)
     this.retry = Math.min(this.retry * 2, LOOKUP_MAX_RETRY)
   }
@@ -198,12 +225,38 @@ export class OnvifSnapshotLookup {
     }
   }
 
+  /** Hands what the camera says of itself on, unless the lookup stopped. */
+  private heard(device: OnvifDeviceInfo): void {
+    if (this.stopped) {
+      return
+    }
+    try {
+      this.options.onDevice?.(device)
+    } catch {}
+  }
+
   private async lookUp(): Promise<void> {
     const onvif = section(this.options.camera.onvif)
     const password = typeof onvif.password === 'string' ? onvif.password : undefined
+    const snapshot = this.options.snapshot
+    if (!snapshot) {
+      try {
+        const device = await readOnvifDevice(this.options.client, onvif)
+        if (device) {
+          this.heard(device)
+        }
+      } catch (error) {
+        if ((error as { kind?: unknown }).kind === 'auth') {
+          this.refused('The camera refused the ONVIF user name or password, so the Home app shows the details from the settings or the plugin\'s defaults. The plugin asks again when Homebridge restarts.')
+          return
+        }
+        this.again(withoutPassword((error as Error).message.replace(/\.$/, ''), password))
+      }
+      return
+    }
     let found: string | undefined
     try {
-      found = await findOnvifSnapshot(this.options.client, onvif)
+      found = await findOnvifSnapshot(this.options.client, onvif, device => this.heard(device))
     } catch (error) {
       if ((error as { kind?: unknown }).kind === 'auth') {
         this.refused()
@@ -223,7 +276,7 @@ export class OnvifSnapshotLookup {
       this.debug('The camera gives no snapshot address through ONVIF: snapshots come from the video.')
       return
     }
-    const tried = await this.options.snapshot.tryOnvif(found)
+    const tried = await snapshot.tryOnvif(found)
     if (tried.result === 'refused') {
       this.refused()
     } else if (tried.result === 'failed') {

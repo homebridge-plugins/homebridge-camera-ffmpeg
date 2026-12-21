@@ -562,7 +562,8 @@ describe('events from a source such as ONVIF', () => {
 })
 
 describe('the cameras\' own ONVIF events', () => {
-  const camera = { name: 'Front Door', motion: true, videoConfig: { source: '-i rtsp://192.0.2.40/live' } }
+  // Every detail for the Home app is set, so the plugin signs in to these cameras only for their events.
+  const camera = { name: 'Front Door', motion: true, manufacturer: 'Acme', model: 'Cam 1000', serialNumber: 'ACME0001', firmwareRevision: '5.7.3', videoConfig: { source: '-i rtsp://192.0.2.40/live' } }
 
   beforeEach(() => {
     onvifConnect.mockClear()
@@ -662,9 +663,10 @@ describe('the snapshot address cameras give through ONVIF', () => {
   })
 
   it('is not asked of a camera with a stillImageSource, nor of one that says to ignore it', async () => {
+    const details = { manufacturer: 'Acme', model: 'Cam 1000', serialNumber: 'ACME0001', firmwareRevision: '5.7.3' }
     for (const config of [
-      { ...camera, videoConfig: { ...camera.videoConfig, stillImageSource: 'http://192.0.2.40/snap.jpg' }, onvif: { address } },
-      { ...camera, onvif: { address, ignoreSnapshot: true } },
+      { ...camera, ...details, videoConfig: { ...camera.videoConfig, stillImageSource: 'http://192.0.2.40/snap.jpg' }, onvif: { address } },
+      { ...camera, ...details, onvif: { address, ignoreSnapshot: true } },
       { ...camera, onvif: { events: false } },
     ]) {
       const { shutdown } = launch(config)
@@ -672,6 +674,108 @@ describe('the snapshot address cameras give through ONVIF', () => {
       shutdown()
     }
     expect(onvifConnect).not.toHaveBeenCalled()
+  })
+})
+
+describe('the cameras\' details in the Home app', () => {
+  const address = 'http://192.0.2.40/onvif/device_service'
+  const camera = { name: 'Front Door', videoConfig: { source: '-i rtsp://192.0.2.40/live', stillImageSource: 'http://192.0.2.40/snap.jpg' }, onvif: { address, username: 'admin', password: 'S3ntinel' } }
+  const said = { manufacturer: 'HIKVISION', model: 'DS-2CD2143G2-I', firmwareVersion: 'V5.5.800 build 210628', serialNumber: 'DS-2CD2143G2-I2021AAWR', hardwareId: '88' }
+  let storage: string
+
+  class AccessoryInformation {}
+
+  beforeEach(() => {
+    onvifConnect.mockClear()
+    storage = mkdtempSync(join(tmpdir(), 'camera-ffmpeg-details-'))
+  })
+
+  afterEach(() => {
+    rmSync(storage, { recursive: true, force: true })
+  })
+
+  function answering(session: Record<string, unknown> = { device: said, services: { events: false } }): void {
+    const unreachable = onvifConnect.getMockImplementation()!
+    onTestFinished(() => void onvifConnect.mockImplementation(unreachable))
+    onvifConnect.mockImplementation((async () => ({ session, close: vi.fn(async () => {}) })) as any)
+  }
+
+  function launch(cameraConfig: Record<string, unknown>): { log: any, shown: Map<string, unknown>, shutdown: () => void } {
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+    const shown = new Map<string, unknown>()
+    const info = { updateCharacteristic: vi.fn((name: string, value: unknown) => void shown.set(name, value)) }
+    const api: any = {
+      on: vi.fn(),
+      user: { storagePath: () => storage },
+      hap: {
+        uuid: { generate: () => 'uuid-1' },
+        Service: { MotionSensor, Doorbell, Switch, AccessoryInformation },
+        Characteristic: { MotionDetected: 'MotionDetected', On: 'On', ProgrammableSwitchEvent, Manufacturer: 'Manufacturer', Model: 'Model', SerialNumber: 'SerialNumber', FirmwareRevision: 'FirmwareRevision' },
+      },
+    }
+    const platform = new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras: [cameraConfig] } as any, api)
+    ;(platform as any).cachedAccessories.push({ ...accessory, getService: (service: unknown) => (service === AccessoryInformation ? info : accessory.getService(service)) })
+    platform.didFinishLaunching()
+    return { log, shown, shutdown: () => api.on.mock.calls.find(([event]: [string]) => event === 'shutdown')[1]() }
+  }
+
+  it('are asked once of a camera linked to ONVIF that has a stillImageSource, and shown where the settings leave them empty', async () => {
+    answering()
+    const { log, shown, shutdown } = launch({ ...camera, model: 'Porch Cam' })
+    await vi.waitFor(() => expect(log.info).toHaveBeenCalledWith('[Front Door] The Home app shows what the camera reports through ONVIF: manufacturer HIKVISION, serial number DS-2CD2143G2-I2021AAWR, firmware 5.5.800.'))
+    expect(Object.fromEntries(shown)).toEqual({ Manufacturer: 'HIKVISION', Model: 'Porch Cam', SerialNumber: 'DS-2CD2143G2-I2021AAWR', FirmwareRevision: '5.5.800' })
+    expect(onvifConnect).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(readFileSync(join(storage, 'camera-ffmpeg', 'camera-details.json'), 'utf8')).cameras['Front Door']).toMatchObject({
+      address,
+      details: { manufacturer: 'HIKVISION', model: 'DS-2CD2143G2-I', serialNumber: 'DS-2CD2143G2-I2021AAWR', firmwareRevision: '5.5.800' },
+    })
+    shutdown()
+  })
+
+  it('log nothing when the camera says again what it said before', async () => {
+    answering()
+    const first = launch(camera)
+    await vi.waitFor(() => expect(first.log.info).toHaveBeenCalledWith(expect.stringContaining('The Home app shows')))
+    first.shutdown()
+    const again = launch(camera)
+    await vi.waitFor(() => expect(onvifConnect).toHaveBeenCalledTimes(2))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(again.log.info).not.toHaveBeenCalledWith(expect.stringContaining('The Home app shows'))
+    again.shutdown()
+  })
+
+  it('are not asked of a camera whose settings fill in every detail, nor of one without a link', async () => {
+    answering()
+    for (const config of [
+      { ...camera, manufacturer: 'Acme', model: 'Cam 1000', serialNumber: 'ACME0001', firmwareRevision: '5.7.3' },
+      { ...camera, onvif: { events: false } },
+    ]) {
+      const { shutdown } = launch(config)
+      await new Promise(resolve => setTimeout(resolve, 20))
+      shutdown()
+    }
+    expect(onvifConnect).not.toHaveBeenCalled()
+  })
+
+  it('come from the event source\'s sign-in for a camera that listens to its events, with no second sign-in', async () => {
+    answering()
+    const { log, shown, shutdown } = launch({ ...camera, motion: true, onvif: { ...camera.onvif, events: true } })
+    await vi.waitFor(() => expect(shown.get('Manufacturer')).toBe('HIKVISION'))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(onvifConnect).toHaveBeenCalledTimes(1)
+    expect(log.info).toHaveBeenCalledWith(expect.stringContaining('[Front Door] The Home app shows what the camera reports through ONVIF'))
+    shutdown()
+  })
+
+  it('are not asked again of a camera that refuses the password', async () => {
+    onvifConnect.mockImplementationOnce(async () => {
+      throw new OnvifFailure('auth', 'The camera refused the user name or password.')
+    })
+    const { log, shown, shutdown } = launch(camera)
+    await vi.waitFor(() => expect(log.info).toHaveBeenCalledWith('[Front Door] The camera refused the ONVIF user name or password, so the Home app shows the details from the settings or the plugin\'s defaults. The plugin asks again when Homebridge restarts.'))
+    expect(onvifConnect).toHaveBeenCalledTimes(1)
+    expect(shown.size).toBe(0)
+    shutdown()
   })
 })
 

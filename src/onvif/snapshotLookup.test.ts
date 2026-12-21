@@ -12,7 +12,7 @@ import { SnapshotService } from '../snapshotService.js'
 import { onvifClient } from './adapter.js'
 import { OnvifFailure } from './client.js'
 import { MAIN_H264, startFakeDevice, SUB_H264 } from './fakeDevice.test.helper.js'
-import { LOOKUP_RETRY, OnvifSnapshotLookup, wantsOnvifSnapshot } from './snapshotLookup.js'
+import { LOOKUP_RETRY, OnvifStartupLookup, wantsOnvifSnapshot } from './snapshotLookup.js'
 
 const PASSWORD = 'S3ntinel-pw'
 
@@ -39,7 +39,7 @@ describe('the snapshot address a camera gives through ONVIF', () => {
   let log: Logger
   let picture: FakeSnapshotCamera
   let device: FakeDevice | undefined
-  const lookups: Array<OnvifSnapshotLookup> = []
+  const lookups: Array<OnvifStartupLookup> = []
   const services: Array<SnapshotService> = []
 
   beforeEach(async () => {
@@ -75,8 +75,8 @@ describe('the snapshot address a camera gives through ONVIF', () => {
     return { snapshots, config }
   }
 
-  async function lookUp(snapshot: CameraSnapshot, config: Record<string, unknown>, client: OnvifClient = onvifClient): Promise<OnvifSnapshotLookup> {
-    const lookup = new OnvifSnapshotLookup({ camera: config, client, snapshot, log })
+  async function lookUp(snapshot: CameraSnapshot, config: Record<string, unknown>, client: OnvifClient = onvifClient): Promise<OnvifStartupLookup> {
+    const lookup = new OnvifStartupLookup({ camera: config, client, snapshot, log })
     lookups.push(lookup)
     lookup.start()
     await vi.waitFor(() => expect((lookup as any).running).toBeDefined())
@@ -180,7 +180,7 @@ describe('the snapshot address a camera gives through ONVIF', () => {
       throw new OnvifFailure('unreachable', `The camera refused the user name or password (${PASSWORD}).`)
     })
     const { snapshots, config } = camera()
-    const lookup = new OnvifSnapshotLookup({ camera: config, client: { check: vi.fn(), connect }, snapshot: snapshots.camera, log })
+    const lookup = new OnvifStartupLookup({ camera: config, client: { check: vi.fn(), connect }, snapshot: snapshots.camera, log })
     lookups.push(lookup)
     lookup.start()
     await vi.advanceTimersByTimeAsync(0)
@@ -204,7 +204,7 @@ describe('the snapshot address a camera gives through ONVIF', () => {
       })
       let settle!: (signIn: OnvifSignIn) => void
       const { snapshots, config } = camera()
-      const lookup = new OnvifSnapshotLookup({ camera: config, client: { check: vi.fn(), connect }, snapshot: snapshots.camera, log, afterSignIn: new Promise(resolve => (settle = resolve)) })
+      const lookup = new OnvifStartupLookup({ camera: config, client: { check: vi.fn(), connect }, snapshot: snapshots.camera, log, afterSignIn: new Promise(resolve => (settle = resolve)) })
       lookups.push(lookup)
       lookup.start()
       if (signIn) {
@@ -247,7 +247,7 @@ describe('the snapshot address a camera gives through ONVIF', () => {
       throw new OnvifFailure('auth', 'The camera refused the user name or password.')
     })
     const { snapshots, config } = camera()
-    const lookup = new OnvifSnapshotLookup({ camera: config, client: { check: vi.fn(), connect }, snapshot: snapshots.camera, log })
+    const lookup = new OnvifStartupLookup({ camera: config, client: { check: vi.fn(), connect }, snapshot: snapshots.camera, log })
     lookups.push(lookup)
     lookup.start()
     await vi.advanceTimersByTimeAsync(0)
@@ -287,5 +287,117 @@ describe('the snapshot address a camera gives through ONVIF', () => {
     expect(await configured.tryOnvif(`${picture.base}/onvif/snapshot`)).toEqual({ result: 'configured' })
     expect(configured.useOnvif(`${picture.base}/onvif/snapshot`)).toBe(false)
     expect(configured.origin).toBe('configured')
+  })
+})
+
+describe('the details a camera gives through ONVIF at start-up', () => {
+  let log: Logger
+  let device: FakeDevice | undefined
+  const lookups: Array<OnvifStartupLookup> = []
+
+  beforeEach(() => {
+    log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as any
+  })
+
+  afterEach(async () => {
+    vi.useRealTimers()
+    for (const lookup of lookups.splice(0)) {
+      await lookup.stop()
+    }
+    await device?.close()
+    device = undefined
+  })
+
+  function config(): Record<string, unknown> {
+    return { name: 'Porch', videoConfig: { stillImageSource: 'http://192.0.2.40/snap.jpg' }, onvif: { address: device?.address ?? 'http://192.0.2.40/onvif/device_service', username: 'admin', password: PASSWORD } }
+  }
+
+  function started(options: Partial<ConstructorParameters<typeof OnvifStartupLookup>[0]>): { lookup: OnvifStartupLookup, onDevice: ReturnType<typeof vi.fn> } {
+    const onDevice = vi.fn()
+    const lookup = new OnvifStartupLookup({ camera: config(), client: onvifClient, onDevice, log, ...options })
+    lookups.push(lookup)
+    lookup.start()
+    return { lookup, onDevice }
+  }
+
+  it('are read once, with one sign-in, of a camera that has a stillImageSource, and nothing else is asked', async () => {
+    device = await startFakeDevice({ password: PASSWORD, snapshot: true })
+    const { lookup, onDevice } = started({})
+    await vi.waitFor(() => expect(onDevice).toHaveBeenCalledTimes(1))
+    await lookup.settled
+    expect(onDevice).toHaveBeenCalledWith({ manufacturer: 'Acme', model: 'Cam 1000', firmwareVersion: 'V5.7.3 build 230512', serialNumber: 'ACME0001', hardwareId: '88' })
+    expect(device.requests.filter(request => request.operation === 'GetDeviceInformation')).toHaveLength(1)
+    expect(device.requests.some(request => request.operation === 'GetSnapshotUri')).toBe(false)
+    expect(log.info).not.toHaveBeenCalled()
+  })
+
+  it('come from the same sign-in as the snapshot address, for a camera that asks for both', async () => {
+    const picture = await startSnapshotCamera({ auth: { scheme: 'digest' }, username: 'admin', password: PASSWORD })
+    picture.respond = (request, response) => {
+      if (!request.url?.startsWith('/onvif/snapshot')) {
+        return false
+      }
+      response.writeHead(200, { 'Content-Type': 'image/jpeg' })
+      response.end(JPEG)
+    }
+    try {
+      device = await startFakeDevice({ password: PASSWORD, snapshot: true, snapshotPort: picture.port })
+      const videoConfig = { source: '-i rtsp://127.0.0.1:9/stream' }
+      const camera: Record<string, unknown> = { ...config(), videoConfig }
+      const snapshots = new SnapshotService({ log, cameraName: 'Porch', videoConfig, videoProcessor: '/usr/bin/false', onvif: camera.onvif })
+      try {
+        const { lookup, onDevice } = started({ camera, snapshot: snapshots.camera })
+        await vi.waitFor(() => expect(snapshots.camera.origin).toBe('onvif'))
+        await lookup.settled
+        expect(onDevice).toHaveBeenCalledTimes(1)
+        expect(device.requests.filter(request => request.operation === 'GetDeviceInformation')).toHaveLength(1)
+        expect(device.requests.filter(request => request.operation === 'GetSnapshotUri')).toHaveLength(1)
+      } finally {
+        snapshots.stop()
+      }
+    } finally {
+      await picture.close()
+    }
+  })
+
+  it('are asked again of a camera that could not be reached, and never logs the password', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const connect = vi.fn(async () => {
+      throw new OnvifFailure('unreachable', `Nothing answered (${PASSWORD}).`)
+    })
+    const { lookup, onDevice } = started({ client: { check: vi.fn(), connect } })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(log.debug).toHaveBeenLastCalledWith('Could not read the camera\'s details from ONVIF (Nothing answered (••••••)). Trying again in 1 minute.', 'Porch', undefined)
+    await vi.advanceTimersByTimeAsync(LOOKUP_RETRY)
+    expect(connect).toHaveBeenCalledTimes(2)
+    await lookup.stop()
+    await vi.advanceTimersByTimeAsync(10 * LOOKUP_RETRY)
+    expect(connect).toHaveBeenCalledTimes(2)
+    expect(onDevice).not.toHaveBeenCalled()
+  })
+
+  it('are not asked again of a camera that refuses the sign-in, which might lock its account', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const connect = vi.fn(async () => {
+      throw new OnvifFailure('auth', 'The camera refused the user name or password.')
+    })
+    started({ client: { check: vi.fn(), connect } })
+    await vi.advanceTimersByTimeAsync(60 * LOOKUP_RETRY)
+    expect(connect).toHaveBeenCalledTimes(1)
+    expect(log.info).toHaveBeenCalledWith('The camera refused the ONVIF user name or password, so the Home app shows the details from the settings or the plugin\'s defaults. The plugin asks again when Homebridge restarts.', 'Porch')
+  })
+
+  it('are not handed on once Homebridge shuts down while the camera answers', async () => {
+    let answer!: () => void
+    const connect = vi.fn(async () => {
+      await new Promise<void>(resolve => (answer = resolve))
+      return { session: { device: { manufacturer: 'Acme', model: '', firmwareVersion: '', serialNumber: '', hardwareId: '' } }, close: vi.fn(async () => {}) } as any
+    })
+    const { lookup, onDevice } = started({ client: { check: vi.fn(), connect } })
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(1))
+    const stopping = lookup.stop()
+    answer()
+    await stopping
+    expect(onDevice).not.toHaveBeenCalled()
   })
 })

@@ -1,6 +1,6 @@
 import type { FakeDevice } from '../onvif/fakeDevice.test.helper.js'
 import type { CameraEvents } from './cameraEvents.js'
-import type { EventSourceLog, OnvifEventsCamera } from './onvifEventSource.js'
+import type { EventSourceLog, OnvifEventsCamera, OnvifEventSourceOptions } from './onvifEventSource.js'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -27,7 +27,7 @@ async function fake(events: Array<string>): Promise<FakeDevice> {
   return device
 }
 
-function run(camera: OnvifEventsCamera) {
+function run(camera: OnvifEventsCamera, onDevice?: OnvifEventSourceOptions['onDevice']) {
   const motion: Array<boolean> = []
   const rings: Array<number> = []
   const lines: Array<string> = []
@@ -44,6 +44,7 @@ function run(camera: OnvifEventsCamera) {
     client: onvifClient,
     store: { isProven: name => proven.has(name), setProven: (name, value) => void (value ? proven.add(name) : proven.delete(name)) },
     log,
+    onDevice,
   })
   cleanup.push(() => source.stop())
   source.start()
@@ -100,6 +101,15 @@ describe('the ONVIF event source', () => {
     const { source } = run({ name: 'Porch', motion: true, onvif: linked(device) })
     await source.stop()
     expect(await source.signedIn).toBe('stopped')
+  })
+
+  it('hands over what the camera says of itself when it signs in, so the details need no second sign-in', async () => {
+    const device = await fake([CELL])
+    const onDevice = vi.fn()
+    const { source } = run({ name: 'Porch', motion: true, onvif: linked(device) }, onDevice)
+    expect(await source.signedIn).toBe('signed-in')
+    expect(onDevice).toHaveBeenCalledWith(expect.objectContaining({ manufacturer: 'Acme', model: 'Cam 1000', firmwareVersion: 'V5.7.3 build 230512', serialNumber: 'ACME0001' }))
+    expect(onDevice).toHaveBeenCalledTimes(1)
   })
 
   it('uses the most reliable motion topic the camera offers when the config names none', async () => {
