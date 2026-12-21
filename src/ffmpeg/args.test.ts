@@ -54,6 +54,26 @@ describe('ffmpeg/args', () => {
     expect(args.resolution({ source: '-i rtsp://camera/stream', videoFilter: '' }, request, false, 'vaapi').videoFilter).toMatch(/^format=nv12\|vaapi,/)
   })
 
+  it('leaves blank filters out of videoFilter and takes none with spaces around it, keeping each filter as written', async () => {
+    const args = await import('./args.js')
+    const request = { width: 1280, height: 720 }
+    const scale = `scale='min(1280,iw)':'min(720,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2`
+    const live = (videoFilter: string, hardware?: 'vaapi') => args.resolution({ source: '-i rtsp://camera/stream', videoFilter }, request, false, hardware)
+    // FFmpeg ignores spaces around a filter but refuses a blank one, which it takes for a filter with no name.
+    expect(live('hflip, vflip').videoFilter).toBe(`hflip, vflip,${scale}`)
+    expect(live('hflip, ').videoFilter).toBe(`hflip,${scale}`)
+    expect(live(' ').videoFilter).toBe(scale)
+    expect(live('hflip, ,vflip').videoFilter).toBe(`hflip,vflip,${scale}`)
+    // none leaves the size to the camera, however it is spaced and however often it is written.
+    expect(live(' none').videoFilter).toBeUndefined()
+    expect(live(' none', 'vaapi').videoFilter).toBeUndefined()
+    expect(live('none, none').videoFilter).toBeUndefined()
+    expect(live('hflip, none').videoFilter).toBe('hflip')
+    // Snapshots and recordings follow the same rule.
+    expect(live('hflip, none, ').snapFilter).toBe('hflip')
+    expect(args.softwareVideoFilters(' none , ')).toBe('')
+  })
+
   it('keeps video packets within the MTU HomeKit asks for', async () => {
     const args = await import('./args.js')
     // The Home app over IPv4, over IPv6, and the Homebridge UI's live view.
