@@ -3,7 +3,9 @@ import type { Buffer } from 'node:buffer'
 import type { PlatformAccessory, PlatformIdentifier, PlatformName, SRTPCryptoSuites } from 'homebridge'
 import type { Type } from 'pick-port'
 
+import type { TalkbackSettings } from './config/talkback.js'
 import type { FfmpegRun } from './ffmpegRunner.js'
+import type { OnvifTopicRule } from './onvif/topics.js'
 
 import { readFileSync } from 'node:fs'
 
@@ -16,27 +18,8 @@ export const PLATFORM_NAME = 'Camera-ffmpeg'
 // The FFmpeg that ffmpeg-for-homebridge installed, or the one on the PATH where it has none.
 export const ffmpegPathString: string = ffmpegForHomebridge || 'ffmpeg'
 
-// Filters that need frames in GPU memory, which software decoding and encoding cannot give them.
-const HARDWARE_FILTER = /hwupload|hwmap|hwdownload|_vaapi|_qsv|vpp_|_cuda|_npp|_opencl|_vulkan/
-
-/**
- * The user's source with options for its first input placed before that input's -i. The source
- * stays at the start of the command line, because a videoProcessor script may read its first
- * argument, as the Raspberry Pi libcamera example does. A source without -i gets none of them.
- */
-export function withInputOptions(sourceArgs: Array<string>, options: Array<string>): Array<string> {
-  const input = sourceArgs.indexOf('-i')
-  return input < 0 ? sourceArgs : [...sourceArgs.slice(0, input), ...options, ...sourceArgs.slice(input)]
-}
-
-/**
- * The user's videoFilter for a picture decoded and encoded in software, as for snapshots and
- * recordings: without 'none', and empty when it holds GPU filters, which would fail there.
- */
-export function softwareVideoFilters(videoFilter?: string): string {
-  const filters = (videoFilter ?? '').split(',').filter(filter => filter.length > 0 && filter !== 'none').join(',')
-  return HARDWARE_FILTER.test(filters) ? '' : filters
-}
+// Kept here for the modules that import them from settings; they live in ffmpeg/args.ts.
+export { softwareVideoFilters, withInputOptions } from './ffmpeg/args.js'
 
 export const PREBUFFER_LENGTH = 4000
 export const FRAGMENTS_LENGTH = 4000
@@ -81,13 +64,50 @@ export interface CameraConfig {
   ffmpegMotionSensitivity?: number
   mqtt?: MqttCameraConfig
   videoConfig?: VideoConfig
+  onvif?: OnvifCameraConfig
 }
+
+/**
+ * A camera's ONVIF link, written by the settings page. The plugin streams from `videoConfig` either
+ * way; this lets it follow the camera's events and lets the page read the stream addresses again.
+ * Without it the camera works as it did before ONVIF.
+ */
+export interface OnvifCameraConfig {
+  /** The device service address, such as http://192.168.1.21/onvif/device_service. */
+  address?: string
+  username?: string
+  password?: string
+  /** The camera's endpoint ID from a network search, to find it again at another address. */
+  deviceId?: string
+  /** The profile tokens of the streams in `source` and `subSource`. */
+  profile?: string
+  subProfile?: string
+  /** Trigger motion and the doorbell from the camera's events. */
+  events?: boolean
+  motion?: {
+    /** The events that mean motion; without them, the built-in rules. */
+    topics?: Array<OnvifTopicRule>
+    /** What ends motion: `auto` (the default), the camera's own end events, or a timer. */
+    end?: 'auto' | 'camera' | 'timer'
+    /** Seconds motion stays on after the last motion event, when that ends it; 30 by default. */
+    hold?: number
+  }
+  doorbell?: {
+    /** The events that mean a press; without them, the built-in rules. */
+    topics?: Array<OnvifTopicRule>
+  }
+}
+
+export type { OnvifTopicRule }
+export type { TalkbackSettings }
 
 export interface VideoConfig {
   source?: string
   subSource?: string
   stillImageSource?: string
   returnAudioTarget?: string
+  /** Talking back through a kind of camera the plugin speaks to itself; returnAudioTarget wins over it. */
+  talkback?: TalkbackSettings
   maxStreams?: number
   maxWidth?: number
   maxHeight?: number

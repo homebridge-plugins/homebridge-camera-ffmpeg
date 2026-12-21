@@ -5,10 +5,13 @@ import { PassThrough } from 'node:stream'
 import { AudioRecordingCodecType, AudioStreamingCodecType, H264Level, H264Profile } from 'homebridge'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { testTone, testToneG711 } from './ffmpeg/args.js'
+import { previewCommand, previewVideoOutput } from './ffmpeg/preview.js'
 import { FfmpegPlatform } from './platform.js'
 import { PreBuffer } from './prebuffer.js'
 import { RecordingDelegate } from './recordingDelegate.js'
 import { StreamingDelegate } from './streamingDelegate.js'
+import { openTalkback } from './talkback/open.js'
 
 // The FFmpeg command lines of every place that starts FFmpeg, recorded as snapshots. A change to
 // a command shows up as a snapshot difference, so a refactor can prove it changed none.
@@ -54,6 +57,8 @@ vi.mock('node:child_process', () => ({
 }))
 vi.mock('pick-port', () => ({ pickPort: vi.fn(async () => 40000) }))
 vi.mock('ffmpeg-for-homebridge', () => ({ default: '/usr/bin/ffmpeg' }))
+// The camera's speaker, for talking back without FFmpeg output options: no test here talks to a camera.
+vi.mock('./talkback/open.js', () => ({ openTalkback: vi.fn(async () => ({ codec: 'PCMA', sampleRate: 8000, write: () => {}, close: async () => {} })) }))
 
 const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), success: vi.fn() } as any
 const api = { on: vi.fn() } as any
@@ -84,7 +89,7 @@ afterEach(() => {
 })
 
 describe('live view', () => {
-  async function stream(videoConfig: Record<string, unknown>, audioCodec = AudioStreamingCodecType.AAC_ELD): Promise<Array<Spawned>> {
+  async function stream(videoConfig: Record<string, unknown>, audioCodec = AudioStreamingCodecType.AAC_ELD, processes = 1): Promise<Array<Spawned>> {
     const delegate = new StreamingDelegate(log, { name: 'Cam', videoConfig: { source: '-rtsp_transport tcp -i rtsp://user:pass@camera/stream', ...videoConfig } }, api, hap, {} as any, '/usr/bin/ffmpeg')
     await delegate.prepareStream({
       sessionID: 'session',
@@ -99,6 +104,8 @@ describe('live view', () => {
       video: { codec: 0, profile: 2, level: 2, packetizationMode: 0, width: 1280, height: 720, fps: 30, pt: 99, ssrc: 1, max_bit_rate: 299, rtcp_interval: 0.5, mtu: 1378 },
       audio: { codec: audioCodec, channel: 1, bit_rate: 0, sample_rate: audioCodec === AudioStreamingCodecType.OPUS ? 24 : 16, packet_time: 30, pt: 110, ssrc: 2, max_bit_rate: 24, rtcp_interval: 5, comfort_pt: 13, comfortNoiseEnabled: false },
     } as any, vi.fn())
+    // Talking back through a camera the plugin talks to itself starts its FFmpeg once the speaker is open.
+    await vi.waitFor(() => expect(spawned.length).toBeGreaterThanOrEqual(processes))
     delegate.handleStreamRequest({ type: 'stop', sessionID: 'session' } as any, vi.fn())
     return spawned.map(process => ({ ...process, args: stable(process.args) }))
   }
@@ -115,8 +122,24 @@ describe('live view', () => {
     expect(await stream({ maxWidth: 640, maxHeight: 480, maxFPS: 15, maxBitrate: 200, forceMax: true, videoFilter: 'hflip', mapvideo: '0:1', encoderOptions: '-preset veryfast', packetSize: 188 })).toMatchSnapshot()
   })
 
+  it('limits that only apply above them', async () => {
+    expect(await stream({ maxWidth: 640, maxHeight: 1080, maxFPS: 60, maxBitrate: 200 })).toMatchSnapshot()
+  })
+
+  it('with the default filters turned off, and debug', async () => {
+    expect(await stream({ videoFilter: 'none', maxWidth: 640, debug: true })).toMatchSnapshot()
+  })
+
   it('h264_vaapi', async () => {
     expect(await stream({ vcodec: 'h264_vaapi' })).toMatchSnapshot()
+  })
+
+  it('h264_qsv with a limit and a filter', async () => {
+    expect(await stream({ vcodec: 'h264_qsv', maxHeight: 480, videoFilter: 'transpose=1' })).toMatchSnapshot()
+  })
+
+  it('hardware encoder with its own options', async () => {
+    expect(await stream({ vcodec: 'h264_vaapi', encoderOptions: '-qp 24', videoFilter: 'none' })).toMatchSnapshot()
   })
 
   it('aac-eld audio', async () => {
@@ -138,6 +161,57 @@ describe('live view', () => {
 
   it('two-way audio', async () => {
     expect(await stream({ audio: true, returnAudioTarget: '-f alsa default', debugReturn: true })).toMatchSnapshot()
+  })
+
+  it('two-way audio through a camera the plugin talks to itself', async () => {
+    const processes = await stream({ audio: true, talkback: { type: 'tplink' }, debugReturn: true }, AudioStreamingCodecType.AAC_ELD, 2)
+    expect(vi.mocked(openTalkback).mock.calls.at(-1)![0]).toMatchObject({ type: 'tplink', host: 'camera', port: 554, username: 'user', password: 'pass' })
+    expect(processes).toMatchSnapshot()
+  })
+
+  it('two-way audio with Opus through a camera the plugin talks to itself, in µ-law', async () => {
+    vi.mocked(openTalkback).mockResolvedValueOnce({ codec: 'PCMU', sampleRate: 8000, write: () => {}, close: async () => {} })
+    const processes = await stream({ audio: true, acodec: 'libopus', talkback: { type: 'hikvision' } }, AudioStreamingCodecType.OPUS, 2)
+    expect(processes[1]!.args.join(' ')).toBe('-hide_banner -nostats -loglevel level -protocol_whitelist pipe,udp,rtp,file,crypto -f sdp -c:a libopus -i pipe: -c:a pcm_mulaw -ar 8000 -ac 1 -f mulaw -flush_packets 1 pipe:1')
+    expect(processes[1]!.stdin).toContain('a=rtpmap:110 opus/24000/1')
+  })
+
+  // The preview of What HomeKit gets is this command with pipes in place of the SRTP outputs.
+  function asPreview(args: Array<string>, sound: 'opus' | 'aac-eld' | undefined, mapaudio?: string): Array<string> {
+    const result: Array<string> = []
+    let outputs = 0
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === '-payload_type') {
+        i = args.findIndex((arg, index) => index > i && arg.startsWith('srtp://'))
+        outputs += 1
+        if (outputs === 1) {
+          result.push(...previewVideoOutput('h264'))
+        } else if (sound === 'opus') {
+          result.push('-cluster_time_limit', '100', '-f', 'matroska', 'pipe:4')
+        } else {
+          result.push('-', ...(mapaudio ? ['-map', mapaudio] : ['-vn', '-sn', '-dn']), '-codec:a', 'pcm_s16le', '-ar', '16000', '-ac', '1', '-f', 's16le', 'pipe:5')
+        }
+      } else if (args[i] === '-loglevel' && args[i + 2] === '-progress') {
+        result.push('-hide_banner', '-loglevel', 'level+info', '-nostats', '-progress', 'pipe:3')
+        i += 3
+      } else {
+        result.push(args[i]!)
+      }
+    }
+    return result
+  }
+
+  it.each([
+    [{}, undefined],
+    [{ vcodec: 'copy' }, undefined],
+    [{ maxWidth: 640, maxHeight: 480, maxFPS: 15, maxBitrate: 200, forceMax: true, videoFilter: 'hflip', mapvideo: '0:1', encoderOptions: '-preset veryfast' }, undefined],
+    [{ vcodec: 'h264_qsv', maxHeight: 480, videoFilter: 'transpose=1' }, undefined],
+    [{ audio: true, mapaudio: '0:2' }, 'aac-eld'],
+    [{ audio: true, acodec: 'libopus' }, 'opus'],
+  ] as Array<[Record<string, unknown>, 'opus' | 'aac-eld' | undefined]>)('is what the preview runs: %o', async (videoConfig, sound) => {
+    const live = await stream(videoConfig, sound === 'opus' ? AudioStreamingCodecType.OPUS : AudioStreamingCodecType.AAC_ELD)
+    const preview = previewCommand({ source: '-rtsp_transport tcp -i rtsp://user:pass@camera/stream', ...videoConfig }, { mode: 'homekit', simulate: 'away', format: 'h264' })
+    expect(preview.args).toEqual(asPreview(live[0]!.args, sound, videoConfig.mapaudio as string | undefined))
   })
 })
 
@@ -248,5 +322,67 @@ describe('background processes', () => {
     const platform = new FfmpegPlatform(log, { platform: 'Camera-ffmpeg', videoProcessor: '/usr/bin/ffmpeg', cameras: [] } as any, { on: vi.fn(), hap } as any)
     ;(platform as any).startMotionDetection({ UUID: 'uuid' }, { name: 'Cam', motion: true, ffmpegMotionDetection: true, videoConfig: { source: '-i rtsp://camera/main', subSource: '-rtsp_transport tcp -i rtsp://camera/sub' } })
     expect(spawned[0].args).toMatchSnapshot()
+  })
+})
+
+describe('play test tone', () => {
+  it('through the speaker output of two-way audio', () => {
+    expect(testTone({ source: '-i rtsp://camera/stream', returnAudioTarget: '-codec:a pcm_mulaw -ar 8000 -ac 1 -f rtp rtp://192.168.1.21:5656' })).toMatchSnapshot()
+  })
+
+  it('to the speaker of a camera the plugin talks to itself, in A-law and in \u00B5-law', () => {
+    expect([testToneG711('PCMA'), testToneG711('PCMU')]).toMatchSnapshot()
+  })
+})
+
+describe('preview', () => {
+  const source = '-rtsp_transport tcp -i rtsp://user:pass@camera/stream'
+
+  it('what HomeKit gets, on a phone at home', () => {
+    expect(previewCommand({ source }, { mode: 'homekit', simulate: 'phone', format: 'h264' })).toMatchSnapshot()
+  })
+
+  it('what HomeKit gets, with AAC-ELD sound', () => {
+    expect(previewCommand({ source, audio: true, mapaudio: '0:1' }, { mode: 'homekit', simulate: 'away', format: 'h264' })).toMatchSnapshot()
+  })
+
+  it('what HomeKit gets, with Opus sound', () => {
+    expect(previewCommand({ source, audio: true, acodec: 'libopus' }, { mode: 'homekit', simulate: 'small', format: 'h264' })).toMatchSnapshot()
+  })
+
+  it('what HomeKit gets, from a hardware encoder on a watch', () => {
+    expect(previewCommand({ source, vcodec: 'h264_vaapi' }, { mode: 'homekit', simulate: 'watch', format: 'h264' })).toMatchSnapshot()
+  })
+
+  it('camera stream only', () => {
+    expect(previewCommand({ source, vcodec: 'h264_vaapi', videoFilter: 'hflip', maxWidth: 640 }, { mode: 'camera', simulate: 'phone', format: 'h264' })).toMatchSnapshot()
+  })
+
+  it('camera stream only, with sound and maps', () => {
+    expect(previewCommand({ source, audio: true, mapvideo: '0:0', mapaudio: '0:2', acodec: 'libopus' }, { mode: 'camera', simulate: 'phone', format: 'h264' })).toMatchSnapshot()
+  })
+
+  it('what HomeKit gets, as pictures for the compatibility view, with Opus sound', () => {
+    expect(previewCommand({ source, audio: true, acodec: 'libopus' }, { mode: 'homekit', simulate: 'away', format: 'jpeg' })).toMatchSnapshot()
+  })
+
+  it('camera stream only, as pictures for the compatibility view, with sound and maps', () => {
+    expect(previewCommand({ source, audio: true, mapvideo: '0:0', mapaudio: '0:2' }, { mode: 'camera', simulate: 'phone', format: 'jpeg' })).toMatchSnapshot()
+  })
+
+  it('what HomeKit gets, as fragmented MP4 for the built-in player, with Opus sound', () => {
+    expect(previewCommand({ source, audio: true, acodec: 'libopus' }, { mode: 'homekit', simulate: 'away', format: 'fmp4' })).toMatchSnapshot()
+  })
+
+  it('camera stream only, as fragmented MP4 for the built-in player, with sound', () => {
+    expect(previewCommand({ source, audio: true }, { mode: 'camera', simulate: 'phone', format: 'fmp4' })).toMatchSnapshot()
+  })
+
+  it('camera stream only, its H.265 as it is for a browser that decodes it, with sound', () => {
+    expect(previewCommand({ source, audio: true }, { mode: 'camera', simulate: 'away', format: 'h265' })).toMatchSnapshot()
+  })
+
+  it('what HomeKit gets with the camera\'s H.265 copied, for a browser that decodes it', () => {
+    expect(previewCommand({ source, vcodec: 'copy', audio: true, acodec: 'libopus' }, { mode: 'homekit', simulate: 'away', format: 'h265' })).toMatchSnapshot()
   })
 })

@@ -1,0 +1,6 @@
+{
+  "videoConfig": {
+    "source": "-i rtsp://admin:password@camera.local/cam/realmonitor?channel=1&subtype=0",
+    "stillImageSource": "-i http://admin:password@camera.local/cgi-bin/snapshot.cgi"
+  }
+}

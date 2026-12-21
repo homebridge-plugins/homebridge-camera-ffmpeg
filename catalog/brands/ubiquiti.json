@@ -1,0 +1,11 @@
+{
+  "id": "ubiquiti/generic",
+  "brand": "Ubiquiti",
+  "model": "",
+  "aliases": ["UniFi Protect", "UniFi"],
+  "kind": "camera",
+  "trust": "generic",
+  "source": "unknown",
+  "ports": { "rtsps": 7441 },
+  "howTo": "unifiProtect"
+}

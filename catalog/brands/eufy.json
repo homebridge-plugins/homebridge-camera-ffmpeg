@@ -1,0 +1,10 @@
+{
+  "id": "eufy/generic",
+  "brand": "Eufy",
+  "model": "",
+  "kind": "camera",
+  "trust": "generic",
+  "source": "-rtsp_transport tcp -i rtsp://{username}:{password}@{host}:{port}/live0",
+  "ports": { "rtsp": 554 },
+  "hints": ["eufyRtsp"]
+}

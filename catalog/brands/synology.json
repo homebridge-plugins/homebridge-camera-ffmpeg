@@ -1,0 +1,10 @@
+{
+  "id": "synology/generic",
+  "brand": "Synology",
+  "model": "",
+  "aliases": ["Surveillance Station"],
+  "kind": "bridge",
+  "trust": "generic",
+  "source": "unknown",
+  "howTo": "synology"
+}

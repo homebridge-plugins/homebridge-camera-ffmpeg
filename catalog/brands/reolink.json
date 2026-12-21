@@ -1,0 +1,24 @@
+{
+  "id": "reolink/generic",
+  "brand": "Reolink",
+  "model": "",
+  "kind": "camera",
+  "trust": "generic",
+  "source": "-rtsp_transport tcp -i rtsp://{username}:{password}@{host}:{port}/h264Preview_{channel}_main",
+  "subSource": "-rtsp_transport tcp -i rtsp://{username}:{password}@{host}:{port}/h264Preview_{channel}_sub",
+  "stillImageSource": "http://{host}/cgi-bin/api.cgi?cmd=Snap&channel=0&rs=snapshot&user={username}&password={password}",
+  "snapshotAuth": "query",
+  "ports": { "rtsp": 554, "http": 80 },
+  "channel": { "default": "01", "base": 1, "digits": 2 },
+  "variants": [
+    {
+      "source": "-rtsp_transport tcp -i rtsp://{username}:{password}@{host}:{port}/h265Preview_{channel}_main",
+      "subSource": "-rtsp_transport tcp -i rtsp://{username}:{password}@{host}:{port}/h264Preview_{channel}_sub"
+    },
+    {
+      "source": "-i rtmp://{host}/bcs/channel0_main.bcs?channel=0&stream=0&user={username}&password={password}",
+      "subSource": "-i rtmp://{host}/bcs/channel0_sub.bcs?channel=0&stream=1&user={username}&password={password}"
+    }
+  ],
+  "hints": ["reolinkChannel"]
+}

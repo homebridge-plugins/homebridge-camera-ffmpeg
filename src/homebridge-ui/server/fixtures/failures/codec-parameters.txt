@@ -1,0 +1,11 @@
+[h264 @ 0x79b2c38000] [error] missing picture in access unit with size 3000000
+[extract_extradata @ 0x79b304c050] [error] No start code is found.
+[in#0/h264 @ 0x79b2c24000] [fatal] could not find codec parameters
+[info] Input #0, h264, from 'zeros.h264':
+[info]   Duration: N/A, bitrate: N/A
+[info]   Stream #0:0: Video: h264, none, 25 fps, 1200k tbn
+[info] Stream mapping:
+[info]   Stream #0:0 -> #0:0 (copy)
+[h264 @ 0x79b3048280] [error] dimensions not set
+[out#0/h264 @ 0x79b2c34240] [error] Could not write header (incorrect codec parameters ?): Invalid argument
+[info] Conversion failed!

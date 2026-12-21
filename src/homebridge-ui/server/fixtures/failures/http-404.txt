@@ -1,0 +1,4 @@
+[http @ 0x7cf6c54000] [warning] HTTP error 404 Not Found
+[in#0 @ 0x7cf6c48000] [error] Error opening input: Server returned 404 Not Found
+[error] Error opening input file http://127.0.0.1:18555/404.
+[fatal] Error opening input files: Server returned 404 Not Found

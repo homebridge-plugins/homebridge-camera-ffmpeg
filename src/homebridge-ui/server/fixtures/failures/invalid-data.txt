@@ -1,0 +1,7 @@
+[info] Input #0, bin, from 'garbage.bin':
+[info]   Duration: N/A, bitrate: N/A
+[info]   Stream #0:0: Video: bintext, pal8, 1280x10000, 25 tbr, 25 tbn
+[h264_mp4toannexb @ 0x7c3f084000] [error] Codec 'bintext' (98307) is not supported by the bitstream filter 'h264_mp4toannexb'. Supported codecs are: h264 (27) 
+[vost#0:0/copy @ 0x7c3ec3c000] [error] Error initializing bitstream filter: bsf_list
+[error] Error opening output file pipe:1.
+[fatal] Error opening output files: Invalid argument

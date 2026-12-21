@@ -1,0 +1,5 @@
+{
+  "aliases": ["Cam v2", "Cam v3", "Cam Pan", "Video Doorbell", "Cam Outdoor", "docker-wyze-bridge"],
+  "kind": "bridge",
+  "set": { "source": "-i rtsp://{host}:{port}/{stream}" }
+}

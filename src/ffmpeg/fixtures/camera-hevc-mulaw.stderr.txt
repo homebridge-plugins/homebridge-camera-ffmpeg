@@ -1,0 +1,27 @@
+[info] ffmpeg version 8.0-homebridge-darwin-arm64 Copyright (c) 2000-2025 the FFmpeg developers
+[info]   built with Apple clang version 17.0.0 (clang-1700.0.13.5)
+[info]   configuration: --disable-doc --disable-ffplay --disable-ffprobe --enable-hardcoded-tables --enable-videotoolbox --enable-nonfree --enable-gpl --enable-openssl --enable-libdav1d --enable-libsvtav1 --enable-librav1e --enable-libx264 --enable-libx265 --enable-libxvid --enable-libvidstab --enable-libzimg --enable-lv2 --enable-libopencore_amrnb --enable-libopencore_amrwb --enable-libmp3lame --enable-libopus --enable-libspeex --enable-libvorbis --enable-libtheora --enable-libfdk-aac --enable-libwebp --enable-libsrt --disable-debug --disable-shared --enable-pthreads --enable-static --enable-version3 --extra-cflags='-I/Users/runner/work/ffmpeg-for-homebridge/ffmpeg-for-homebridge/build/workspace/include -I/Users/runner/work/ffmpeg-for-homebridge/ffmpeg-for-homebridge/build/workspace/include/lilv-0' --extra-ldexeflags= --extra-ldflags=-L/Users/runner/work/ffmpeg-for-homebridge/ffmpeg-for-homebridge/build/workspace/lib --extra-libs='-ldl -lpthread -lm -lz' --pkgconfigdir=/Users/runner/work/ffmpeg-for-homebridge/ffmpeg-for-homebridge/build/workspace/lib/pkgconfig --pkg-config-flags=--static --prefix=/Users/runner/work/ffmpeg-for-homebridge/ffmpeg-for-homebridge/build/workspace --extra-version=homebridge-darwin-arm64
+[info]   libavutil      60.  8.100 / 60.  8.100
+[info]   libavcodec     62. 11.100 / 62. 11.100
+[info]   libavformat    62.  3.100 / 62.  3.100
+[info]   libavdevice    62.  1.100 / 62.  1.100
+[info]   libavfilter    11.  4.100 / 11.  4.100
+[info]   libswscale      9.  1.100 /  9.  1.100
+[info]   libswresample   6.  1.100 /  6.  1.100
+[aist#0:1/pcm_mulaw @ 0x790f018480] [warning] Guessed Channel Layout: mono
+[info] Input #0, matroska,webm, from 'cam-hevc-mulaw.mkv':
+[info]   Metadata:
+[info]     ENCODER         : Lavf62.3.100
+[info]   Duration: 00:00:20.00, start: 0.000000, bitrate: 1749 kb/s
+[info]   Stream #0:0: Video: hevc (Main), yuv420p(tv, progressive), 1280x720 [SAR 1:1 DAR 16:9], 15 fps, 15 tbr, 1k tbn
+[info]     Metadata:
+[info]       ENCODER         : Lavc62.11.100 libx265
+[info]       DURATION        : 00:00:20.000000000
+[info]   Stream #0:1: Audio: pcm_mulaw ([7][0][0][0] / 0x0007), 8000 Hz, mono, s16, 64 kb/s
+[info]     Metadata:
+[info]       ENCODER         : Lavc62.11.100 pcm_mulaw
+[info]       DURATION        : 00:00:20.000000000
+[h264_metadata @ 0x790f01c0a0] [error] Codec 'hevc' (173) is not supported by the bitstream filter 'h264_metadata'. Supported codecs are: h264 (27) 
+[vost#0:0/copy @ 0x790ecb0000] [error] Error initializing bitstream filter: h264_metadata
+[error] Error opening output file pipe:1.
+[fatal] Error opening output files: Invalid argument

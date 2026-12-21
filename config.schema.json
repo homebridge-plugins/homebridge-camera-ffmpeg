@@ -149,10 +149,10 @@
                 "description": "FFmpeg options on where to find and how to decode your camera's video stream. The most basic form is '-i' followed by your camera's URL."
               },
               "subSource": {
-                "title": "Sub Stream Source (for Motion Detection)",
+                "title": "Sub Stream Source",
                 "type": "string",
                 "placeholder": "-rtsp_transport tcp -i rtsp://username:password@example.com:554/sub",
-                "description": "FFmpeg options for the camera's lower resolution stream, used only by FFmpeg Motion Detection. Same syntax as 'source'."
+                "description": "FFmpeg options for the camera's lower resolution stream. FFmpeg Motion Detection uses it. Same syntax as 'source'."
               },
               "stillImageSource": {
                 "title": "Still Image Source",
@@ -163,6 +163,78 @@
                 "title": "Two-way Audio Target (EXPERIMENTAL - WIP)",
                 "type": "string",
                 "description": "The FFmpeg output command for directing audio back to a two-way capable camera. This feature is still in development and a configuration that works today may not work in the future."
+              },
+              "talkback": {
+                "title": "Talk Back Through the Camera",
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "title": "Camera Speaker",
+                    "type": "string",
+                    "oneOf": [
+                      {
+                        "title": "ONVIF camera",
+                        "enum": [
+                          "onvif"
+                        ]
+                      },
+                      {
+                        "title": "TP-Link",
+                        "enum": [
+                          "tplink"
+                        ]
+                      },
+                      {
+                        "title": "TP-Link, older firmware (port 8800)",
+                        "enum": [
+                          "tplink-streamd"
+                        ]
+                      },
+                      {
+                        "title": "Hikvision",
+                        "enum": [
+                          "hikvision"
+                        ]
+                      }
+                    ],
+                    "description": "Talks back through the camera's speaker without FFmpeg output options. The address and sign-in come from the Source. Two-way Audio Target is used instead when it is set."
+                  },
+                  "host": {
+                    "title": "Speaker Host",
+                    "type": "string",
+                    "description": "Leave blank to use the host in the Source. Set it when the Source points at a recorder or a relay."
+                  },
+                  "port": {
+                    "title": "Speaker Port",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535,
+                    "description": "Leave blank for the camera type's own: the Source's RTSP port for ONVIF and TP-Link, 8800 for older TP-Link firmware, 80 or 443 for Hikvision."
+                  },
+                  "username": {
+                    "title": "Speaker Username",
+                    "type": "string",
+                    "description": "Leave blank to use the user name in the Source."
+                  },
+                  "password": {
+                    "title": "Speaker Password",
+                    "type": "string",
+                    "x-schema-form": {
+                      "type": "password"
+                    },
+                    "description": "Leave blank to use the password in the Source."
+                  },
+                  "channel": {
+                    "title": "Hikvision Two-way Audio Channel",
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Leave blank for channel 1."
+                  },
+                  "https": {
+                    "title": "Hikvision over HTTPS",
+                    "type": "boolean"
+                  }
+                }
               },
               "maxStreams": {
                 "title": "Maximum Concurrent Streams",
@@ -351,6 +423,192 @@
                 "description": "The MQTT topic to publish ON to while the camera sends video to HomeKit, for live view or a recording, and OFF when it stops. For example, to turn on infrared lights only while they are needed. The message is retained."
               }
             }
+          },
+          "onvif": {
+            "title": "ONVIF",
+            "type": "object",
+            "properties": {
+              "address": {
+                "title": "ONVIF Address",
+                "type": "string",
+                "placeholder": "http://192.168.1.21/onvif/device_service",
+                "description": "The camera's ONVIF device service. The settings page fills this in when you link the camera to ONVIF. The plugin still streams from the Source above."
+              },
+              "username": {
+                "title": "ONVIF Username",
+                "type": "string"
+              },
+              "password": {
+                "title": "ONVIF Password",
+                "type": "string",
+                "x-schema-form": {
+                  "type": "password"
+                }
+              },
+              "deviceId": {
+                "title": "ONVIF Device ID",
+                "type": "string",
+                "description": "The ID the camera gives in a network search, to find it again if its address changes."
+              },
+              "profile": {
+                "title": "Main Stream Profile",
+                "type": "string",
+                "description": "The ONVIF profile of the stream in Source, for Refresh from Camera."
+              },
+              "subProfile": {
+                "title": "Small Stream Profile",
+                "type": "string",
+                "description": "The ONVIF profile of the stream in Sub Source."
+              },
+              "events": {
+                "title": "Use the Camera's Own Detection",
+                "type": "boolean",
+                "description": "Triggers the motion sensor and the doorbell from the camera's ONVIF events."
+              },
+              "motion": {
+                "title": "ONVIF Motion",
+                "type": "object",
+                "properties": {
+                  "topics": {
+                    "title": "Motion Events",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "topic": {
+                          "title": "Topic",
+                          "type": "string",
+                          "required": true,
+                          "placeholder": "RuleEngine/CellMotionDetector/Motion",
+                          "description": "The event topic, without prefixes such as tns1:."
+                        },
+                        "item": {
+                          "title": "Data Item",
+                          "type": "string",
+                          "placeholder": "IsMotion",
+                          "description": "The name of the value in the event that says on or off. Leave blank for the camera's usual one."
+                        },
+                        "source": {
+                          "title": "Video Source",
+                          "type": "string",
+                          "description": "For a recorder with several cameras: the video source token the event must come from."
+                        },
+                        "match": {
+                          "title": "Match",
+                          "type": "string",
+                          "oneOf": [
+                            {
+                              "title": "The whole topic",
+                              "enum": [
+                                "exact"
+                              ]
+                            },
+                            {
+                              "title": "Any topic that contains it",
+                              "enum": [
+                                "contains"
+                              ]
+                            }
+                          ],
+                          "description": "Leave blank to match the whole topic."
+                        }
+                      }
+                    },
+                    "description": "The events that mean motion. Leave empty to use the usual motion events."
+                  },
+                  "end": {
+                    "title": "When Motion Ends",
+                    "type": "string",
+                    "oneOf": [
+                      {
+                        "title": "Automatic",
+                        "enum": [
+                          "auto"
+                        ]
+                      },
+                      {
+                        "title": "When the camera says it has stopped",
+                        "enum": [
+                          "camera"
+                        ]
+                      },
+                      {
+                        "title": "A set time after the last motion event",
+                        "enum": [
+                          "timer"
+                        ]
+                      }
+                    ],
+                    "description": "Leave blank for Automatic: a set time, until the camera shows that it reports when motion stops."
+                  },
+                  "hold": {
+                    "title": "Motion Hold (Seconds)",
+                    "type": "number",
+                    "minimum": 1,
+                    "placeholder": 30,
+                    "description": "How long motion stays on after the last motion event, when that sets the end."
+                  }
+                }
+              },
+              "doorbell": {
+                "title": "ONVIF Doorbell",
+                "type": "object",
+                "properties": {
+                  "topics": {
+                    "title": "Doorbell Events",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "topic": {
+                          "title": "Topic",
+                          "type": "string",
+                          "required": true,
+                          "placeholder": "RuleEngine/CellMotionDetector/Motion",
+                          "description": "The event topic, without prefixes such as tns1:."
+                        },
+                        "item": {
+                          "title": "Data Item",
+                          "type": "string",
+                          "placeholder": "IsMotion",
+                          "description": "The name of the value in the event that says on or off. Leave blank for the camera's usual one."
+                        },
+                        "source": {
+                          "title": "Video Source",
+                          "type": "string",
+                          "description": "For a recorder with several cameras: the video source token the event must come from."
+                        },
+                        "match": {
+                          "title": "Match",
+                          "type": "string",
+                          "oneOf": [
+                            {
+                              "title": "The whole topic",
+                              "enum": [
+                                "exact"
+                              ]
+                            },
+                            {
+                              "title": "Any topic that contains it",
+                              "enum": [
+                                "contains"
+                              ]
+                            }
+                          ],
+                          "description": "Leave blank to match the whole topic."
+                        }
+                      }
+                    },
+                    "description": "The events that mean the doorbell was pressed. Leave empty to use the usual doorbell events."
+                  }
+                }
+              }
+            }
+          },
+          "template": {
+            "title": "Set Up From",
+            "type": "string",
+            "description": "The camera model the settings page set this camera up from. The settings page writes it; the plugin does not read it."
           }
         }
       }
@@ -388,7 +646,11 @@
                 "cameras[].manufacturer",
                 "cameras[].model",
                 "cameras[].serialNumber",
-                "cameras[].firmwareRevision"
+                "cameras[].firmwareRevision",
+                {
+                  "key": "cameras[].template",
+                  "readonly": true
+                }
               ]
             },
             {
@@ -436,6 +698,13 @@
                   "expanded": false,
                   "items": [
                     "cameras[].videoConfig.returnAudioTarget",
+                    "cameras[].videoConfig.talkback.type",
+                    "cameras[].videoConfig.talkback.host",
+                    "cameras[].videoConfig.talkback.port",
+                    "cameras[].videoConfig.talkback.username",
+                    "cameras[].videoConfig.talkback.password",
+                    "cameras[].videoConfig.talkback.channel",
+                    "cameras[].videoConfig.talkback.https",
                     "cameras[].videoConfig.debugReturn"
                   ]
                 },
@@ -480,6 +749,48 @@
                     "cameras[].mqtt.doorbellMessage",
                     "cameras[].mqtt.doorbellMessageRegExp",
                     "cameras[].mqtt.streamTopic"
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "cameras[]",
+              "type": "section",
+              "title": "ONVIF",
+              "expandable": true,
+              "expanded": false,
+              "items": [
+                {
+                  "type": "help",
+                  "helpvalue": "The settings page fills these in when you link the camera to ONVIF. The plugin streams from the Source above either way."
+                },
+                "cameras[].onvif.address",
+                "cameras[].onvif.username",
+                "cameras[].onvif.password",
+                "cameras[].onvif.profile",
+                "cameras[].onvif.subProfile",
+                "cameras[].onvif.deviceId",
+                "cameras[].onvif.events",
+                "cameras[].onvif.motion.end",
+                "cameras[].onvif.motion.hold",
+                {
+                  "key": "cameras[].onvif.motion.topics",
+                  "type": "array",
+                  "items": [
+                    "cameras[].onvif.motion.topics[].topic",
+                    "cameras[].onvif.motion.topics[].item",
+                    "cameras[].onvif.motion.topics[].source",
+                    "cameras[].onvif.motion.topics[].match"
+                  ]
+                },
+                {
+                  "key": "cameras[].onvif.doorbell.topics",
+                  "type": "array",
+                  "items": [
+                    "cameras[].onvif.doorbell.topics[].topic",
+                    "cameras[].onvif.doorbell.topics[].item",
+                    "cameras[].onvif.doorbell.topics[].source",
+                    "cameras[].onvif.doorbell.topics[].match"
                   ]
                 }
               ]

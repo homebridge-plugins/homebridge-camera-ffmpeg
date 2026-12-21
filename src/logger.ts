@@ -2,11 +2,8 @@ import type { Logging } from 'homebridge'
 
 import { argv } from 'node:process'
 
-// The password in a URL's user info: rtsp://user:password@host. Like FFmpeg, take the
-// last @ before the path as the end of the user info, so a password may contain @.
-const URL_PASSWORD = /(\b[a-z][\w+.-]*:\/\/[^\s:/?#]*:)[^\s/?#]+@/gi
-// Password-like query parameters some cameras use: ?user=admin&pwd=secret
-const QUERY_PASSWORD = /([?&;](?:password|passwd|pwd|psw|pass|pw|loginpas|token|access_token|auth|api_?key)=)[^\s&;'"]+/gi
+import { hidePasswords } from './config/secrets.js'
+
 // The SRTP key of a live stream, in the stream command that debug logging shows
 const SRTP_KEY = /(-srtp_out_params\s+)\S+/g
 
@@ -15,7 +12,7 @@ const SRTP_KEY = /(-srtp_out_params\s+)\S+/g
  * because people share their logs in public issues.
  */
 export function redactCredentials(message: string): string {
-  return message.replace(URL_PASSWORD, '$1***@').replace(QUERY_PASSWORD, '$1***').replace(SRTP_KEY, '$1***')
+  return hidePasswords(message, '***').replace(SRTP_KEY, '$1***')
 }
 
 export class Logger {

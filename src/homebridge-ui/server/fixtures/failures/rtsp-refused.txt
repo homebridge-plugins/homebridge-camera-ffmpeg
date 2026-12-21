@@ -1,0 +1,4 @@
+[tcp @ 0x7ab6c6c000] [error] Connection to tcp://127.0.0.1:18599?timeout=0 failed: Connection refused
+[in#0 @ 0x7ab7024000] [error] Error opening input: Connection refused
+[error] Error opening input file rtsp://admin:secret@127.0.0.1:18599/live.
+[fatal] Error opening input files: Connection refused

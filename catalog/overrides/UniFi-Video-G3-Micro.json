@@ -1,0 +1,1 @@
+{ "set": { "source": "-re -rtsp_transport tcp -i rtsp://{host}:{port}/{stream}", "howTo": "unifiProtect" } }

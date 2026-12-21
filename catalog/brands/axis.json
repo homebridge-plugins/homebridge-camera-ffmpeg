@@ -1,0 +1,18 @@
+{
+  "id": "axis/generic",
+  "brand": "Axis",
+  "model": "",
+  "kind": "camera",
+  "trust": "generic",
+  "source": "-rtsp_transport tcp -i rtsp://{username}:{password}@{host}:{port}/axis-media/media.amp",
+  "subSource": "-rtsp_transport tcp -i rtsp://{username}:{password}@{host}:{port}/axis-media/media.amp?resolution=640x360",
+  "stillImageSource": "-i http://{username}:{password}@{host}/axis-cgi/jpg/image.cgi",
+  "snapshotAuth": "digest",
+  "ports": { "rtsp": 554, "http": 80 },
+  "variants": [
+    {
+      "source": "-rtsp_transport tcp -i rtsp://{username}:{password}@{host}:{port}/mpeg4/media.amp",
+      "stillImageSource": "-i http://{username}:{password}@{host}/jpg/image.jpg"
+    }
+  ]
+}

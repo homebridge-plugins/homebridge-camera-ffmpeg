@@ -1,0 +1,6 @@
+{
+  "videoConfig": {
+    "source": "-i rtsp://admin:password@camera.local/Streaming/Channels/1/",
+    "stillImageSource": "-i rtsp://admin:password@camera.local/Streaming/Channels/1/picture"
+  }
+}

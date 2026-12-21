@@ -2,6 +2,91 @@
 
 All notable changes to this project will be documented in this file. This project uses [Semantic Versioning](https://semver.org/)
 
+## [4.4.0](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/compare/v4.3.0...v4.4.0) (2026-12-20)
+
+The plugin has a new settings page. Find cameras on your network with ONVIF, by their brand and model, or by their address, and watch what HomeKit will get before you save. A camera linked to ONVIF can trigger the motion sensor and the doorbell from its own detection.
+
+There are no breaking changes: the plugin reads the same config as 4.3.0, a camera without the new keys works as before, and the settings page writes the config in the same form.
+
+Checked with Homebridge 2.5.1 and Homebridge UI 5.30.2, on Node.js 22.12 or later, 24 and 26.
+
+### Changes in behaviour
+
+* The plugin's settings page is now a camera editor and is what the Homebridge UI shows by default. The classic form opens from Help on Plugin Settings, and the page follows what is changed there.
+* The settings page no longer has the table of cached accessories.
+* Once Homebridge has started, the plugin asks its FFmpeg for its version and encoders and writes them, with the versions of the plugin and Homebridge, to `camera-ffmpeg/runtime.json` in the Homebridge storage folder, for the settings page. It also notes there, in `camera-ffmpeg/onvif-events.json`, which cameras have shown that they report when their own detected motion stops.
+* A camera whose `source` is not text is left out of HomeKit with the usual log line, as a camera without a source is, instead of failing with a TypeError.
+* When the FFmpeg for talking back (`returnAudioTarget`) stops or fails during a live view, the video goes on, and the log says so; it used to end the live view.
+* The Sub Stream Source title in the classic form no longer limits it to motion detection.
+
+### New config keys
+
+* `onvif`, for each camera: `address`, `username`, `password`, `deviceId`, `profile`, `subProfile`, `events`, `motion` (`topics`, `end`, `hold`) and `doorbell` (`topics`). The settings page writes it when a camera is added or linked through ONVIF. The plugin still streams from `source`, uses the block only for the camera's own events, and warns at start-up about a block it cannot use. Saving in the classic form may add `"onvif": { "events": false }` to a camera; the plugin reads a block without an address as no link.
+* `template`, for each camera: the camera model the settings page set the camera up from. The Camera tab shows it; the plugin does not read it.
+* `talkback`, in `videoConfig`: `type` (`onvif`, `tplink`, `tplink-streamd` or `hikvision`), and `host`, `port`, `username`, `password`, `channel` and `https` for a speaker that is not where `source` says. When `returnAudioTarget` is also set, the plugin uses `returnAudioTarget` and says once at start-up that `talkback` is ignored. Saving in the classic form may add `"talkback": { "https": false }`; a block without a type is off.
+
+### Features
+
+#### Adding a camera
+
+* a search of the local network with ONVIF, or a check of a typed address; sign-in with WS-UsernameToken or HTTP Digest on the camera's own clock, with a notice when the clock is more than five minutes off; the main and small streams chosen from the camera's profiles with H.264 preselected; a preview before the camera is added; the camera gets a normal FFmpeg source and an `onvif` block
+* a search of 154 camera models and brand address patterns from the configurations users shared, which fills in the stream and snapshot addresses from the camera's address, user name, password and channel, offers the model's other address patterns when the preview fails, and keeps the model in `template`; a camera found with ONVIF takes from its model only what ONVIF does not give
+* adding a camera by entering its address, with a preview before it is added; on a fresh install this also makes the plugin's config block
+
+#### The preview
+
+* a preview of what HomeKit gets, or of the camera's own stream, started only with START PREVIEW, with its figures, sound level and FFmpeg's output when it fails; the figures say how long a picture takes from its arrival to the screen
+* the preview plays in the browser's own decoder (Hardware decoder) over HTTPS, and in a decoder that runs in the page (Browser decoder) over plain HTTP; a camera's H.265 video, when it is passed through, plays with the browser's own decoder where it has one for H.265, otherwise with the decoder in the page, which decodes H.265 as well as H.264
+* the preview plays in the browser's own video player (Built-in player) once the Homebridge UI lets a page play media from `blob:` (`media-src blob:` in its content policy); the page checks each time it opens, so this needs no new release of the plugin, and until then the preview plays as before
+* a Compatibility view, pictures that Homebridge makes ten times a second with the sound beside them, used only when no decoder loads in the browser or the device is too slow to decode; a notice above the picture says which, and the figures stay those of the real encoder
+* Test Snapshot, with the time it took, the size and how the picture was fetched
+
+#### Editing a camera
+
+* an editor for each camera in seven tabs: Camera, Video, Sound & Microphone, Motion & Doorbell, Recording, Snapshots and Advanced; each control writes its own keys only, a control at its default writes no key, and a value put back gives the key back as it was loaded
+* stream addresses as fields (protocol, host, port, path, user name, password and how to connect), as a pasted URL, or as FFmpeg options; options the page cannot show as fields are kept as written, with the reason
+* a camera's link to ONVIF on its Camera tab: Link to ONVIF…, the profiles, Refresh from Camera (which lists what differs before changing anything), Unlink, and an offer to update the stream addresses when the ONVIF password changes
+* a camera list that reads the config without connecting to any camera, and says which cameras need attention
+* deleting a camera with UNDO until SAVE, and REVERT for one camera
+* unsaved changes listed above the cameras, with what keeps SAVE off, and offered again when the page is opened after closing without saving
+
+#### Talking back through the camera
+
+* talking back through the speaker of an ONVIF, TP-Link or Hikvision camera with the settings alone, with no FFmpeg output options or script (`talkback`): the plugin opens the speaker itself when a live view starts, without holding up the video, signs in as the stream address does, and lets the speaker go when the live view ends or Homebridge stops; one viewer talks at a time, and a failure gets one line in the log while the video goes on
+* the TP-Link types, MULTITRANS and the older firmware's port 8800, and Hikvision's two-way audio are tested on cameras; the ONVIF audio backchannel is not yet tested on a camera, and reports are welcome; talking back stays marked Experimental
+* Camera speaker on the Sound & Microphone tab, with a line that says where the plugin talks and whose sign-in it uses, another address or sign-in for a stream that comes through a recorder or a relay, and a button that turns a speaker output made for a script into the built-in type
+
+#### Motion and doorbell from the camera
+
+* motion and the doorbell from the camera's own detection (`onvif.events`): the plugin keeps an ONVIF pull point open on the camera, renews it, comes back after a lost connection or a restart of the camera, and closes it when Homebridge stops; the camera's usual motion and doorbell events are used unless others are picked
+* motion from the camera's own detection ends a set time after the last motion event (30 seconds by default) until the camera shows that it reports when motion stops; from then on it ends when the camera says so, and after an hour without a stop event it ends anyway (`onvif.motion.end`, `onvif.motion.hold`); RESET on the Motion & Doorbell tab starts over
+* Choose Events… on the Motion & Doorbell tab: what the camera sends, live, with what each event would do, how long after a start the camera reports the stop, and any event picked as the motion or doorbell trigger
+
+#### Plugin Settings and tests
+
+* Plugin Settings for the plugin as a whole: Events over HTTP with its port, Only from this computer and a token made with GENERATE, the MQTT broker with TEST CONNECTION, a different FFmpeg with its version and encoders, which bridge the plugin runs on, and Help; a setting that is cleared leaves the config
+* SEND TEST MOTION and RING TEST DOORBELL on the Motion & Doorbell tab, and SEND TO HOMEKIT beside each trigger in Choose Events…, which send the event to the running plugin through its HTTP server on this computer, or its MQTT broker, as the saved config sets them up
+* PLAY TEST TONE on the Sound & Microphone tab, a 2-second beep through the camera speaker or the speaker output, which says why when the camera refuses it
+* Share a Working Configuration under Help, which writes a camera's settings as a page to post to the tested configurations, with USERNAME, PASSWORD and CAMERA-IP in place of yours
+
+#### Everyone
+
+* the settings page in Traditional Chinese when the Homebridge UI is set to 繁體中文 (zh-TW); every other language shows it in English
+* the settings page takes the Homebridge UI theme's colour for check boxes, radio buttons, switches and focus rings, which showed Bootstrap's blue, and text in that colour reads at 4.5:1 on all 13 themes in light and dark mode
+* keyboard and screen readers: a question asked in place takes focus and gives it back, copy results are announced, nothing moves when the system asks for less motion, and a camera that needs attention is marked by a sign rather than by colour alone
+* a phone layout: 44 px controls, larger switches, and chips and tabs that scroll sideways
+* the project's new logo on a fresh install and under Help, with the version installed
+
+### Documentation
+
+* a README about setting up a camera, with screenshots of the settings page; new pages on the docs site for the settings page, ONVIF and every config key; the tested configurations explain the model search and how to share; troubleshooting lists the settings page's notices
+
+### Package
+
+* the plugin depends on [onvif](https://www.npmjs.com/package/onvif) 1.1.1 (MIT, no dependencies of its own)
+* the package carries the preview's decoder, a WebAssembly build of libav.js with FFmpeg's H.264, H.265 and AAC decoders and Opus (LGPL-2.1 and BSD), which the browser fetches only when a preview starts; THIRD-PARTY.md lists its licences and how it is built
+* `package.json` names the licence as Apache-2.0, as the LICENSE file always has; it said ISC
+
 ## [4.3.0](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/compare/v4.2.0...v4.3.0) (2026-12-18)
 
 ### Changes in behaviour

@@ -1,0 +1,4 @@
+[rtsp @ 0x795f024000] [error] method DESCRIBE failed: 503 Service Unavailable
+[in#0 @ 0x795ec44000] [error] Error opening input: Server returned 5XX Server Error reply
+[error] Error opening input file rtsp://127.0.0.1:18554/503.
+[fatal] Error opening input files: Server returned 5XX Server Error reply

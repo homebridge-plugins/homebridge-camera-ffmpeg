@@ -1,0 +1,4 @@
+[tcp @ 0x7ad3044000] [error] Failed to resolve hostname camera.invalid: nodename nor servname provided, or not known
+[in#0 @ 0x7ad2c48000] [error] Error opening input: Input/output error
+[error] Error opening input file rtsp://camera.invalid/live.
+[fatal] Error opening input files: Input/output error

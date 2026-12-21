@@ -1,0 +1,13 @@
+{
+  "id": "tp-link-tapo/generic",
+  "brand": "TP-Link Tapo",
+  "model": "",
+  "aliases": ["Tapo"],
+  "kind": "camera",
+  "trust": "generic",
+  "source": "-rtsp_transport tcp -i rtsp://{username}:{password}@{host}:{port}/stream1",
+  "subSource": "-rtsp_transport tcp -i rtsp://{username}:{password}@{host}:{port}/stream2",
+  "ports": { "rtsp": 554 },
+  "onvif": { "port": 2020 },
+  "hints": ["tapoAccount"]
+}

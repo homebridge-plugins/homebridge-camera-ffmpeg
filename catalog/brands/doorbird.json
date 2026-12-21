@@ -1,0 +1,11 @@
+{
+  "id": "doorbird/generic",
+  "brand": "DoorBird",
+  "model": "",
+  "kind": "doorbell",
+  "trust": "generic",
+  "source": "-rtsp_transport tcp -i rtsp://{username}:{password}@{host}:{port}/mpeg/media.amp",
+  "stillImageSource": "-i http://{username}:{password}@{host}/bha-api/image.cgi",
+  "ports": { "rtsp": 554, "http": 80 },
+  "hints": ["doorbirdUser"]
+}

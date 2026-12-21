@@ -1,0 +1,13 @@
+{
+  "id": "foscam/generic",
+  "brand": "Foscam",
+  "model": "",
+  "kind": "camera",
+  "trust": "generic",
+  "source": "-rtsp_transport tcp -i rtsp://{username}:{password}@{host}:{port}/videoMain",
+  "subSource": "-rtsp_transport tcp -i rtsp://{username}:{password}@{host}:{port}/videoSub",
+  "stillImageSource": "http://{host}:{port}/cgi-bin/CGIProxy.fcgi?cmd=snapPicture2&usr={username}&pwd={password}",
+  "snapshotAuth": "query",
+  "ports": { "rtsp": 88, "http": 88 },
+  "hints": ["foscamPort"]
+}

@@ -1,0 +1,46 @@
+[info] ffmpeg version 8.0-homebridge-darwin-arm64 Copyright (c) 2000-2025 the FFmpeg developers
+[info]   built with Apple clang version 17.0.0 (clang-1700.0.13.5)
+[info]   configuration: --disable-doc --disable-ffplay --disable-ffprobe --enable-hardcoded-tables --enable-videotoolbox --enable-nonfree --enable-gpl --enable-openssl --enable-libdav1d --enable-libsvtav1 --enable-librav1e --enable-libx264 --enable-libx265 --enable-libxvid --enable-libvidstab --enable-libzimg --enable-lv2 --enable-libopencore_amrnb --enable-libopencore_amrwb --enable-libmp3lame --enable-libopus --enable-libspeex --enable-libvorbis --enable-libtheora --enable-libfdk-aac --enable-libwebp --enable-libsrt --disable-debug --disable-shared --enable-pthreads --enable-static --enable-version3 --extra-cflags='-I/Users/runner/work/ffmpeg-for-homebridge/ffmpeg-for-homebridge/build/workspace/include -I/Users/runner/work/ffmpeg-for-homebridge/ffmpeg-for-homebridge/build/workspace/include/lilv-0' --extra-ldexeflags= --extra-ldflags=-L/Users/runner/work/ffmpeg-for-homebridge/ffmpeg-for-homebridge/build/workspace/lib --extra-libs='-ldl -lpthread -lm -lz' --pkgconfigdir=/Users/runner/work/ffmpeg-for-homebridge/ffmpeg-for-homebridge/build/workspace/lib/pkgconfig --pkg-config-flags=--static --prefix=/Users/runner/work/ffmpeg-for-homebridge/ffmpeg-for-homebridge/build/workspace --extra-version=homebridge-darwin-arm64
+[info]   libavutil      60.  8.100 / 60.  8.100
+[info]   libavcodec     62. 11.100 / 62. 11.100
+[info]   libavformat    62.  3.100 / 62.  3.100
+[info]   libavdevice    62.  1.100 / 62.  1.100
+[info]   libavfilter    11.  4.100 / 11.  4.100
+[info]   libswscale      9.  1.100 /  9.  1.100
+[info]   libswresample   6.  1.100 /  6.  1.100
+[info] Input #0, matroska,webm, from 'cam-h264-opus.mkv':
+[info]   Metadata:
+[info]     ENCODER         : Lavf62.3.100
+[info]   Duration: 00:00:20.01, start: -0.007000, bitrate: 905 kb/s
+[info]   Stream #0:0: Video: h264 (Main), yuv420p(tv, progressive), 640x480 [SAR 1:1 DAR 4:3], 20 fps, 20 tbr, 1k tbn
+[info]     Metadata:
+[info]       ENCODER         : Lavc62.11.100 libx264
+[info]       DURATION        : 00:00:20.000000000
+[info]   Stream #0:1: Audio: opus, 48000 Hz, stereo, fltp, start -0.007000
+[info]     Metadata:
+[info]       ENCODER         : Lavc62.11.100 libopus
+[info]       DURATION        : 00:00:20.008000000
+[info] Stream mapping:
+[info]   Stream #0:0 -> #0:0 (copy)
+[info]   Stream #0:1 -> #1:0 (copy)
+[info] Output #0, h264, to 'pipe:1':
+[info]   Metadata:
+[info]     encoder         : Lavf62.3.100
+[info]   Stream #0:0: Video: h264 (Main), yuv420p(tv, progressive), 640x480 [SAR 1:1 DAR 4:3], q=2-31, 20 fps, 20 tbr, 1k tbn
+[info]     Metadata:
+[info]       ENCODER         : Lavc62.11.100 libx264
+[info]       DURATION        : 00:00:20.000000000
+[info] Output #1, matroska, to 'pipe:4':
+[info]   Metadata:
+[info]     encoder         : Lavf62.3.100
+[info]   Stream #1:0: Audio: opus ([255][255][255][255] / 0xFFFFFFFF), 48000 Hz, stereo, fltp
+[info]     Metadata:
+[info]       ENCODER         : Lavc62.11.100 libopus
+[info]       DURATION        : 00:00:20.008000000
+[info] Press [q] to stop, [?] for help
+[vist#0:0/h264 @ 0x74f5018480] [warning] Resumed reading at pts -0.093 with rate 1.050 after a lag of 0.593s
+[info] frame=   11 fps=0.0 q=-1.0 size=      49KiB time=00:00:00.45 bitrate= 884.2kbits/s speed=0.905x elapsed=0:00:00.50    [info] frame=   22 fps= 22 q=-1.0 size=     100KiB time=00:00:01.00 bitrate= 812.3kbits/s speed=0.998x elapsed=0:00:01.00    [info] frame=   32 fps= 21 q=-1.0 size=     144KiB time=00:00:01.50 bitrate= 784.7kbits/s speed=0.997x elapsed=0:00:01.51    [vist#0:0/h264 @ 0x74f5018480] [warning] Resumed reading at pts 2.057 with rate 1.050 after a lag of 0.905s
+[opus @ 0x74f4c60000] [error] Error parsing Opus packet header.
+[out#0/h264 @ 0x74f5008780] [info] video:201KiB audio:0KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: 0.000000%
+[out#1/matroska @ 0x74f5008b40] [info] video:0KiB audio:282KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: 2.723395%
+[info] frame=   42 fps=2.2 q=-1.0 Lsize=     201KiB time=00:00:02.05 bitrate= 801.9kbits/s speed=0.105x elapsed=0:00:19.50    

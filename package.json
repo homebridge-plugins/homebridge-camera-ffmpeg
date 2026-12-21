@@ -2,7 +2,7 @@
   "name": "@homebridge-plugins/homebridge-camera-ffmpeg",
   "displayName": "Homebridge Camera FFmpeg",
   "type": "module",
-  "version": "4.3.0",
+  "version": "4.4.0",
   "description": "Homebridge Plugin Providing FFmpeg-based Camera Support",
   "author": {
     "name": "Khaos Tian"
@@ -18,7 +18,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "license": "ISC",
+  "license": "Apache-2.0",
   "maintainers": [
     {
       "name": "Homebridge"
@@ -60,6 +60,7 @@
     "CHANGELOG.md",
     "LICENSE",
     "README.md",
+    "THIRD-PARTY.md",
     "config.schema.json",
     "dist/**/*",
     "!dist/**/*.test.*",
@@ -73,10 +74,11 @@
     "check": "npm install && npm outdated",
     "lint": "eslint src",
     "lint:fix": "eslint src --fix",
-    "watch": "npm run build && npm run plugin-ui && npm link && nodemon",
-    "plugin-ui": "rsync ./src/homebridge-ui/public/index.html ./dist/homebridge-ui/public/",
+    "watch": "npm run build && npm link && nodemon",
+    "plugin-ui": "tsc -p src/homebridge-ui/app && tsc -p src/homebridge-ui/app/tsconfig.test.json && vite build",
+    "ui:dev": "vite --open /src/homebridge-ui/dev/index.html",
     "build": "npm run clean && tsc && npm run plugin-ui",
-    "prepublishOnly": "npm run lint && npm run build && npm run plugin-ui && npm run docs && npm run docs:lint",
+    "prepublishOnly": "npm run lint && npm run build && npm run docs && npm run docs:lint",
     "postpublish": "npm run clean && npm ci",
     "clean": "shx rm -rf ./dist",
     "test": "vitest run",
@@ -90,21 +92,29 @@
     "@homebridge/plugin-ui-utils": "^2.3.1",
     "ffmpeg-for-homebridge": "^2.2.2",
     "mqtt": "^5.18.0",
+    "onvif": "1.1.1",
     "pick-port": "^2.2.1",
     "re2js": "^2.11.0"
   },
   "devDependencies": {
     "@antfu/eslint-config": "^10.0.0",
+    "@preact/signals": "^2.12.0",
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
+    "ajv": "^8.20.0",
     "eslint": "^10.17.0",
     "eslint-plugin-format": "^2.0.1",
+    "happy-dom": "^21.0.4",
     "homebridge": "^2.5.1",
     "homebridge-config-ui-x": "5.30.2",
+    "libavjs-webcodecs-polyfill": "0.5.5",
+    "mqtt-packet": "^9.0.2",
     "nodemon": "^3.1.14",
+    "preact": "^11.3.0",
     "shx": "^0.4.0",
     "typedoc": "^0.28.20",
     "typescript": "^6.0.3",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2"
   },
   "overrides": {

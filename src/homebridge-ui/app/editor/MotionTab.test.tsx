@@ -1,0 +1,137 @@
+// @vitest-environment happy-dom
+import type { Page } from './harness.test.helper.js'
+
+import { act } from 'preact/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { TRIGGER_TEST_PATH } from '../../protocol.js'
+import { settingsText, motionTabText as t, triggerText as tt } from '../strings.js'
+import { mountPage } from './harness.test.helper.js'
+import { automationUrls } from './MotionTab.js'
+
+const CAMERA = { name: 'Front Door', videoConfig: { source: '-i rtsp://192.168.1.21/stream1' } }
+
+describe('the Motion & Doorbell tab', () => {
+  let page: Page
+  const switchFor = (label: string): HTMLInputElement =>
+    [...page.root.querySelectorAll<HTMLElement>('.cf-row')].find(row => row.querySelector('.cf-row-label, label')?.textContent?.startsWith(label))!.querySelector('input[role="switch"]')!
+  const section = async (title: string): Promise<void> =>
+    page.click([...page.root.querySelectorAll<HTMLElement>('.cf-collapse-toggle')].find(toggle => toggle.textContent === title)!)
+
+  afterEach(async () => page.close())
+
+  it('turns the sensors on, and MQTT keys go into the camera\'s own mqtt section', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [CAMERA] }])
+    await page.open('Front Door')
+    await page.tab('Motion & Doorbell')
+    await page.click(switchFor(t.motion))
+    await page.click(switchFor(t.doorbell))
+    expect(page.camera()).toMatchObject({ motion: true, doorbell: true })
+    await section(t.mqtt)
+    expect(page.root.textContent).toContain(t.noBroker)
+    await page.type(page.field(t.mqttLabel('Motion', t.topic)), 'cameras/front')
+    expect(page.camera().mqtt).toEqual({ motionTopic: 'cameras/front' })
+    await page.type(page.field(t.mqttLabel('Motion', t.topic)), '')
+    expect(page.camera()).not.toHaveProperty('mqtt')
+    await page.click(page.field(t.never))
+    expect(page.camera().motionTimeout).toBe(0)
+    await page.click(page.field(t.never))
+    expect(page.camera()).not.toHaveProperty('motionTimeout')
+  })
+
+  it('asks for the smaller stream before video analysis', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [{ ...CAMERA, motion: true }] }])
+    await page.open('Front Door')
+    await page.tab('Motion & Doorbell')
+    await section(t.analysis)
+    expect(switchFor(t.analysisSwitch).disabled).toBe(true)
+    expect(page.root.textContent).toContain(t.analysisNeedsSmall)
+  })
+
+  describe('test events', () => {
+    const asked: Array<unknown> = []
+    let answer: unknown
+    const mount = async (block: Record<string, unknown>): Promise<void> => {
+      asked.length = 0
+      page = await mountPage([{ platform: 'Camera-ffmpeg', ...block }], (homebridge) => {
+        vi.spyOn(homebridge, 'request').mockImplementation(async (path: string, body?: unknown) => {
+          if (path !== TRIGGER_TEST_PATH) {
+            throw new Error('not here')
+          }
+          asked.push(body)
+          return answer
+        })
+      })
+      await page.open('Front Door')
+      await page.tab('Motion & Doorbell')
+    }
+    const settle = async (): Promise<void> => act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    const result = (): string => [...page.root.querySelectorAll('.cf-test-result')].map(line => line.textContent).join('|')
+    const hint = (): string | null | undefined => page.root.querySelector('.cf-test-action .cf-row-hint')?.textContent
+
+    it('send the saved camera\'s name to the running plugin, and show what it answered', async () => {
+      await mount({ porthttp: 8080, tokenhttp: 'http-sentinel', cameras: [{ ...CAMERA, motion: true, doorbell: true }] })
+      expect(hint()).toBe(tt.hint)
+      answer = { ok: true, via: 'http', message: 'Motion switched on.' }
+      await page.click(page.button(tt.motion)!)
+      await settle()
+      expect(asked).toEqual([{ name: 'Front Door', kind: 'motion' }])
+      expect(result()).toBe(tt.sentHttp('Motion switched on.'))
+      answer = { ok: false, kind: 'plugin', port: 8080, message: 'Camera "Front Door" not found.' }
+      await page.click(page.button(tt.doorbell)!)
+      await settle()
+      expect(asked[1]).toEqual({ name: 'Front Door', kind: 'doorbell' })
+      expect(result()).toBe(`${tt.sentHttp('Motion switched on.')}|${tt.failed.plugin(8080, 'Camera "Front Door" not found.')}`)
+      expect(page.root.textContent).not.toContain('http-sentinel')
+    })
+
+    it('say what the broker answered when MQTT carries them', async () => {
+      await mount({ mqtt: '127.0.0.1', cameras: [{ ...CAMERA, motion: true, mqtt: { motionTopic: 'front/motion' } }] })
+      expect((page.button(tt.doorbell) as HTMLButtonElement).disabled).toBe(true)
+      answer = { ok: false, kind: 'mqtt', mqtt: { ok: false, host: '127.0.0.1:1883', kind: 'refused' } }
+      await page.click(page.button(tt.motion)!)
+      await settle()
+      expect(result()).toBe(settingsText.mqttResult.refused('127.0.0.1:1883'))
+      answer = { ok: true, via: 'mqtt', host: '127.0.0.1:1883', topic: 'front/motion' }
+      await page.click(page.button(tt.motion)!)
+      await settle()
+      expect(result()).toBe(tt.sentMqtt('127.0.0.1:1883', 'front/motion'))
+    })
+
+    it('wait for a save and restart while the plugin cannot know the camera or has no way in', async () => {
+      await mount({ cameras: [{ ...CAMERA, motion: true }] })
+      expect(hint()).toBe(tt.noChannel)
+      expect((page.button(tt.motion) as HTMLButtonElement).disabled).toBe(true)
+      await page.close()
+
+      await mount({ porthttp: 8080, cameras: [{ ...CAMERA, motion: true }] })
+      expect((page.button(tt.motion) as HTMLButtonElement).disabled).toBe(false)
+      expect((page.button(tt.doorbell) as HTMLButtonElement).title).toBe(tt.doorbellOff)
+      expect((page.button(tt.doorbell) as HTMLButtonElement).disabled).toBe(true)
+      // Turned on in the draft only: the running plugin has no doorbell yet.
+      await page.click(switchFor(t.doorbell))
+      expect((page.button(tt.doorbell) as HTMLButtonElement).disabled).toBe(true)
+      await page.tab('Camera')
+      await page.type(page.field('Name'), 'Front Gate')
+      await page.tab('Motion & Doorbell')
+      expect(hint()).toBe(tt.saveFirst)
+      expect((page.button(tt.motion) as HTMLButtonElement).disabled).toBe(true)
+      expect(asked).toEqual([])
+    })
+  })
+
+  it('gives the URLs the plugin\'s HTTP server answers', () => {
+    expect(automationUrls({}, 'Front Door', '192.168.1.10')).toBeUndefined()
+    expect(automationUrls({ porthttp: 8080 }, 'Front Door', '192.168.1.10')).toEqual({
+      motion: 'http://192.168.1.10:8080/motion?Front%20Door',
+      doorbell: 'http://192.168.1.10:8080/doorbell?Front%20Door',
+    })
+    expect(automationUrls({ porthttp: '8080', localhttp: true, tokenhttp: 's3cret' }, 'A&B', 'hb.local')).toEqual({
+      motion: 'http://localhost:8080/motion?A%26B',
+      doorbell: 'http://localhost:8080/doorbell?A%26B',
+      token: 's3cret',
+    })
+  })
+})

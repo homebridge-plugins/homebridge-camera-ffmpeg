@@ -1,0 +1,1 @@
+{ "videoConfig": { "source": "-rtsp_transport tcp -i rtsp://admin:password@camera.local:554/h264Preview_01_main" } }

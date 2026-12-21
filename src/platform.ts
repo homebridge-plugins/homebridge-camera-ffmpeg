@@ -3,17 +3,28 @@ import type { Buffer } from 'node:buffer'
 import type { API, CharacteristicSetCallback, CharacteristicValue, DynamicPlatformPlugin, Logging, PlatformAccessory, PlatformConfig } from 'homebridge'
 import type { MqttClient } from 'mqtt'
 
+import type { CameraEvents, EventSource } from './automation/cameraEvents.js'
+import type { ProvenStore } from './automation/motionEnd.js'
+import type { TalkbackProblem } from './config/talkback.js'
+import type { CameraIssue, CameraIssueCode } from './config/validate.js'
 import type { AutomationReturn, CameraConfig, FfmpegPlatformConfig, MqttAction } from './settings.js'
 
 import { createHash, timingSafeEqual } from 'node:crypto'
 import http from 'node:http'
+import process from 'node:process'
 
 import { APIEvent, CharacteristicEventTypes, PlatformAccessoryEvent } from 'homebridge'
 import { RE2JS } from 're2js'
 
+import { fileProvenStore } from './automation/motionEnd.js'
+import { OnvifEventSource, wantsOnvifEvents } from './automation/onvifEventSource.js'
+import { checkCameras } from './config/validate.js'
+import { probeFfmpeg } from './ffmpeg/probe.js'
 import { FfmpegRun, stopAllFfmpeg } from './ffmpegRunner.js'
 import { Logger } from './logger.js'
+import { mqttConnection } from './mqttConnection.js'
 import { mayCarryImage, postedJpeg, readBody } from './postedImage.js'
+import { RUNTIME_FACTS_SCHEMA, runtimeFactsPath, writeRuntimeFacts } from './runtimeFacts.js'
 import { ffmpegPathString, getVersion, PLATFORM_NAME, PLUGIN_NAME, withInputOptions } from './settings.js'
 import { StreamingDelegate } from './streamingDelegate.js'
 
@@ -21,6 +32,37 @@ const version = getVersion()
 
 // Automation requests need no body. Cameras may still POST their own event data; drop anything larger.
 const MAX_HTTP_BODY_BYTES = 64 * 1024
+
+// Why a talkback block cannot be used, as the log says it.
+const TALKBACK_UNUSABLE: Record<Exclude<TalkbackProblem, 'unknown-type'>, string> = {
+  'not-object': 'The talkback setting is not an object. Talking back is off.',
+  'no-host': 'talkback has no host to talk to, and the stream address in source names none. Set talkback.host. Talking back is off.',
+  'not-rtsp': 'talkback type onvif talks over the stream address in source, which must start with rtsp://. Talking back is off.',
+}
+
+// What the log says about each problem the start-up check finds in a camera's settings.
+const CAMERA_ISSUES: Record<CameraIssueCode, (issue: CameraIssue) => string> = {
+  nameMissing: issue => `One of your cameras has no name configured. It is named "${issue.detail}".`,
+  videoConfigMissing: () => 'The videoConfig section is missing from the config. This camera will be skipped.',
+  sourceMissing: () => 'There is no source configured for this camera. This camera will be skipped.',
+  sourceWithoutInput: () => 'The source for this camera is missing "-i", it is likely misconfigured.',
+  stillImageWithoutInput: () => 'The stillImageSource for this camera is missing "-i", it is likely misconfigured.',
+  videoFilterWithCopy: () => 'A videoFilter is defined, but the copy vcodec is being used. This will be ignored.',
+  acodecUnsupported: issue => `acodec "${issue.detail}" is not supported. Live audio uses libfdk_aac; set libopus for Opus.`,
+  recordingWithoutTrigger: () => 'HomeKit Secure Video records only when the motion sensor or the doorbell is triggered. '
+    + 'Turn on motion or doorbell for this camera, and a way to trigger it, such as MQTT, HTTP or FFmpeg motion detection.',
+  prebufferWithoutRecording: () => 'prebuffer only works with recording, which is off for this camera.',
+  nameDuplicate: () => 'Multiple cameras are configured with this name. Duplicate cameras will be skipped.',
+  onvifNotObject: () => 'The onvif setting is not an object. ONVIF is not used for this camera.',
+  onvifAddressInvalid: () => 'onvif.address is not the camera\'s ONVIF address, such as http://192.168.1.21/onvif/device_service. ONVIF is not used for this camera.',
+  onvifEventsWithoutTrigger: () => 'onvif.events is on, but neither motion nor doorbell is on for this camera, so its events change nothing.',
+  onvifMotionEndUnknown: issue => `onvif.motion.end "${issue.detail}" is not one of auto, camera or timer. auto is used.`,
+  onvifMotionHoldInvalid: issue => `onvif.motion.hold "${issue.detail}" is not a number of seconds above 0. 30 seconds are used.`,
+  onvifTopicsInvalid: issue => `${issue.detail} is not a list of rules, each with a topic. The built-in rules are used.`,
+  talkbackIgnored: () => 'Both returnAudioTarget and talkback are set. Talking back uses returnAudioTarget; talkback is ignored.',
+  talkbackTypeUnknown: issue => `talkback.type "${issue.detail}" is not one of onvif, tplink, tplink-streamd or hikvision. Talking back is off.`,
+  talkbackUnusable: issue => TALKBACK_UNUSABLE[issue.detail as keyof typeof TALKBACK_UNUSABLE] ?? 'talkback cannot be used. Talking back is off.',
+}
 
 /**
  * Splits an automation URL such as /motion?Camera%20Name&token=secret into its path, the camera
@@ -111,6 +153,10 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
   private readonly accessories: Array<PlatformAccessory> = []
   private readonly motionTimers: Map<string, NodeJS.Timeout> = new Map()
   private readonly doorbellTimers: Map<string, NodeJS.Timeout> = new Map()
+  /** The cameras' own event sources, such as ONVIF, that run until shutdown. */
+  private readonly eventSources: Array<EventSource> = []
+  /** The cameras whose motion an event source holds on until it ends it, past motionTimeout. */
+  private readonly heldMotion: Set<string> = new Set()
   private readonly mqttActions: Map<string, {
     messageMap: Map<string, Array<MqttAction>> | undefined
     reMap: Map<RE2JS, Array<MqttAction>> | undefined
@@ -130,63 +176,24 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     this.api = api
     this.config = config as FfmpegPlatformConfig
 
-    this.config.cameras?.forEach((cameraConfig: CameraConfig) => {
-      let error = false
-
-      if (!cameraConfig.name) {
-        cameraConfig.name = `Camera ${this.cameraConfigs.size + 1}`
-        this.log.warn(`One of your cameras has no name configured. It is named "${cameraConfig.name}".`)
-      }
-      if (!cameraConfig.videoConfig) {
-        this.log.error('The videoConfig section is missing from the config. This camera will be skipped.', cameraConfig.name)
-        error = true
-      } else {
-        if (!cameraConfig.videoConfig.source) {
-          this.log.error('There is no source configured for this camera. This camera will be skipped.', cameraConfig.name)
-          error = true
+    const checked = checkCameras(Array.isArray(this.config.cameras) ? this.config.cameras : [])
+    this.config.cameras?.forEach((cameraConfig: CameraConfig, index: number) => {
+      const { name, issues } = checked[index]
+      cameraConfig.name = name
+      for (const issue of issues) {
+        const message = CAMERA_ISSUES[issue.code](issue)
+        if (issue.code === 'videoConfigMissing' || issue.code === 'sourceMissing') {
+          this.log.error(message, name)
+        } else if (issue.code === 'nameMissing') {
+          this.log.warn(message)
+        } else if (issue.code === 'talkbackIgnored') {
+          this.log.info(message, name)
         } else {
-          const sourceArgs = cameraConfig.videoConfig.source.split(/\s+/)
-          if (!sourceArgs.includes('-i')) {
-            this.log.warn('The source for this camera is missing "-i", it is likely misconfigured.', cameraConfig.name)
-          }
-        }
-        if (cameraConfig.videoConfig.stillImageSource) {
-          const stillSource = cameraConfig.videoConfig.stillImageSource.trim()
-          // Check if it's a direct HTTP/HTTPS URL (doesn't need -i)
-          const isDirectUrl = /^https?:\/\/\S+$/.test(stillSource)
-
-          if (!isDirectUrl) {
-            // Only validate FFmpeg-style sources
-            const stillArgs = stillSource.split(/\s+/)
-            if (!stillArgs.includes('-i')) {
-              this.log.warn('The stillImageSource for this camera is missing "-i", it is likely misconfigured.', cameraConfig.name)
-            }
-          }
-        }
-        if (cameraConfig.videoConfig.vcodec === 'copy' && cameraConfig.videoConfig.videoFilter) {
-          this.log.warn('A videoFilter is defined, but the copy vcodec is being used. This will be ignored.', cameraConfig.name)
-        }
-        const acodec = cameraConfig.videoConfig.acodec
-        if (acodec && !['libfdk_aac', 'libopus', 'opus'].includes(acodec)) {
-          this.log.warn(`acodec "${acodec}" is not supported. Live audio uses libfdk_aac; set libopus for Opus.`, cameraConfig.name)
-        }
-        if (cameraConfig.videoConfig.recording && !cameraConfig.motion && !cameraConfig.doorbell) {
-          this.log.warn('HomeKit Secure Video records only when the motion sensor or the doorbell is triggered. '
-            + 'Turn on motion or doorbell for this camera, and a way to trigger it, such as MQTT, HTTP or FFmpeg motion detection.', cameraConfig.name)
-        }
-        if (cameraConfig.videoConfig.prebuffer && !cameraConfig.videoConfig.recording) {
-          this.log.warn('prebuffer only works with recording, which is off for this camera.', cameraConfig.name)
+          this.log.warn(message, name)
         }
       }
-
-      if (!error) {
-        const uuid = this.api.hap.uuid.generate(cameraConfig.name ?? `Camera ${this.cameraConfigs.size + 1}`)
-        if (this.cameraConfigs.has(uuid)) {
-          // Camera names must be unique
-          this.log.warn('Multiple cameras are configured with this name. Duplicate cameras will be skipped.', cameraConfig.name)
-        } else {
-          this.cameraConfigs.set(uuid, cameraConfig)
-        }
+      if (!issues.some(issue => issue.skipsCamera)) {
+        this.cameraConfigs.set(this.api.hap.uuid.generate(name), cameraConfig)
       }
     })
 
@@ -202,6 +209,10 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       this.mqttClient?.end(true)
       this.httpServer?.close()
       this.httpServer?.closeAllConnections()
+      // Each ends its pull point on the camera, so that the camera does not keep it for nothing.
+      for (const source of this.eventSources.splice(0)) {
+        void source.stop()
+      }
       for (const timer of [...this.motionTimers.values(), ...this.doorbellTimers.values()]) {
         clearTimeout(timer)
       }
@@ -428,7 +439,24 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     }
   }
 
-  private motionHandler(accessory: PlatformAccessory, active = true, minimumTimeout = 0): AutomationReturn {
+  /** The camera's sensors, as an event source such as ONVIF reaches them. */
+  cameraEvents(accessory: PlatformAccessory): CameraEvents {
+    return {
+      name: accessory.displayName,
+      reportMotion: (active, report) => {
+        this.motionHandler(accessory, active, 0, report?.hold === true)
+      },
+      ringDoorbell: () => {
+        this.doorbellHandler(accessory, true)
+      },
+    }
+  }
+
+  /**
+   * Motion on or off. motionTimeout, or `minimumTimeout` when that is longer, turns it off again;
+   * with `hold`, the caller turns it off itself and motionTimeout does not apply.
+   */
+  private motionHandler(accessory: PlatformAccessory, active = true, minimumTimeout = 0, hold = false): AutomationReturn {
     const motionSensor = accessory.getService(this.api.hap.Service.MotionSensor)
     if (motionSensor) {
       this.log.debug(`Switch motion detect ${active ? 'on.' : 'off.'}`, accessory.displayName)
@@ -439,19 +467,25 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       }
       const motionTrigger = accessory.getServiceById(this.api.hap.Service.Switch, 'MotionTrigger')
       const config = this.cameraConfigs.get(accessory.UUID)
+      const held = this.heldMotion.has(accessory.UUID)
       if (active) {
         motionSensor.updateCharacteristic(this.api.hap.Characteristic.MotionDetected, true)
         if (motionTrigger) {
           motionTrigger.updateCharacteristic(this.api.hap.Characteristic.On, true)
         }
-        if (!timeout && config?.motionDoorbell) {
+        if (!timeout && !held && config?.motionDoorbell) {
           this.doorbellHandler(accessory, true)
+        }
+        if (hold) {
+          this.heldMotion.add(accessory.UUID)
+        } else {
+          this.heldMotion.delete(accessory.UUID)
         }
         let timeoutConfig = config?.motionTimeout ?? 1
         if (timeoutConfig < minimumTimeout) {
           timeoutConfig = minimumTimeout
         }
-        if (timeoutConfig > 0) {
+        if (timeoutConfig > 0 && !hold) {
           const timer = setTimeout(() => {
             this.log.debug('Motion handler timeout.', accessory.displayName)
             this.motionTimers.delete(accessory.UUID)
@@ -468,6 +502,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
           cooldownActive: !!timeout,
         }
       } else {
+        this.heldMotion.delete(accessory.UUID)
         motionSensor.updateCharacteristic(this.api.hap.Characteristic.MotionDetected, false)
         if (motionTrigger) {
           motionTrigger.updateCharacteristic(this.api.hap.Characteristic.On, false)
@@ -653,12 +688,9 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     if (this.shuttingDown) {
       return
     }
-    const portmqtt = this.config.portmqtt || '1883'
     this.log.info('Setting up MQTT connection...')
-    const client = mqtt.connect(`${(this.config.tlsmqtt ? 'mqtts://' : 'mqtt://') + this.config.mqtt}:${portmqtt}`, {
-      username: this.config.usermqtt,
-      password: this.config.passmqtt,
-    })
+    const { url, options } = mqttConnection(this.config)
+    const client = mqtt.connect(url, options)
     this.mqttClient = client
     // The client retries every second; log each new problem once instead of every retry.
     let lastMqttError: string | undefined
@@ -699,6 +731,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
         this.accessories.push(cachedAccessory)
       }
     }
+
+    this.startOnvifEvents()
 
     if (this.config.mqtt) {
       this.connectMqtt().catch((error: Error) => {
@@ -799,6 +833,72 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
         this.log.info('Removing bridged accessory...', accessory.displayName)
         this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory])
       }
+    })
+
+    this.writeRuntimeFacts()
+  }
+
+  /**
+   * Tells the settings page which Homebridge, HAP library and FFmpeg the plugin runs with. The page
+   * works without the file, so a storage folder that cannot be written is only worth a debug line.
+   * FFmpeg is asked for its version and encoders first; what it does not answer is left out.
+   */
+  /**
+   * Listens to the ONVIF events of each camera that asks for them. The ONVIF library is loaded only
+   * then: a config without them runs as it did before.
+   */
+  private startOnvifEvents(): void {
+    const wanting = this.accessories.flatMap((accessory) => {
+      const cameraConfig = this.cameraConfigs.get(accessory.UUID)
+      return cameraConfig && wantsOnvifEvents(cameraConfig) ? [{ accessory, cameraConfig }] : []
+    })
+    if (wanting.length === 0) {
+      return
+    }
+    import('./onvif/adapter.js').then(({ onvifClient }) => {
+      if (this.shuttingDown) {
+        return
+      }
+      const store = this.provenStore()
+      for (const { accessory, cameraConfig } of wanting) {
+        const source = new OnvifEventSource({ camera: cameraConfig, events: this.cameraEvents(accessory), client: onvifClient, store, log: this.log })
+        this.eventSources.push(source)
+        source.start()
+      }
+    }).catch((error: Error) => {
+      this.log.error(`Could not load the ONVIF client: ${error.message}`)
+    })
+  }
+
+  /** Where the plugin keeps which cameras report when motion stops; in memory without a storage folder. */
+  private provenStore(): ProvenStore {
+    const storagePath = this.api.user?.storagePath?.()
+    if (storagePath) {
+      return fileProvenStore(storagePath, error => this.log.debug(`Could not write the ONVIF event state: ${error.message}`))
+    }
+    const proven = new Set<string>()
+    return { isProven: name => proven.has(name), setProven: (name, value) => void (value ? proven.add(name) : proven.delete(name)) }
+  }
+
+  private writeRuntimeFacts(): void {
+    const storagePath = this.api.user?.storagePath?.()
+    if (!storagePath) {
+      return
+    }
+    const ffmpegPath = this.config.videoProcessor || ffmpegPathString
+    probeFfmpeg(ffmpegPath).then(ffmpeg => writeRuntimeFacts(storagePath, {
+      schema: RUNTIME_FACTS_SCHEMA,
+      writtenAt: new Date().toISOString(),
+      pid: process.pid,
+      pluginVersion: version,
+      homebridgeVersion: this.api.serverVersion,
+      hapVersion: this.api.hap.HAPLibraryVersion?.(),
+      nodeVersion: process.versions.node,
+      // The newer camera form arrives in a later version of the plugin.
+      modernCameraSupported: false,
+      ffmpeg: { path: ffmpegPath, ...ffmpeg },
+    })).catch((error: Error) => {
+      this.log.debug(`Could not write ${runtimeFactsPath(storagePath)}: ${error.message}`)
     })
   }
 }

@@ -1,0 +1,2687 @@
+/*
+ * The page's own styles. Buttons, lists and alerts are the Homebridge UI's Bootstrap, coloured by
+ * its theme; this file lays them out and adds the few parts Bootstrap does not have.
+ */
+.cf-app {
+  /*
+   * The theme's colour; theme.ts sets it from the Homebridge UI's primary button, with the shade
+   * of it that reads as text (4.5:1) and the black or white that reads on it.
+   */
+  --cf-accent: #673ab7;
+  --cf-accent-rgb: 103, 58, 183;
+  --cf-accent-text: var(--cf-accent);
+  --cf-on-accent: #ffffff;
+  --cf-muted: #666666;
+  --cf-attention: #9a4508;
+  --cf-line: #dee2e6;
+  --cf-card-line: rgba(0, 0, 0, 0.125);
+  --cf-panel: #efefef;
+  --cf-card: #ffffff;
+  --cf-good: #276b2b;
+  --cf-bad: #c62828;
+  --cf-placeholder: #757575;
+  --cf-mono: SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 14.4px;
+  line-height: 24px;
+  text-align: left;
+}
+
+.cf-app[data-bs-theme="dark"] {
+  /* Until theme.ts has worked it out: the theme's colour is too dark to read on the dark background. */
+  --cf-accent-text: color-mix(in srgb, var(--cf-accent) 55%, #ffffff);
+  --cf-muted: #9e9e9e;
+  --cf-attention: #ffb74d;
+  --cf-line: #3a3a3a;
+  --cf-card-line: #3a3a3a;
+  --cf-panel: #2b2b2b;
+  --cf-card: #333333;
+  --cf-good: #81c784;
+  --cf-bad: #f28b82;
+  --cf-placeholder: #a0a0a0;
+}
+
+/*
+ * Example values in empty fields. The Homebridge UI's theme greys them to about 1.6:1, too faint
+ * to read, and wins by !important, so this needs the extra class to win back.
+ */
+.cf-app.cf-app .form-control::placeholder {
+  color: var(--cf-placeholder) !important;
+  opacity: 1 !important;
+}
+
+/*
+ * Bootstrap's own controls in the theme's colour. Bootstrap paints a checked box, radio button or
+ * switch, and the ring round a focused field, in its own blue (#0d6efd) whatever the theme; the
+ * Homebridge UI's style sheets come after this one, so these rules win by being more specific.
+ */
+.cf-app[data-bs-theme] {
+  /* The browser's own check boxes and radio buttons, such as the preview's, take it too. */
+  accent-color: var(--cf-accent);
+  --bs-primary: var(--cf-accent);
+  --bs-primary-rgb: var(--cf-accent-rgb);
+  --bs-link-color: var(--cf-accent-text);
+  --bs-link-hover-color: var(--cf-accent-text);
+  --bs-focus-ring-color: rgba(var(--cf-accent-rgb), 0.25);
+}
+
+.cf-app .form-check-input:checked,
+.cf-app .form-check-input[type="checkbox"]:indeterminate {
+  border-color: var(--cf-accent);
+  background-color: var(--cf-accent);
+}
+
+.cf-app .form-control:focus,
+.cf-app .form-select:focus,
+.cf-app .form-check-input:focus {
+  border-color: color-mix(in srgb, var(--cf-accent) 50%, #ffffff);
+  box-shadow: 0 0 0 0.25rem rgba(var(--cf-accent-rgb), 0.25);
+}
+
+/* The knob of a focused switch that is off stays grey, as it is unfocused, rather than light blue. */
+.cf-app .form-switch .form-check-input:focus:not(:checked) {
+  --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='rgba%280, 0, 0, 0.25%29'/%3e%3c/svg%3e");
+}
+
+.cf-app[data-bs-theme="dark"] .form-switch .form-check-input:focus:not(:checked) {
+  --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='rgba%28255, 255, 255, 0.25%29'/%3e%3c/svg%3e");
+}
+
+/*
+ * Keyboard focus on a button shows a ring in the theme's colour. Bootstrap rings its primary and
+ * link buttons in its blue and the Homebridge UI's grey buttons not at all, and the browser rings
+ * the rest in its own blue. A part with a ring of its own, further down, keeps it.
+ */
+.cf-app .btn:focus-visible,
+.cf-app .btn-check:focus-visible + .btn,
+.cf-app :where(button:not(.btn), input[type="radio"]:not(.form-check-input), input[type="checkbox"]:not(.form-check-input), [tabindex="-1"]):focus-visible {
+  outline: 2px solid var(--cf-accent-text);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* Nothing slides, fades or spins for someone whose system asks for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  .cf-app *,
+  .cf-app *::before,
+  .cf-app *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.cf-accent-probe {
+  display: none !important;
+  transition: none !important;
+}
+
+.cf-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cf-muted {
+  color: var(--cf-muted);
+}
+
+.cf-note {
+  margin: 0;
+  font-size: 12.6px;
+  line-height: 20px;
+}
+
+.cf-icon {
+  display: block;
+  flex-shrink: 0;
+}
+
+/* The heading: title, number of cameras, actions. */
+.cf-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cf-title {
+  margin: 0;
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 500;
+}
+
+.cf-count {
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 300;
+  color: var(--cf-muted);
+}
+
+.cf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.cf-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  white-space: nowrap;
+}
+
+/* The line of advice above the list. */
+.cf-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--cf-muted);
+}
+
+.cf-info > .cf-icon {
+  margin-top: 4px;
+}
+
+.cf-info-text {
+  flex: 1;
+}
+
+.cf-icon-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.cf-icon-button:hover {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.cf-icon-button:focus-visible {
+  outline: 2px solid var(--cf-accent-text);
+  outline-offset: 1px;
+}
+
+/* The list: one line per camera. */
+.cf-cameras {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 6px;
+}
+
+.cf-camera {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px 150px;
+  grid-template-areas: "name address state";
+  align-items: center;
+  column-gap: 16px;
+  padding: 11px 16px;
+  border: 0;
+  border-radius: 0;
+}
+
+/* Written to outweigh Bootstrap, which takes the line between two items away. */
+.cf-cameras > .cf-camera + .cf-camera {
+  border-top: 1px solid var(--cf-line);
+}
+
+.cf-camera-name {
+  grid-area: name;
+  font-weight: 500;
+}
+
+.cf-camera-address {
+  grid-area: address;
+  color: var(--cf-muted);
+}
+
+.cf-camera-name,
+.cf-camera-address {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cf-camera-state {
+  grid-area: state;
+  min-width: 0;
+  font-size: 12.6px;
+  line-height: 20px;
+}
+
+.cf-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.cf-state-changed {
+  color: var(--cf-accent-text);
+}
+
+.cf-state-attention {
+  gap: 5px;
+  color: var(--cf-attention);
+}
+
+.cf-state-quiet {
+  color: var(--cf-muted);
+}
+
+.cf-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cf-accent);
+}
+
+/* No cameras. */
+.cf-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 56px 0 72px;
+  text-align: center;
+}
+
+.cf-empty-text {
+  max-width: 420px;
+}
+
+.cf-empty .cf-actions {
+  margin: 8px 0 0;
+}
+
+.cf-alert {
+  margin: 0;
+}
+
+/* A camera's name opens it; the whole line answers the click. */
+.cf-camera {
+  position: relative;
+}
+
+.cf-camera-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cf-camera-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.cf-camera:hover {
+  background: color-mix(in srgb, currentColor 4%, transparent);
+}
+
+.cf-camera-open:focus-visible {
+  outline: none;
+}
+
+.cf-camera:has(.cf-camera-open:focus-visible) {
+  outline: 2px solid var(--cf-accent-text);
+  outline-offset: -2px;
+}
+
+.cf-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+}
+
+/* One camera. */
+.cf-back {
+  padding: 0;
+  text-decoration: none;
+  color: var(--cf-accent-text);
+}
+
+.cf-editor-title {
+  overflow-wrap: anywhere;
+}
+
+/* The preview: the picture, and beside it its options and figures. */
+.cf-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+/* Why the preview is a Compatibility view, above the picture and the figures. */
+.cf-preview-compat {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 8px;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.cf-preview-compat > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.cf-preview-compat-why {
+  margin-top: 4px;
+  font-size: 0.875em;
+  opacity: 0.85;
+}
+
+.cf-preview-screen {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #000000;
+  color: #ffffff;
+}
+
+.cf-preview-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.cf-preview-canvas[hidden] {
+  display: none;
+}
+
+video.cf-preview-canvas {
+  object-fit: contain;
+  background: #000;
+}
+
+.cf-preview-dim .cf-preview-canvas {
+  opacity: 0.35;
+}
+
+.cf-preview-message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 16px;
+  text-align: center;
+}
+
+.cf-preview-hint {
+  max-width: 340px;
+  font-size: 12.6px;
+  line-height: 18px;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.cf-preview-play {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  padding: 0 0 0 4px;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+/* A failure says more than the picture has room for: the panel grows to hold it. */
+.cf-preview-screen.cf-preview-has-failure {
+  aspect-ratio: auto;
+  min-height: 225px;
+}
+
+.cf-preview-has-failure .cf-preview-canvas {
+  display: none;
+}
+
+.cf-preview-failed {
+  position: static;
+  min-height: 225px;
+  padding: 16px;
+}
+
+.cf-preview-error-icon {
+  color: #ef9a9a;
+}
+
+.cf-preview-title {
+  font-weight: 500;
+}
+
+.cf-preview-line {
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-size: 11.5px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.cf-preview-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.cf-preview-output {
+  max-height: 240px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  color: #e0e0e0;
+  font-size: 11px;
+  line-height: 15px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cf-preview-top,
+.cf-preview-bottom {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cf-preview-top {
+  top: 8px;
+}
+
+.cf-preview-bottom {
+  bottom: 8px;
+}
+
+.cf-preview-spacer {
+  flex: 1;
+}
+
+/* The sound: a button and a meter, green to -12 dB, orange to -3 dB, red above. */
+.cf-sound {
+  gap: 6px;
+  padding-left: 2px;
+}
+
+.cf-sound .cf-icon-button {
+  width: 22px;
+  height: 22px;
+  color: #ffffff;
+}
+
+.cf-meter {
+  position: relative;
+  width: 100px;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.cf-meter-level {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #43a047;
+}
+
+.cf-meter-level.cf-meter-high {
+  background: #fb8c00;
+}
+
+.cf-meter-level.cf-meter-loud {
+  background: #e53935;
+}
+
+.cf-meter-peak {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: #ffffff;
+}
+
+.cf-meter-number {
+  min-width: 44px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cf-preview-notice {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 48px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.7);
+  font-size: 12.6px;
+  line-height: 18px;
+}
+
+.cf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.cf-chip-live::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #e53935;
+}
+
+.cf-preview-screen .btn-control {
+  padding: 2px 10px;
+  border: 0;
+  background: rgba(0, 0, 0, 0.6);
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.cf-preview-message .btn-control {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.cf-preview-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cf-preview-options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.cf-radio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.cf-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+}
+
+.cf-select > span {
+  flex-shrink: 0;
+}
+
+.cf-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  font-size: 12.6px;
+  line-height: 20px;
+}
+
+.cf-stat {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  column-gap: 8px;
+}
+
+.cf-stat dt {
+  font-weight: 400;
+  color: var(--cf-muted);
+}
+
+.cf-stat dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.cf-stat-warning {
+  color: var(--cf-attention);
+}
+
+.cf-stat-warning-text {
+  color: var(--cf-attention);
+}
+
+@media (max-width: 767.98px) {
+  .cf-preview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A phone: the actions get a line of their own and each camera takes two lines. */
+@media (max-width: 575.98px) {
+  .cf-head .cf-actions {
+    flex-basis: 100%;
+    flex-direction: column;
+    margin: 8px 0 0;
+  }
+
+  .cf-head .cf-button {
+    width: 100%;
+    padding-top: 11px;
+    padding-bottom: 11px;
+    font-size: 12.8px;
+    line-height: 20px;
+  }
+
+  /* 44 px to the thumb, with the layout of the 24 px icon: the margins take the difference back. */
+  .cf-icon-button:not(.cf-sound *) {
+    width: 44px;
+    height: 44px;
+    margin: -10px;
+  }
+
+  /* At the page's right edge the dismiss button grows to the left, so the page does not scroll. */
+  .cf-info > .cf-icon-button {
+    margin: -10px 0 -10px -20px;
+  }
+
+  /* In a field the eye fills the field's right end. */
+  .cf-icon-button.cf-secret-toggle {
+    right: 0;
+    margin: 0;
+  }
+
+  .cf-camera {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "name state"
+      "address address";
+    column-gap: 10px;
+    padding: 10px 12px;
+  }
+
+  .cf-camera-address {
+    font-size: 12.6px;
+    line-height: 20px;
+  }
+}
+
+/* Test Snapshot, under the preview's figures. */
+.cf-snapshot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.cf-snapshot-picture {
+  display: block;
+  width: 240px;
+  max-width: 100%;
+  height: auto;
+  margin-bottom: 4px;
+  border-radius: 4px;
+  background: #000000;
+}
+
+.cf-snapshot-result {
+  margin: 0;
+  font-size: 12.6px;
+  line-height: 20px;
+}
+
+.cf-snapshot-failed {
+  color: var(--cf-attention);
+}
+
+.cf-snapshot-line {
+  max-width: 100%;
+  margin: 4px 0 0;
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* A question asked in place: the Homebridge UI does not let the page open a dialog. */
+.cf-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 12px;
+  margin: 0;
+}
+
+.cf-confirm > .cf-icon {
+  margin-top: 4px;
+}
+
+.cf-confirm-text {
+  flex: 1 1 240px;
+  text-align: left;
+}
+
+.cf-confirm-title {
+  font-weight: 500;
+}
+
+.cf-confirm-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+@media (max-width: 575.98px) {
+  .cf-confirm-buttons {
+    width: 100%;
+  }
+
+  .cf-confirm-buttons > .btn {
+    flex: 1;
+  }
+}
+
+/* The unsaved-changes banner. */
+.cf-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cf-banner-list {
+  margin: 0 0 0 32px;
+  padding: 0;
+  list-style: none;
+}
+
+.cf-banner-confirm {
+  padding-top: 8px;
+  border-top: 1px solid var(--cf-card-line);
+}
+
+.cf-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  vertical-align: baseline;
+  text-align: left;
+  text-transform: none;
+  font-size: inherit;
+  font-weight: inherit;
+  color: var(--cf-accent-text);
+}
+
+/* The cameras folded into a line of chips while one is open. */
+.cf-chipbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--cf-line);
+}
+
+.cf-chipbar-cameras {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.cf-nav-chip {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  max-width: 200px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 18px;
+  background: var(--cf-panel);
+  color: inherit;
+  font-size: 14.4px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cf-nav-chip[aria-current="page"] {
+  box-shadow: inset 0 -2px 0 var(--cf-accent);
+  font-weight: 500;
+}
+
+.cf-nav-chip:focus-visible {
+  outline: 2px solid var(--cf-accent-text);
+  outline-offset: 2px;
+}
+
+.cf-nav-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Needs attention: a warning sign rather than a dot of another colour. */
+.cf-chip-attention {
+  display: inline-flex;
+  color: var(--cf-attention);
+}
+
+/* The open camera's name, state and actions. */
+.cf-titlebar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cf-titlebar-actions {
+  display: contents;
+}
+
+/* The buttons sit at the end of the line; a question they ask takes the next line. */
+.cf-titlebar-actions > .btn:first-child {
+  margin-left: auto;
+}
+
+.cf-titlebar-confirm {
+  flex-basis: 100%;
+  order: 10;
+}
+
+.cf-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: var(--cf-panel);
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 400;
+  vertical-align: middle;
+}
+
+.cf-tag-good {
+  color: var(--cf-good);
+}
+
+/* The tabs, and the settings in them. */
+.cf-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--cf-line);
+  scrollbar-width: none;
+}
+
+.cf-tab {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: inherit;
+  font-size: 14.4px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cf-tab[aria-selected="true"] {
+  border-bottom-color: var(--cf-accent);
+  color: var(--cf-accent-text);
+  font-weight: 500;
+}
+
+.cf-tab:focus-visible {
+  outline: 2px solid var(--cf-accent-text);
+  outline-offset: -2px;
+}
+
+.cf-tab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cf-bad);
+}
+
+.cf-tab-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: 8px;
+  background: var(--cf-panel);
+}
+
+.cf-tab-body:focus-visible {
+  outline: 2px solid var(--cf-accent-text);
+}
+
+.cf-tab-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.cf-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cf-rows:empty {
+  display: none;
+}
+
+.cf-row {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 4px 16px;
+  align-items: start;
+}
+
+.cf-row-wide,
+.cf-row-switch {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.cf-row-wide > .cf-row-control {
+  grid-column: 1 / -1;
+}
+
+.cf-row-label > label,
+.cf-row-label > div:first-child {
+  display: block;
+  padding-top: 6px;
+  margin: 0;
+}
+
+.cf-row-switch .cf-row-label > label {
+  padding-top: 0;
+}
+
+.cf-row-hint {
+  display: block;
+  color: var(--cf-muted);
+  font-size: 12.6px;
+  line-height: 20px;
+}
+
+.cf-row-control {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cf-switch {
+  margin: 0;
+  padding-left: 2.75em;
+  font-size: 18px;
+  min-height: 0;
+}
+
+.cf-switch-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cf-mono {
+  font-family: var(--cf-mono);
+  font-size: 13px;
+}
+
+.cf-field-problem {
+  display: block;
+}
+
+.cf-fields {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.cf-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cf-field > label {
+  margin: 0;
+  font-size: 12.6px;
+  line-height: 20px;
+  color: var(--cf-muted);
+}
+
+.cf-span-2 { grid-column: span 2; }
+.cf-span-3 { grid-column: span 3; }
+.cf-span-4 { grid-column: span 4; }
+.cf-span-6 { grid-column: span 6; }
+
+.cf-segmented {
+  align-self: flex-start;
+}
+
+.cf-segmented > .btn {
+  text-transform: none;
+}
+
+/* A choice as a card the whole of which can be clicked. */
+.cf-choice {
+  border: 1px solid var(--cf-card-line);
+  border-radius: 6px;
+  background: var(--cf-card);
+}
+
+.cf-choice-checked {
+  border-color: var(--cf-accent);
+  box-shadow: inset 0 0 0 1px var(--cf-accent);
+}
+
+.cf-choice-label {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 16px;
+  cursor: pointer;
+}
+
+.cf-choice-label > .form-check-input {
+  flex-shrink: 0;
+  margin: 4px 0 0;
+}
+
+.cf-choice-disabled .cf-choice-label {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.cf-choice-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.cf-choice-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 16px 12px 44px;
+}
+
+.cf-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* A part that stays closed until it is opened. */
+.cf-collapse {
+  border-radius: 8px;
+  background: var(--cf-card);
+}
+
+.cf-config-changes {
+  background: var(--cf-panel);
+}
+
+.cf-collapse-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.cf-collapse-toggle {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 14.4px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cf-collapse-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 4px 16px 16px;
+}
+
+.cf-json {
+  margin: 0;
+  padding: 8px 0;
+  border-radius: 0 0 8px 8px;
+  background: var(--bs-tertiary-bg, #eaeaea);
+  font-family: var(--cf-mono);
+  font-size: 12.6px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cf-json > div {
+  padding: 0 12px;
+}
+
+.cf-json-mark {
+  display: inline-block;
+  width: 16px;
+}
+
+.cf-json-added {
+  background: color-mix(in srgb, #4caf50 18%, transparent);
+}
+
+.cf-json-removed {
+  background: color-mix(in srgb, #d32f2f 15%, transparent);
+}
+
+.cf-json-changed {
+  background: color-mix(in srgb, #ff9800 18%, transparent);
+}
+
+.cf-info-line {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: var(--cf-muted);
+  font-size: 12.6px;
+  line-height: 20px;
+}
+
+.cf-info-line > .cf-icon {
+  margin-top: 2px;
+}
+
+.cf-warning-line {
+  color: var(--cf-attention);
+}
+
+.cf-good-line {
+  color: var(--cf-good);
+}
+
+@media (max-width: 575.98px) {
+  .cf-row,
+  .cf-row-wide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cf-row-switch {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .cf-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cf-fields > .cf-field {
+    grid-column: span 2;
+  }
+
+  .cf-fields > .cf-field.cf-span-1-phone {
+    grid-column: span 1;
+  }
+}
+
+/* A stream address. */
+.cf-address {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cf-result {
+  overflow-wrap: anywhere;
+  color: inherit;
+}
+
+.cf-info-line > span:first-child {
+  flex-shrink: 0;
+}
+
+.cf-extra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cf-extra > .cf-tag {
+  margin-left: 0;
+}
+
+.cf-secret {
+  position: relative;
+}
+
+.cf-secret > .form-control {
+  padding-right: 40px;
+}
+
+.cf-secret-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  color: var(--cf-muted);
+}
+
+.cf-small-alert {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 12.6px;
+  line-height: 20px;
+}
+
+/* Groups of settings within a tab. */
+.cf-group-title {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.cf-divider {
+  margin: 4px 0;
+  border-color: var(--cf-card-line);
+  opacity: 1;
+}
+
+.cf-narrow {
+  max-width: 300px;
+}
+
+.cf-inline-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+
+.cf-inline-fields:first-child {
+  margin-top: 0;
+}
+
+.cf-inline-fields .form-control {
+  width: 140px;
+}
+
+.cf-check {
+  margin: 0;
+}
+
+.cf-short {
+  max-width: 140px;
+}
+
+.cf-choice-body .cf-check {
+  margin-top: 10px;
+}
+
+.cf-bad-text {
+  color: var(--cf-bad);
+}
+
+.cf-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.cf-below {
+  margin-top: 8px;
+}
+
+/* The Motion & Doorbell tab. */
+.cf-sensors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.cf-sensors > .cf-switch-row {
+  padding: 12px 16px;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 8px;
+  background: var(--cf-card);
+}
+
+.cf-collapse-state {
+  margin-left: auto;
+}
+
+.cf-tag-on {
+  background: color-mix(in srgb, var(--cf-accent) 14%, transparent);
+  color: var(--cf-accent-text);
+}
+
+.cf-mqtt-group {
+  margin: 0 0 12px;
+}
+
+.cf-mqtt-group > legend {
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cf-url-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 8px 6px 12px;
+  border-radius: 6px;
+  background: var(--cf-panel);
+}
+
+.cf-url-line > code {
+  flex: 1;
+  overflow-wrap: anywhere;
+  color: inherit;
+}
+
+@media (max-width: 575.98px) {
+  .cf-sensors {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* The Recording tab. */
+.cf-needs {
+  margin: 0;
+  padding: 12px 16px;
+  list-style: none;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 8px;
+  background: var(--cf-card);
+}
+
+.cf-need {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 4px 0;
+  color: var(--cf-muted);
+}
+
+.cf-need > svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+.cf-need-met {
+  color: inherit;
+}
+
+.cf-need-met > svg {
+  color: var(--cf-good);
+}
+
+.cf-need-missing {
+  color: inherit;
+}
+
+.cf-need-missing > svg {
+  color: var(--cf-attention);
+}
+
+.cf-need .cf-row-hint {
+  display: block;
+}
+
+.cf-note-line {
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--cf-card-line);
+}
+
+/* The Advanced tab. */
+.cf-unknown {
+  margin: 0;
+  padding: 8px 12px;
+  list-style: none;
+  border-radius: 6px;
+  background: var(--cf-card);
+}
+
+.cf-unknown code {
+  overflow-wrap: anywhere;
+  color: inherit;
+}
+
+/* FFmpeg options the page cannot show as fields. */
+.cf-kept {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--cf-accent);
+  border-radius: 8px;
+  background: var(--cf-card);
+  font-size: 13.5px;
+}
+
+.cf-kept > svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--cf-accent-text);
+}
+
+.cf-start-over {
+  align-self: flex-start;
+}
+
+.cf-segmented > .btn.disabled {
+  border-color: var(--cf-card-line);
+  background: var(--cf-card);
+  color: var(--cf-muted);
+  opacity: 1;
+}
+
+/* Adding a camera. */
+.cf-add-route {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 0;
+  border-top: 1px solid var(--cf-line);
+  border-bottom: 1px solid var(--cf-line);
+}
+
+.cf-add-route-icon {
+  color: var(--cf-muted);
+}
+
+.cf-add-route-text {
+  flex: 1;
+}
+
+.cf-add-route-title {
+  font-weight: 600;
+}
+
+.cf-add-route-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--cf-accent-text);
+  text-transform: uppercase;
+  text-decoration: none;
+}
+
+.cf-add-foot {
+  display: flex;
+  gap: 24px;
+  font-size: 13px;
+}
+
+.cf-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+}
+
+.cf-flip {
+  display: inline-flex;
+  transform: scaleX(-1);
+}
+
+.cf-add-check {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.cf-add-check > .cf-preview {
+  grid-column: 1 / -1;
+}
+
+.cf-add-preview-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 9;
+  padding: 16px;
+  border-radius: 6px;
+  background: #000000;
+  color: #cccccc;
+  text-align: center;
+}
+
+.cf-add-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.cf-add-go {
+  margin-left: auto;
+}
+
+/* A camera's link to ONVIF, on the Camera tab. */
+.cf-onvif-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 8px;
+}
+
+.cf-onvif-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cf-onvif-panel-head > .cf-group-title {
+  margin: 0;
+}
+
+.cf-onvif-panel-go {
+  margin-left: auto;
+}
+
+.cf-onvif-link-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cf-onvif-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+
+.cf-onvif-changes ul {
+  margin: 4px 0 12px;
+  padding-left: 20px;
+}
+
+.cf-onvif-changes li > span {
+  overflow-wrap: anywhere;
+}
+
+.cf-onvif-change-label {
+  margin-right: 6px;
+}
+
+.cf-onvif-change-from {
+  color: var(--cf-muted);
+}
+
+/* Adding a camera by its model: the search (S04, S05) and the template (S06). */
+.cf-model-find {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cf-model-find > .cf-group-title {
+  margin: 0;
+}
+
+.cf-model-search {
+  position: relative;
+}
+
+.cf-model-search > .cf-icon {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  transform: translateY(-50%);
+  color: var(--cf-muted);
+  pointer-events: none;
+}
+
+.cf-model-search > input {
+  padding-left: 36px;
+}
+
+.cf-model-brands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cf-model-results {
+  overflow: hidden;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 8px;
+}
+
+.cf-model-head,
+.cf-model-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1.3fr);
+  gap: 12px;
+  align-items: center;
+}
+
+.cf-model-head {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--cf-card-line);
+  color: var(--cf-muted);
+  font-size: 12.6px;
+}
+
+/* list-group keeps the Homebridge UI's padding for lists in a dialog off these. */
+.cf-model-list,
+.cf-model-more {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: 0;
+}
+
+.cf-model-list > li,
+.cf-model-more > li {
+  border-bottom: 1px solid var(--cf-card-line);
+}
+
+.cf-model-more > li:last-child {
+  border-bottom: 0;
+}
+
+.cf-model-row,
+.cf-model-more-row {
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cf-model-row:hover,
+.cf-model-more-row:hover {
+  background: color-mix(in srgb, var(--cf-accent) 8%, transparent);
+}
+
+.cf-model-row:focus-visible,
+.cf-model-more-row:focus-visible {
+  outline: 2px solid var(--cf-accent);
+  outline-offset: -2px;
+}
+
+.cf-model-more-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--cf-accent-text);
+}
+
+.cf-model-stream {
+  color: var(--cf-muted);
+  font-size: 13px;
+}
+
+.cf-model-none {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--cf-card-line);
+}
+
+.cf-trust {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.cf-trust-generic {
+  border-style: dashed;
+  background: var(--cf-panel);
+}
+
+.cf-trust-verified {
+  border-color: var(--cf-accent);
+  background: var(--cf-accent);
+  color: var(--cf-on-accent);
+}
+
+.cf-model-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cf-model-title > .cf-title {
+  margin: 0;
+}
+
+.cf-label {
+  font-size: 12.6px;
+  line-height: 20px;
+  color: var(--cf-muted);
+}
+
+.cf-model-result {
+  display: block;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--cf-panel);
+}
+
+.cf-model-notes {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.cf-model-left {
+  padding: 10px 12px;
+  border: 1px solid var(--cf-accent);
+  border-radius: 8px;
+}
+
+.cf-model-howto {
+  margin: 0;
+}
+
+.cf-model-onvif {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 8px;
+}
+
+.cf-model-onvif > p {
+  margin: 0;
+}
+
+.cf-model-alt {
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.cf-model-alt + .cf-add-go {
+  margin-left: 0;
+}
+
+.cf-preview-alternatives {
+  margin-top: 4px;
+}
+
+@media (max-width: 575.98px) {
+  .cf-model-head {
+    display: none;
+  }
+
+  .cf-model-row {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
+
+/* Share a Working Configuration, in Plugin Settings. */
+.cf-share {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cf-share > p {
+  margin: 0;
+}
+
+.cf-share-left ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+
+.cf-share-text {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 6px;
+  background: var(--cf-panel);
+  font-family: var(--cf-mono);
+  font-size: 12.6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cf-share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Adding a camera through ONVIF. */
+.cf-onvif-alert {
+  text-align: left;
+}
+
+.cf-add-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--cf-accent) 8%, transparent);
+}
+
+.cf-add-search-icon {
+  color: var(--cf-accent-text);
+}
+
+.cf-stepper {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cf-stepper > li {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--cf-muted);
+}
+
+.cf-stepper > li:last-child {
+  flex: 0 0 auto;
+}
+
+.cf-stepper > li:not(:last-child)::after {
+  content: "";
+  flex: 1;
+  min-width: 12px;
+  border-top: 1px solid var(--cf-card-line);
+}
+
+.cf-step-mark {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 13px;
+}
+
+.cf-step-label {
+  white-space: nowrap;
+}
+
+.cf-step-now {
+  color: var(--cf-accent-text);
+  font-weight: 600;
+}
+
+.cf-step-now > .cf-step-mark {
+  border-color: var(--cf-accent);
+  background: var(--cf-accent);
+  color: var(--cf-on-accent);
+}
+
+.cf-step-done {
+  color: inherit;
+}
+
+.cf-step-done > .cf-step-mark {
+  border-color: currentColor;
+  background: currentColor;
+}
+
+.cf-step-done > .cf-step-mark > .cf-icon {
+  color: var(--cf-card);
+}
+
+.cf-onvif-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cf-onvif-status-go {
+  margin-left: auto;
+}
+
+.cf-onvif-found {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--cf-card-line);
+}
+
+.cf-onvif-found > li {
+  border-bottom: 1px solid var(--cf-card-line);
+}
+
+.cf-onvif-device {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cf-onvif-device:hover {
+  background: color-mix(in srgb, currentColor 4%, transparent);
+}
+
+.cf-onvif-device-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cf-onvif-device-text > span {
+  overflow-wrap: anywhere;
+}
+
+.cf-onvif-device-name {
+  font-weight: 600;
+}
+
+.cf-onvif-none ul {
+  margin: 4px 0 12px;
+  padding-left: 20px;
+}
+
+.cf-onvif-typed-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+
+.cf-onvif-host {
+  flex: 1 1 200px;
+}
+
+.cf-onvif-port {
+  flex: 0 0 96px;
+}
+
+.cf-onvif-target {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.cf-onvif-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cf-onvif-progress > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cf-onvif-step-done > .cf-icon {
+  color: var(--cf-good);
+}
+
+.cf-onvif-step-later {
+  color: var(--cf-muted);
+}
+
+.cf-onvif-step-dot {
+  display: inline-block;
+  width: 16px;
+  text-align: center;
+}
+
+.cf-onvif-step-dot::before {
+  content: "\00B7";
+}
+
+.cf-onvif-streams {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.cf-onvif-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.cf-onvif-cards .cf-row-hint > span {
+  display: block;
+}
+
+.cf-onvif-cards .cf-row-hint > .cf-info-line {
+  display: flex;
+  margin-top: 4px;
+}
+
+.cf-onvif-profile-video {
+  color: var(--cf-body, inherit);
+}
+
+.cf-onvif-features {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cf-onvif-wide {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 575.98px) {
+  .cf-add-check {
+    grid-template-columns: 1fr;
+  }
+
+  .cf-onvif-cards {
+    grid-template-columns: 1fr;
+  }
+
+  .cf-step-label {
+    display: none;
+  }
+
+  .cf-step-now > .cf-step-label {
+    display: inline;
+  }
+}
+
+/* Deleting a camera, and what keeps SAVE off. */
+.cf-delete {
+  color: var(--cf-bad);
+}
+
+.cf-deleted {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cf-deleted-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--cf-line);
+  border-radius: 6px;
+  background: var(--cf-panel);
+}
+
+.cf-deleted-line > span {
+  flex: 1;
+}
+
+.cf-small-button {
+  padding: 2px 10px;
+  font-size: 13px;
+}
+
+.cf-banner-problems {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--cf-bad);
+}
+
+.cf-banner-problems > svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+.cf-banner-problems ul {
+  margin: 2px 0 0;
+  padding-left: 18px;
+}
+
+.cf-problem-link {
+  color: inherit;
+  text-align: left;
+  text-decoration: underline;
+}
+
+/*
+ * The Homebridge UI's theme gives .alert-danger the colours of a plain panel; a question that
+ * deletes, and what HomeKit cannot play, keep the red edge Bootstrap would give them.
+ */
+.alert-danger.cf-alert {
+  border: 1px solid var(--cf-bad);
+}
+
+.alert-danger.cf-alert > svg {
+  flex-shrink: 0;
+  color: var(--cf-bad);
+}
+
+/* The camera's own detection (ONVIF) on the Motion & Doorbell tab. */
+.cf-onvif-triggers {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 8px 0 12px;
+}
+
+.cf-onvif-triggers dt {
+  font-weight: 500;
+}
+
+.cf-onvif-triggers dd {
+  margin: 0;
+  color: var(--cf-muted);
+}
+
+.cf-inline-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 8px 0;
+}
+
+/* The live event view (S18). */
+.cf-events {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cf-events-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.cf-events-title {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.cf-events-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--cf-muted);
+}
+
+.cf-events-state::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cf-muted);
+}
+
+.cf-events-listening::before {
+  background: var(--cf-good);
+}
+
+.cf-events-lost::before,
+.cf-events-connecting::before {
+  background: var(--cf-attention);
+}
+
+.cf-events-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.cf-events-triggers {
+  padding: 12px 16px;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 8px;
+}
+
+.cf-event-trigger {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 4px 12px;
+  padding: 6px 0;
+}
+
+.cf-event-trigger-kind {
+  font-weight: 500;
+}
+
+.cf-event-rules {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cf-event-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 2px 0 2px 8px;
+  border-left: 3px solid transparent;
+}
+
+.cf-event-rule-seen {
+  border-left-color: var(--cf-accent);
+}
+
+.cf-event-rule-seen-at {
+  margin-left: auto;
+}
+
+.cf-short-select {
+  max-width: 340px;
+}
+
+.cf-events-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.cf-events-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.cf-events-table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--cf-muted);
+  border-bottom: 1px solid var(--cf-line);
+  padding: 6px 8px;
+}
+
+.cf-events-table td {
+  vertical-align: top;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--cf-line);
+}
+
+.cf-events-table tr.cf-event-hit td:first-child {
+  box-shadow: inset 3px 0 0 var(--cf-accent);
+}
+
+.cf-event-topic,
+.cf-event-source {
+  font-size: 0.75rem;
+  color: var(--cf-muted);
+  overflow-wrap: anywhere;
+}
+
+.cf-event-details {
+  max-height: 240px;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 8px;
+  font-size: 0.75rem;
+  border: 1px solid var(--cf-line);
+  border-radius: 6px;
+  user-select: text;
+}
+
+.cf-link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  text-decoration: underline dotted;
+  cursor: pointer;
+}
+
+.cf-use-as {
+  min-width: 120px;
+}
+
+/* Plugin Settings (S23). */
+
+.cf-nav-chip-icon {
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+}
+
+.cf-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 8px;
+}
+
+.cf-settings-section > .cf-group-title {
+  margin: 0;
+}
+
+.cf-token {
+  flex-wrap: nowrap;
+}
+
+.cf-token > .cf-secret {
+  flex: 1;
+  min-width: 0;
+}
+
+.cf-token .form-control {
+  width: 100%;
+}
+
+.cf-help-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+
+.cf-help-links > .cf-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cf-ffmpeg-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--cf-panel);
+  font-size: 14.4px;
+}
+
+.cf-ffmpeg-info > .cf-encoder::before {
+  content: "\00B7";
+  margin: 0 8px;
+  color: var(--cf-muted);
+}
+
+.cf-encoder {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.cf-encoder > .cf-icon {
+  color: var(--cf-good);
+}
+
+.cf-encoder-missing > .cf-icon {
+  color: var(--cf-attention);
+}
+
+.cf-ffmpeg-info.cf-warning-line {
+  gap: 8px;
+  font-size: 12.6px;
+}
+
+/* A test action on Plugin Settings or a camera tab, and what it answered. */
+.cf-test-action {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.cf-test-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.cf-test-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14.4px;
+}
+
+.cf-test-result > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.cf-test-ok > svg {
+  color: var(--cf-good);
+}
+
+.cf-test-failed {
+  color: var(--cf-bad);
+}
+
+/*
+ * Phones (S25). Every control is at least 44 px tall, and an icon button as wide, so a thumb finds
+ * it; a link inside a list or a sentence keeps the size of its text. The chips and the tabs
+ * scroll sideways, faded at the end to show there is more; the name and the buttons beside it
+ * take a line each.
+ */
+@media (max-width: 575.98px) {
+  .cf-app .btn,
+  .cf-app .form-control,
+  .cf-app .form-select,
+  .cf-nav-chip,
+  .cf-tab,
+  .cf-collapse-toggle {
+    min-height: 44px;
+  }
+
+  .cf-app .btn:not(.cf-button) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .cf-app .btn.cf-small-button {
+    padding: 2px 12px;
+  }
+
+  .cf-app button.cf-link:not(li *, p *),
+  .cf-app .btn-link:not(li *, p *) {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* A switch or check box is toggled by its label too, which reaches 10 px above and below. */
+  .cf-switch {
+    display: flex;
+    padding-left: 0;
+  }
+
+  .cf-switch > .form-check-input {
+    width: 52px;
+    height: 32px;
+    margin: 0;
+  }
+
+  .cf-row-switch .cf-row-label > label,
+  .cf-app .form-check-label {
+    display: inline-block;
+    padding-block: 10px;
+    margin-block: -10px;
+  }
+
+  .cf-row-switch .cf-row-label > label {
+    display: block;
+  }
+
+  .cf-preview-options {
+    flex-flow: row wrap;
+    column-gap: 16px;
+  }
+
+  .cf-radio {
+    min-height: 44px;
+  }
+
+  .cf-nav-chip {
+    height: 44px;
+    border-radius: 22px;
+  }
+
+  .cf-nav-chip-icon {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
+
+  .cf-chipbar-cameras {
+    padding-right: 24px;
+    mask-image: linear-gradient(to right, #000000 calc(100% - 24px), transparent);
+  }
+
+  .cf-titlebar-actions {
+    display: flex;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .cf-titlebar-actions > .btn:first-child {
+    margin-left: 0;
+  }
+
+  .cf-titlebar-actions > .btn {
+    flex: 1 1 0;
+  }
+
+  .cf-select {
+    flex-direction: column;
+    flex-basis: 100%;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  /* What FFmpeg will be given goes under its label, where the whole width can hold it. */
+  .cf-info-line:has(> .cf-result) {
+    flex-direction: column;
+    gap: 2px;
+  }
+}
+
+/*
+ * The project's logo: never recoloured, outlined or shadowed, and a quarter of its width kept
+ * clear around it (16 px at 64 px, 8 px at 32 px).
+ */
+.cf-logo {
+  display: block;
+  flex-shrink: 0;
+}
+
+.cf-empty > .cf-logo {
+  margin-bottom: 4px;
+}
+
+.cf-about {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.cf-about-name {
+  font-weight: 500;
+}
