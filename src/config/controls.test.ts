@@ -235,7 +235,7 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
   { tab: 'Motion & Doorbell', control: 'Doorbell', keys: ['doorbell'], by: ['motion.doorbell'] },
   { tab: 'Motion & Doorbell', control: 'The camera\'s own detection (ONVIF)', keys: ['onvif.events'], by: ['motion.onvif.events'] },
   { tab: 'Motion & Doorbell', control: 'Choose Events…: Motion and Doorbell on each event, Use the Usual Events', keys: ['onvif.motion.topics', 'onvif.doorbell.topics', 'motion', 'doorbell'], by: ['motion.onvif.motionTopics', 'motion.onvif.doorbellTopics', 'motion.motion', 'motion.doorbell'] },
-  { tab: 'Motion & Doorbell', control: 'Motion ends, Use the Camera\'s Stop Events, seconds after the last motion event', keys: ['onvif.motion.end', 'onvif.motion.hold'], by: ['motion.onvif.end', 'motion.onvif.hold'] },
+  { tab: 'Motion & Doorbell', control: 'Motion ends, Use the Camera\'s Stop Events, seconds after the last motion event and after the stop event', keys: ['onvif.motion.end', 'onvif.motion.hold', 'onvif.motion.join'], by: ['motion.onvif.end', 'motion.onvif.hold', 'motion.onvif.join'] },
   { tab: 'Motion & Doorbell', control: 'Reset what the plugin found about stop events', keys: [], none: 'writes no key; takes back the running plugin\'s finding in its storage folder' },
   {
     tab: 'Motion & Doorbell',

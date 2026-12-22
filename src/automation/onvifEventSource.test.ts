@@ -90,7 +90,7 @@ describe('which cameras listen', () => {
 describe('the ONVIF event source', () => {
   it('reports motion and presses, ends motion with the camera when told to, and lets the camera go on stop', async () => {
     const device = await fake([CELL, VISITOR])
-    const { source, motion, rings, lines } = run({ name: 'Porch', motion: true, doorbell: true, onvif: linked(device, { motion: { end: 'camera' } }) })
+    const { source, motion, rings, lines } = run({ name: 'Porch', motion: true, doorbell: true, onvif: linked(device, { motion: { end: 'camera', join: 0 } }) })
     await vi.waitFor(() => expect(device.pullPoints()).toBe(1))
     await vi.waitFor(() => expect(lines).toContain('info Listening to the camera\'s ONVIF events.'))
 

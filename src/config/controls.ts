@@ -770,7 +770,7 @@ const CAMERA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   'videoConfig.talkback': new Set(['type', 'host', 'port', 'username', 'password', 'channel', 'https']),
   'mqtt': new Set(Object.values(MQTT_KEYS).flat()),
   'onvif': new Set(['address', 'username', 'password', 'deviceId', 'profile', 'subProfile', 'ignoreSnapshot', 'events', 'motion', 'doorbell']),
-  'onvif.motion': new Set(['topics', 'end', 'hold']),
+  'onvif.motion': new Set(['topics', 'end', 'hold', 'join']),
   'onvif.doorbell': new Set(['topics']),
 }
 
@@ -850,6 +850,7 @@ export const CONTROLS = {
   'motion.onvif.doorbellTopics': topicRules('doorbell'),
   'motion.onvif.end': motionEnd(),
   'motion.onvif.hold': linkedOnly(number(['onvif', 'motion', 'hold'], [20, 60], 30)),
+  'motion.onvif.join': linkedOnly(number(['onvif', 'motion', 'join'], [0, 20], 10)),
   'recording.recording': flag(['videoConfig', 'recording']),
   'recording.prebuffer': flag(['videoConfig', 'prebuffer']),
   'recording.homekitForm': homekitForm(),

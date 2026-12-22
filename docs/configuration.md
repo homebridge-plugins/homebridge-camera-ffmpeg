@@ -390,6 +390,7 @@ The `onvif` block of a camera links it to the camera's ONVIF service. The settin
 - `motion.topics`: The events that mean motion, as a list of rules. Leave it out to use the camera's usual motion events; an empty list takes none.
 - `motion.end`: When motion ends: `auto`, `camera` or `timer`. See [when motion ends]({{ site.baseurl }}/onvif/#when-motion-ends). (Default: `auto`)
 - `motion.hold`: The seconds motion stays on after the last motion event, when that sets the end. (Default: `30`)
+- `motion.join`: The seconds motion stays on after the camera's stop event, when that ends motion, so that motions close together are one recording. `0` ends motion at once. (Default: `10`)
 - `doorbell.topics`: The events that mean the doorbell was pressed, as a list of rules. Leave it out to use the camera's usual doorbell events; an empty list takes none.
 
 Each rule in `motion.topics` and `doorbell.topics` has:

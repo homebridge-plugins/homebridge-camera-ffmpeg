@@ -87,6 +87,7 @@ const CAMERA_ISSUES: Record<CameraIssueCode, (issue: CameraIssue) => string> = {
   onvifEventsWithoutTrigger: () => 'onvif.events is on, but neither motion nor doorbell is on for this camera, so its events change nothing.',
   onvifMotionEndUnknown: issue => `onvif.motion.end "${issue.detail}" is not one of auto, camera or timer. auto is used.`,
   onvifMotionHoldInvalid: issue => `onvif.motion.hold "${issue.detail}" is not a number of seconds above 0. 30 seconds are used.`,
+  onvifMotionJoinInvalid: issue => `onvif.motion.join "${issue.detail}" is not a number of seconds, 0 or more. 10 seconds are used.`,
   onvifTopicsInvalid: issue => `${issue.detail} is not a list of rules, each with a topic. The built-in rules are used.`,
   talkbackIgnored: () => 'Both returnAudioTarget and talkback are set. Talking back uses returnAudioTarget; talkback is ignored.',
   talkbackTypeUnknown: issue => `talkback.type "${issue.detail}" is not one of onvif, tplink, tplink-streamd or hikvision. Talking back is off.`,

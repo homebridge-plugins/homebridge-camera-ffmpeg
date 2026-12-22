@@ -45,7 +45,7 @@ describe('checkCamera', () => {
       profile: 'Profile_1',
       subProfile: 'Profile_2',
       events: true,
-      motion: { topics: [{ topic: 'RuleEngine/CellMotionDetector/Motion', item: 'IsMotion' }], end: 'camera', hold: 20 },
+      motion: { topics: [{ topic: 'RuleEngine/CellMotionDetector/Motion', item: 'IsMotion' }], end: 'camera', hold: 20, join: 0 },
       doorbell: { topics: [{ topic: 'Visitor', match: 'contains' }] },
     }
     expect(codes({ motion: true, videoConfig: source, onvif: full })).toEqual([])
@@ -58,9 +58,10 @@ describe('checkCamera', () => {
     expect(codes({ videoConfig: source, onvif: { address: 5 } })).toEqual(['onvifAddressInvalid'])
     expect(codes({ videoConfig: source, onvif: { address: 'rtsp://192.168.1.21/' } })).toEqual(['onvifAddressInvalid'])
     expect(codes({ videoConfig: source, onvif: { address, events: true } })).toEqual(['onvifEventsWithoutTrigger'])
-    expect(checkCamera({ doorbell: true, videoConfig: source, onvif: { address, events: true, motion: { end: 'later', hold: 0 }, doorbell: { topics: [{}] } } })).toEqual([
+    expect(checkCamera({ doorbell: true, videoConfig: source, onvif: { address, events: true, motion: { end: 'later', hold: 0, join: -1 }, doorbell: { topics: [{}] } } })).toEqual([
       { code: 'onvifMotionEndUnknown', skipsCamera: false, detail: 'later' },
       { code: 'onvifMotionHoldInvalid', skipsCamera: false, detail: '0' },
+      { code: 'onvifMotionJoinInvalid', skipsCamera: false, detail: '-1' },
       { code: 'onvifTopicsInvalid', skipsCamera: false, detail: 'onvif.doorbell.topics' },
     ])
     expect(codes({ videoConfig: source, onvif: { address, motion: { topics: 'Motion' } } })).toEqual(['onvifTopicsInvalid'])

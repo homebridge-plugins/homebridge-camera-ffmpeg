@@ -23,6 +23,7 @@ export type CameraIssueCode
     | 'onvifEventsWithoutTrigger'
     | 'onvifMotionEndUnknown'
     | 'onvifMotionHoldInvalid'
+    | 'onvifMotionJoinInvalid'
     | 'onvifTopicsInvalid'
     | 'talkbackIgnored'
     | 'talkbackTypeUnknown'
@@ -151,6 +152,9 @@ function checkOnvif(camera: unknown): Array<CameraIssue> {
   }
   if (onvifMotion.hold !== undefined && !(typeof onvifMotion.hold === 'number' && Number.isFinite(onvifMotion.hold) && onvifMotion.hold > 0)) {
     issues.push({ code: 'onvifMotionHoldInvalid', skipsCamera: false, detail: String(onvifMotion.hold) })
+  }
+  if (onvifMotion.join !== undefined && !(typeof onvifMotion.join === 'number' && Number.isFinite(onvifMotion.join) && onvifMotion.join >= 0)) {
+    issues.push({ code: 'onvifMotionJoinInvalid', skipsCamera: false, detail: String(onvifMotion.join) })
   }
   for (const kind of ['motion', 'doorbell']) {
     const topics = section(link[kind]).topics

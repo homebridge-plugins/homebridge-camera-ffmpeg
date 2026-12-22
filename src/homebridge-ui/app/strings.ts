@@ -385,6 +385,9 @@ export const onvifEventsText = {
   } as Record<string, (seconds: number) => string>,
   hold: 'Seconds after the last motion event',
   holdProblem: 'Enter a whole number of seconds from 1 up.',
+  join: 'Seconds after the camera\'s stop event',
+  joinHint: 'Joins motions close together into one recording, as many cameras stop and start again while someone walks past. 0 ends motion at once.',
+  joinProblem: 'Enter a whole number of seconds from 0 up.',
   proven: 'The plugin found that this camera reports when motion stops, so motion ends when the camera says so.',
   notProven: 'The plugin has not seen this camera report when motion stops yet.',
   reset: 'Reset',
@@ -441,7 +444,7 @@ export const onvifEventsText = {
   would: {
     motionOn: 'Motion on',
     motionOnFor: (seconds: number) => `Motion on for ${seconds} s`,
-    motionOff: 'Motion off',
+    motionOff: (seconds: number) => seconds > 0 ? `Motion off after ${seconds} s, unless it starts again` : 'Motion off',
     motionGoesOn: 'Motion goes on (another event started it too)',
     timerEnds: 'Ignored (the timer ends motion)',
     repeatedState: 'Ignored (a repeated state)',

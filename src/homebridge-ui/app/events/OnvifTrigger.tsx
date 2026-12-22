@@ -34,6 +34,7 @@ export function OnvifTrigger({ store, host, index, onChoose }: { store: Store, h
   const on = events.read(camera)
   const end = CONTROLS['motion.onvif.end'].read(camera)
   const hold = CONTROLS['motion.onvif.hold']
+  const join = CONTROLS['motion.onvif.join']
   const seconds = hold.read(camera) ?? 30
   const [proven, setProven] = useState<boolean>()
   const [note, setNote] = useState<string>()
@@ -136,6 +137,27 @@ export function OnvifTrigger({ store, host, index, onChoose }: { store: Store, h
                   parse={text => wholeNumber(text, 1, 86_400, t.holdProblem)}
                   write={value => edit(hold, value)}
                   options={{ id: `${id}-hold`, numeric: true, short: true, placeholder: '30', disabled: !hold.usable(camera) }}
+                />
+              </div>
+            </div>
+          )}
+          {motion && end !== 'timer' && (
+            <div class="cf-row">
+              <div class="cf-row-label">
+                <label for={`${id}-join`}>{t.join}</label>
+                <div class="cf-row-hint">{t.joinHint}</div>
+              </div>
+              <div class="cf-row-control">
+                <TextField
+                  store={store}
+                  index={index}
+                  field="motion.onvif.join"
+                  label={t.join}
+                  value={join.read(camera)}
+                  format={value => value === undefined || value === 10 ? '' : String(value)}
+                  parse={text => wholeNumber(text, 0, 3600, t.joinProblem)}
+                  write={value => edit(join, value)}
+                  options={{ id: `${id}-join`, numeric: true, short: true, placeholder: '10', disabled: !join.usable(camera) }}
                 />
               </div>
             </div>

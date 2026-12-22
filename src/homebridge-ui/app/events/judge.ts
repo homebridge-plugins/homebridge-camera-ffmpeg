@@ -44,16 +44,18 @@ export interface MotionEnding {
   trusted: boolean
   /** Seconds after the last motion event, for what the stop events do not end. */
   hold: number
+  /** Seconds after a stop event. */
+  join: number
 }
 
 /** What an event would do in the running plugin; `goesOn` when another event keeps motion on after it. */
-export function wouldText(verdict: EventVerdict, { trusted, hold }: MotionEnding, goesOn = false): string {
+export function wouldText(verdict: EventVerdict, { trusted, hold, join }: MotionEnding, goesOn = false): string {
   const parts: Array<string> = []
   const motion = verdict.motion
   if (motion?.state === 'start') {
     parts.push(motion.initialized ? t.would.repeatedState : motion.stops ? t.would.motionOn : t.would.motionOnFor(hold))
   } else if (motion?.state === 'end') {
-    parts.push(trusted ? goesOn ? t.would.motionGoesOn : t.would.motionOff : motion.initialized ? t.would.repeatedState : t.would.timerEnds)
+    parts.push(trusted ? goesOn ? t.would.motionGoesOn : t.would.motionOff(join) : motion.initialized ? t.would.repeatedState : t.would.timerEnds)
   }
   if (isPress(verdict.doorbell)) {
     parts.push(t.would.doorbell)

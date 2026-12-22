@@ -5,8 +5,8 @@
  *
  * - `timer`: motion ends `hold` seconds (30 by default) after the last motion event; stop events
  *   are ignored.
- * - `camera`: motion ends with the camera's stop event. As a failsafe, it ends after an hour
- *   without one.
+ * - `camera`: motion ends `join` seconds (10 by default) after the camera's stop event, unless it
+ *   starts again before. As a failsafe, it ends after an hour without a stop event.
  * - `auto` (the default): as `timer`, until the camera proves that it reports real stops: a stop
  *   event that comes `hold` seconds or more after the motion began. From then on as `camera`. The
  *   proof is kept in <storage>/camera-ffmpeg/onvif-events.json and read again at each start of
@@ -16,6 +16,10 @@
  * same topic and source. Motion ends when the last of them has stopped. An event that has no stop,
  * such as a line crossing, keeps motion on for `hold` seconds each time, also where stop events end
  * the others.
+ *
+ * The wait after a stop event joins motions close together, as cameras stop and start again while
+ * someone walks past: HomeKit ends a recording with the motion and starts the next one anew, and
+ * would miss what happens in between.
  *
  * Each change of the proof is one line in the log.
  */
@@ -29,6 +33,8 @@ export type MotionEndMode = 'auto' | 'camera' | 'timer'
 
 /** Seconds motion stays on after the last motion event, unless the config says otherwise. */
 export const DEFAULT_HOLD_SECONDS = 30
+/** Seconds motion stays on after the camera's stop event, unless the config says otherwise. */
+export const DEFAULT_JOIN_SECONDS = 10
 /** How long motion stays on without a stop event when the camera's stop events end it. */
 export const FAILSAFE_MS = 60 * 60_000
 
@@ -105,6 +111,7 @@ export function forgetProven(storagePath: string, name: string): boolean {
 export interface MotionEndOptions {
   mode: MotionEndMode
   holdSeconds: number
+  joinSeconds: number
   events: CameraEvents
   store: ProvenStore
   /** One line for each change of the proof, and for the failsafe. */
@@ -139,6 +146,8 @@ export class MotionEnd {
   /** The last motion event of any kind, and the last one that has no stop. */
   private last = 0
   private lastPulse = Number.NEGATIVE_INFINITY
+  /** The last stop event that was about a start. */
+  private lastStop = Number.NEGATIVE_INFINITY
   private timer?: NodeJS.Timeout
 
   constructor(private readonly options: MotionEndOptions) {}
@@ -179,6 +188,7 @@ export class MotionEnd {
       return
     }
     const now = performance.now()
+    this.lastStop = now
     if (!this.trusting && this.options.mode === 'auto' && now - closed >= this.holdMs) {
       this.options.store.setProven(this.options.events.name, true)
       this.options.log('The camera reports when motion stops: motion now ends when it says so.')
@@ -225,7 +235,7 @@ export class MotionEnd {
       ? this.last + this.holdMs
       : this.open.size > 0
         ? Math.min(...[...this.open.values()].map(start => start.last)) + FAILSAFE_MS
-        : this.lastPulse + this.holdMs
+        : Math.max(this.lastPulse + this.holdMs, this.lastStop + this.options.joinSeconds * 1000)
     const wait = until - performance.now()
     if (wait > 0) {
       this.timer = setTimeout(() => this.due(), Math.ceil(wait))

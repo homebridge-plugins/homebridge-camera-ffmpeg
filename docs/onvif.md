@@ -85,10 +85,12 @@ The events you tick are saved with the camera when you select SAVE, as rules in 
 HomeKit needs to hear when motion ends, and cameras differ: some report when motion stops, some send a stop a moment after every start, and some never send one. **Motion ends** sets it for each camera:
 
 - **Automatically** (the default): motion ends 30 seconds after the last motion event, until the camera shows that it reports when motion stops. From then on, motion ends when the camera says so.
-- **When the camera says it has stopped**: motion ends with the camera's stop event.
+- **When the camera says it has stopped**: motion ends 10 seconds after the camera's stop event, unless motion starts again before.
 - **A set time after the last motion event**: motion ends that many seconds after the last motion event, and the camera's stop events are ignored.
 
 **Seconds after the last motion event** sets the time, 30 by default.
+
+**Seconds after the camera's stop event** sets how long motion stays on after the camera says that it has stopped, 10 by default. Many cameras stop and start again several times while someone walks past. HomeKit ends a recording with the motion and starts the next one anew, so without the wait one visit becomes several short recordings with gaps between them. The recordings get that much longer; `0` ends motion at once.
 
 With Automatically, a camera shows that it reports when motion stops by sending a stop event that comes at least that many seconds after the motion began. A stop that comes sooner may be one sent after every start, so it does not count. The plugin then logs "The camera reports when motion stops: motion now ends when it says so.", and keeps this in `camera-ffmpeg/onvif-events.json` in the Homebridge storage folder. The Motion & Doorbell tab says whether the plugin has found it yet, and **RESET** makes the plugin start over at the next motion. Choose Events also shows the stop events it sees, how long after each start they came, and offers **USE THE CAMERA'S STOP EVENTS**.
 
@@ -146,4 +148,5 @@ Talking back over ONVIF has not yet been tested on a camera; please report how i
 - "onvif.events is on, but neither motion nor doorbell is on for this camera, so its events change nothing."
 - "onvif.motion.end "…" is not one of auto, camera or timer. auto is used."
 - "onvif.motion.hold "…" is not a number of seconds above 0. 30 seconds are used."
+- "onvif.motion.join "…" is not a number of seconds, 0 or more. 10 seconds are used."
 - "onvif.motion.topics is not a list of rules, each with a topic. The built-in rules are used.", and the same for onvif.doorbell.topics.

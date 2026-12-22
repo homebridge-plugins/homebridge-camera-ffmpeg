@@ -667,6 +667,13 @@
                     "minimum": 1,
                     "placeholder": 30,
                     "description": "How long motion stays on after the last motion event, when that sets the end."
+                  },
+                  "join": {
+                    "title": "Join Motions (Seconds)",
+                    "type": "number",
+                    "minimum": 0,
+                    "placeholder": 10,
+                    "description": "How long motion stays on after the camera's stop event, so that motions close together are one recording. 0 ends motion at once."
                   }
                 }
               },
@@ -947,6 +954,7 @@
                 "cameras[].onvif.events",
                 "cameras[].onvif.motion.end",
                 "cameras[].onvif.motion.hold",
+                "cameras[].onvif.motion.join",
                 {
                   "key": "cameras[].onvif.motion.topics",
                   "type": "array",

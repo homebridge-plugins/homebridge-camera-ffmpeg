@@ -18,7 +18,7 @@ const CELL = detector('RuleEngine/CellMotionDetector/Motion')
 const PEOPLE = detector('RuleEngine/MyRuleDetector/PeopleDetect')
 const LINE = detector('RuleEngine/LineDetector/Crossed', 'VideoSource_1', false)
 
-function setUp(mode: MotionEndMode, options: { proven?: boolean, hold?: number } = {}) {
+function setUp(mode: MotionEndMode, options: { proven?: boolean, hold?: number, join?: number } = {}) {
   const motion: Array<boolean> = []
   const lines: Array<string> = []
   const proven = new Set(options.proven ? ['Porch'] : [])
@@ -36,7 +36,7 @@ function setUp(mode: MotionEndMode, options: { proven?: boolean, hold?: number }
     },
     ringDoorbell: () => {},
   }
-  const end = new MotionEnd({ mode, holdSeconds: options.hold ?? 30, events, store, log: line => lines.push(line) })
+  const end = new MotionEnd({ mode, holdSeconds: options.hold ?? 30, joinSeconds: options.join ?? 0, events, store, log: line => lines.push(line) })
   return { end, motion, lines, proven }
 }
 
@@ -322,6 +322,37 @@ describe('motion from several events', () => {
     expect(motion.at(-1)).toBe(true)
     await seconds(1)
     expect(motion.at(-1)).toBe(false)
+  })
+})
+
+describe('motions close together', () => {
+  it('are one when the next starts within the wait after a stop', async () => {
+    const { end, motion } = setUp('camera', { join: 10 })
+    for (let i = 0; i < 4; i++) {
+      end.start(CELL)
+      await seconds(20)
+      end.end(CELL)
+      await seconds(9)
+    }
+    expect(motion).toEqual([true, true, true, true])
+    await seconds(1)
+    expect(motion).toEqual([true, true, true, true, false])
+  })
+
+  it('end on time after a stop that proves the camera, and are not held by one repeated later', async () => {
+    const { end, motion } = setUp('auto', { join: 10 })
+    end.start(CELL)
+    await seconds(20)
+    end.start(CELL)
+    await seconds(20)
+    end.end(CELL)
+    await seconds(5)
+    end.end(CELL, true)
+    end.end(CELL)
+    await seconds(4)
+    expect(motion).toEqual([true, true])
+    await seconds(1)
+    expect(motion).toEqual([true, true, false])
   })
 })
 

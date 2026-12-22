@@ -349,6 +349,9 @@ export const zhTW: Translation = {
     },
     hold: '最後一次動作事件後的秒數',
     holdProblem: '請輸入 1 以上的整數秒數。',
+    join: '攝影機送出停止事件後的秒數',
+    joinHint: '把相隔很近的動作合併成一段錄影，因為有人走過時，許多攝影機會停止又重新開始好幾次。設為 0 時立即結束。',
+    joinProblem: '請輸入 0 以上的整數秒數。',
     proven: '外掛程式已確認這台攝影機會回報動作停止，因此動作會在攝影機通知時結束。',
     notProven: '外掛程式尚未看到這台攝影機回報動作停止。',
     reset: '重設',
@@ -403,7 +406,7 @@ export const zhTW: Translation = {
     would: {
       motionOn: '動作開始',
       motionOnFor: seconds => `動作持續 ${seconds} 秒`,
-      motionOff: '動作結束',
+      motionOff: seconds => seconds > 0 ? `${seconds} 秒後動作結束，除非又開始` : '動作結束',
       motionGoesOn: '動作繼續（還有其他事件尚未結束）',
       timerEnds: '略過（由計時器結束動作）',
       repeatedState: '略過（重複的狀態）',

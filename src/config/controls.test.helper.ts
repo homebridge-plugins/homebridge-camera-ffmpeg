@@ -34,7 +34,7 @@ const HAND_MADE: Array<Record<string, unknown>> = [
       password: 'p@ss word',
       profile: '000',
       events: true,
-      motion: { topics: [{ topic: 'RuleEngine/CellMotionDetector/Motion', item: 'IsMotion' }], end: 'camera', hold: 20 },
+      motion: { topics: [{ topic: 'RuleEngine/CellMotionDetector/Motion', item: 'IsMotion' }], end: 'camera', hold: 20, join: 5 },
       doorbell: { topics: [{ topic: 'Visitor', match: 'contains' }] },
     },
   },

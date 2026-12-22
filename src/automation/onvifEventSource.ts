@@ -19,7 +19,7 @@ import { hidePasswords } from '../config/secrets.js'
 import { EventLoop } from '../onvif/eventLoop.js'
 import { eventOrigin, isPress, judgeEvent } from '../onvif/match.js'
 import { autoRules, configuredRules, isStatusTopic, normalizeTopic } from '../onvif/topics.js'
-import { DEFAULT_HOLD_SECONDS, MotionEnd } from './motionEnd.js'
+import { DEFAULT_HOLD_SECONDS, DEFAULT_JOIN_SECONDS, MotionEnd } from './motionEnd.js'
 
 /** The doorbell rings once for presses closer together than this, as a button can bounce. */
 const PRESS_GAP_MS = 5000
@@ -80,6 +80,7 @@ export class OnvifEventSource implements EventSource {
     const onvif = section(options.camera.onvif)
     const motion = section(onvif.motion)
     const hold = typeof motion.hold === 'number' && Number.isFinite(motion.hold) && motion.hold > 0 ? motion.hold : DEFAULT_HOLD_SECONDS
+    const join = typeof motion.join === 'number' && Number.isFinite(motion.join) && motion.join >= 0 ? motion.join : DEFAULT_JOIN_SECONDS
     const mode: MotionEndMode = motion.end === 'camera' || motion.end === 'timer' ? motion.end : 'auto'
     this.picked = {
       motion: configuredRules(motion.topics),
@@ -89,6 +90,7 @@ export class OnvifEventSource implements EventSource {
     this.motionEnd = new MotionEnd({
       mode,
       holdSeconds: hold,
+      joinSeconds: join,
       events: options.events,
       store: options.store,
       log: line => options.log.info(line, options.events.name),

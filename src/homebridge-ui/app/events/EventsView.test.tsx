@@ -111,6 +111,14 @@ describe('the camera\'s own detection', () => {
     expect(onvifOf()).toMatchObject({ motion: { hold: 20, end: 'timer' } })
     await page.choose(page.field(t.motionEnds) as unknown as HTMLSelectElement, 'auto')
     expect(onvifOf().motion).toEqual({ hold: 20 })
+
+    await page.type(page.field(t.join), '0')
+    expect(onvifOf().motion).toEqual({ hold: 20, join: 0 })
+    await page.type(page.field(t.join), '10')
+    expect(onvifOf().motion).toEqual({ hold: 20 })
+    // The timer ignores the camera's stops, so there is nothing to wait after.
+    await page.choose(page.field(t.motionEnds) as unknown as HTMLSelectElement, 'timer')
+    expect(page.root.textContent).not.toContain(t.join)
   })
 
   it('listens, lists each event once with what it counts for, and logs what each would do', async () => {
@@ -153,7 +161,7 @@ describe('the camera\'s own detection', () => {
     expect(view().textContent).toContain(t.stopsSeen([8]))
     await page.click(page.button(t.useStops)!)
     expect(onvifOf()).toMatchObject({ motion: { end: 'camera' } })
-    expect(rows()[2]).toContain(t.would.motionOff)
+    expect(rows()[2]).toContain(t.would.motionOff(10))
     expect(view().textContent).toContain(t.usingStops)
 
     // The digital input as the doorbell button, in place of the usual event.
@@ -177,7 +185,7 @@ describe('the camera\'s own detection', () => {
   it('says which stop leaves motion on, and how long an event without a stop keeps it', async () => {
     const LINE = 'tns1:RuleEngine/LineDetector/Crossed'
     const topics = [CELL, PEOPLE, LINE].map(topic => ({ topic: topic.slice(5) }))
-    await open('Porch', {}, [{ platform: 'Camera-ffmpeg', cameras: [{ ...PORCH, onvif: { ...PORCH.onvif, motion: { end: 'camera', hold: 20, topics } } }] }])
+    await open('Porch', {}, [{ platform: 'Camera-ffmpeg', cameras: [{ ...PORCH, onvif: { ...PORCH.onvif, motion: { end: 'camera', hold: 20, join: 0, topics } } }] }])
     await listen()
     await showLog()
     const start = Date.now()
@@ -196,12 +204,12 @@ describe('the camera\'s own detection', () => {
       t.would.motionOn,
       t.would.motionOn,
       t.would.motionGoesOn,
-      t.would.motionOff,
+      t.would.motionOff(0),
       t.would.motionOn,
       t.would.motionOnFor(20),
       t.would.motionGoesOn,
       t.would.motionOn,
-      t.would.motionOff,
+      t.would.motionOff(0),
     ])
   })
 
