@@ -229,7 +229,7 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
   { tab: 'Sound', control: 'Speaker password', keys: ['videoConfig.talkback.password'], by: ['sound.speakerPassword'] },
   { tab: 'Sound', control: 'Two-way audio channel', keys: ['videoConfig.talkback.channel'], by: ['sound.speakerChannel'] },
   { tab: 'Sound', control: 'Over HTTPS', keys: ['videoConfig.talkback.https'], by: ['sound.speakerHttps'] },
-  { tab: 'Sound', control: 'Play Test Tone', keys: [], none: 'plays a beep through the draft\'s speaker output; writes no key' },
+  { tab: 'Sound', control: 'Play Test Tone', keys: [], none: 'plays a voice through the draft\'s speaker output; writes no key' },
   { tab: 'Sound', control: 'Sound in recordings', keys: [], none: 'a note; writes no key' },
   { tab: 'Motion & Doorbell', control: 'Motion sensor', keys: ['motion'], by: ['motion.motion'] },
   { tab: 'Motion & Doorbell', control: 'Doorbell', keys: ['doorbell'], by: ['motion.doorbell'] },

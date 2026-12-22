@@ -92,7 +92,7 @@ In the preview, What HomeKit gets shows the converted H.264, unless the camera i
 - **Talk back through the camera's speaker** (Experimental), with the **Camera speaker** it talks through:
   - **ONVIF camera**, **TP-Link**, **TP-Link, older firmware (port 8800)** and **Hikvision**: the plugin talks to the camera's speaker itself. A line says where it talks and whose sign-in it uses, the stream address's or the ONVIF link's, without showing the password. **Use another address or sign-in** takes the speaker's own host, port, user name and password, for a stream that comes through a recorder or a relay, and for Hikvision the two-way audio channel and HTTPS. Turning talking back on picks ONVIF camera for a camera linked to ONVIF.
   - **Other (FFmpeg output)**: the **Speaker output** sends sound from the Home app to the camera as FFmpeg output options. They differ by brand; **Start from a template** offers RTP with G.711 and the Mobotix pager. A speaker output that sends to a TP-Link or Hikvision camera through a script gets a button that switches to the built-in type, keeping only the host and sign-in that differ from the stream address's.
-  - **PLAY TEST TONE** plays a 2-second beep through the camera speaker, as set on the page.
+  - **PLAY TEST TONE** plays a voice through the camera speaker, as set on the page: "Mic check, 1, 2, 3", and "Testing, testing, 1, 2, 3" the next time.
 
 **Motion & Doorbell**
 
@@ -154,7 +154,7 @@ A preview never changes the tiers. When the streams checked differ from them, **
 
 - **TEST SNAPSHOT**, beside the preview and on the Snapshots tab: takes a snapshot with the settings on the page, saved or not.
 - **TEST SOUND**, on the Sound tab: starts the preview and shows the sound level.
-- **PLAY TEST TONE**, on the Sound tab: plays a 2-second beep through the camera speaker or the speaker output, saved or not.
+- **PLAY TEST TONE**, on the Sound tab: plays a voice through the camera speaker or the speaker output, saved or not. It says "Mic check, 1, 2, 3" and "Testing, testing, 1, 2, 3" in turn, so that you can tell a second press from the first.
 - **SEND TEST MOTION** and **RING TEST DOORBELL**, on the Motion & Doorbell tab: send the event to the running plugin, through its HTTP server on this computer or its MQTT broker.
 - **SEND TO HOMEKIT**, in Choose Events…: sends the chosen trigger's event to the running plugin in the same way.
 - **TEST CONNECTION**, under MQTT in Plugin Settings: connects to the broker once with the settings on the page, saved or not.

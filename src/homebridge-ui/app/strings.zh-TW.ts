@@ -252,10 +252,10 @@ export const zhTW: Translation = {
     fromScript: brand => `這個揚聲器輸出透過指令碼把聲音送到 ${brand} 攝影機。外掛程式現在可以直接對講，不需要指令碼。`,
     useBuiltIn: label => `改用「${label}」`,
     testTone: '播放測試音',
-    testToneHint: '透過上方的揚聲器輸出播放 2 秒嗶聲，不論是否已儲存。',
-    testToneSpeakerHint: '依上方設定，透過攝影機的揚聲器播放 2 秒嗶聲，不論是否已儲存。',
+    testToneHint: '透過上方的揚聲器輸出播放人聲「Mic check, 1, 2, 3」，下一次則是「Testing, testing, 1, 2, 3」，不論是否已儲存。',
+    testToneSpeakerHint: '依上方設定，透過攝影機的揚聲器播放人聲「Mic check, 1, 2, 3」，下一次則是「Testing, testing, 1, 2, 3」，不論是否已儲存。',
     tonePlaying: '正在播放測試音……',
-    toneSent: '已送出，攝影機應該會發出嗶聲。',
+    toneSent: '已送出，攝影機應該會發出人聲。',
     toneFailed: {
       'no-target': () => '請先輸入揚聲器輸出。',
       'busy': () => '測試音仍在播放，請稍後再試。',

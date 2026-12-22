@@ -1,14 +1,16 @@
 /**
- * Play Test Tone: FFmpeg makes a 2-second beep and sends it out through the draft's speaker output,
- * the same returnAudioTarget that carries the Home app's voice, or, for a camera the plugin talks
- * to itself, to the camera's speaker, opened as a live view opens it. It tests the way out to the
- * camera; the way in from HomeKit is fixed code. One tone at a time, and none outlives the server.
+ * Play Test Tone: FFmpeg sends a recorded voice out through the draft's speaker output, the same
+ * returnAudioTarget that carries the Home app's voice, or, for a camera the plugin talks to itself,
+ * to the camera's speaker, opened as a live view opens it. It tests the way out to the camera; the
+ * way in from HomeKit is fixed code. One tone at a time, and none outlives the server.
  */
 import type { Buffer } from 'node:buffer'
 
 import type { TalkbackTarget, TalkbackType } from '../../config/talkback.js'
 import type { TalkbackSink } from '../../talkback/sink.js'
 import type { TestToneAnswer } from '../protocol.js'
+
+import { fileURLToPath } from 'node:url'
 
 import { talkbackRoute } from '../../config/talkback.js'
 import { TEST_TONE_SECONDS, testTone, testToneG711 } from '../../ffmpeg/args.js'
@@ -18,13 +20,20 @@ import { openTalkback } from '../../talkback/open.js'
 import { TalkbackFailure } from '../../talkback/sink.js'
 import { hostPort } from '../../talkback/socket.js'
 
+/**
+ * What the voice says, one after the other: "Mic check, 1, 2, 3." and "Testing, testing, 1, 2, 3."
+ * Two, so that a second press is heard as its own. The build copies the recordings with the page's
+ * other files.
+ */
+export const RECORDINGS = ['mic-check.wav', 'testing.wav'].map(name => fileURLToPath(new URL(`../public/sounds/${name}`, import.meta.url)))
+
 /** A line FFmpeg writes with `-loglevel level` about an error. */
 const ERROR_LINE = /\[(?:error|fatal)\]/
 
 /** Longer is not speaker output, or an address, anyone types. */
 const MAX_TARGET = 2000
 
-/** How long FFmpeg gets beyond the tone itself, to start and to reach the camera. */
+/** How long FFmpeg gets beyond the recording itself, to start and to reach the camera. */
 export const TEST_TONE_SLACK_MS = 8000
 
 export interface TestToneOptions {
@@ -64,6 +73,8 @@ function draftCamera(body: Record<string, unknown>): Parameters<typeof talkbackR
 
 export class TestToneService {
   private busy = false
+  /** How many times the voice went out: the next recording follows from it. */
+  private played = 0
   private playing?: FfmpegRun
   private speaker?: TalkbackSink
   private closed = false
@@ -83,17 +94,23 @@ export class TestToneService {
       return { ok: false, kind: 'busy' }
     }
     this.busy = true
+    const recording = RECORDINGS[this.played % RECORDINGS.length]!
     try {
-      return route.way === 'ffmpeg'
-        ? await this.throughFfmpeg(testTone({ source: '', returnAudioTarget: route.options }))
-        : await this.throughSpeaker(route.target)
+      const answer = route.way === 'ffmpeg'
+        ? await this.throughFfmpeg(testTone({ source: '', returnAudioTarget: route.options }, recording))
+        : await this.throughSpeaker(route.target, recording)
+      // One that did not go out was not heard: the next press says it again.
+      if (answer.ok) {
+        this.played++
+      }
+      return answer
     } finally {
       this.busy = false
     }
   }
 
-  /** The tone through the camera's speaker, which is let go however it ends. */
-  private async throughSpeaker(target: TalkbackTarget): Promise<TestToneAnswer> {
+  /** The recording through the camera's speaker, which is let go however it ends. */
+  private async throughSpeaker(target: TalkbackTarget, recording: string): Promise<TestToneAnswer> {
     const speaker = target.type
     const at = hostPort(target.host, target.port)
     let lost: TalkbackFailure | undefined
@@ -118,7 +135,7 @@ export class TestToneService {
       if (this.closed) {
         return { ok: false, kind: 'timeout', message: at, speaker }
       }
-      const answer = await this.throughFfmpeg(testToneG711(sink.codec), chunk => sink.write(chunk))
+      const answer = await this.throughFfmpeg(testToneG711(sink.codec, recording), chunk => sink.write(chunk))
       if (lost) {
         return lost.kind === 'auth' || lost.kind === 'unsupported'
           ? { ok: false, kind: lost.kind, speaker }
@@ -131,7 +148,7 @@ export class TestToneService {
     }
   }
 
-  /** FFmpeg makes the tone and sends it out, or writes it to `onStdout`. */
+  /** FFmpeg plays the recording and sends it out, or writes it to `onStdout`. */
   private async throughFfmpeg(args: Array<string>, onStdout?: (chunk: Buffer) => void): Promise<TestToneAnswer> {
     let firstError: string | undefined
     let lastLine: string | undefined
