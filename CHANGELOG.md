@@ -66,6 +66,7 @@ All notable changes to this project will be documented in this file. This projec
 * a recording that starts just after the last one no longer comes out empty: some cameras refuse a new connection while the old one is still closing, and the plugin killed the last recording's FFmpeg before it could say goodbye to the camera. It now gets up to a second to leave, and a recording that still gets no video asks the camera once more, a second later
 * a camera whose video keeps arriving with parts missing, as over a network that loses packets, gets one line in the log after the third such recording or live view when its RTSP stream comes over UDP: it says to choose TCP, which sends lost packets again
 
+* Plugin Settings offers a name for a child bridge that has none: Homebridge then names it after the plugin's package, which starts with an @, and warned in the log at each start that the Home app may not take it
 ### Documentation
 
 * troubleshooting explains the start-up line about the FFmpeg that comes with the plugin, and how to install it with npm 12

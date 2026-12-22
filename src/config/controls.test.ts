@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 
 import { parseEncoders } from '../ffmpeg/probe.js'
-import { blockOf, CONTROLS, hevcEncoders, PLUGIN_CONTROLS, speakerOf, unknownSettings, useBuiltInTalkback } from './controls.js'
+import { blockOf, childBridgeUnnamed, CONTROLS, hevcEncoders, PLUGIN_CONTROLS, speakerOf, unknownSettings, useBuiltInTalkback } from './controls.js'
 import { controlCameras as cameras, controlBlocks } from './controls.test.helper.js'
 import { changes } from './diff.js'
 import { cameraList, exportConfig, loadConfig, NEW_BLOCK } from './patch.js'
@@ -118,6 +118,15 @@ describe('the plugin\'s own settings, over the block of every shared config and 
     expect(PLUGIN_CONTROLS['settings.localhttp'].write(draft, 0, false)).toBe(draft)
     expect(PLUGIN_CONTROLS['settings.name'].write(draft, 0, 'Camera FFmpeg')).toBe(draft)
     expect(blockOf(PLUGIN_CONTROLS['settings.http'].write(draft, 0, true))).toEqual({ platform: 'Camera-ffmpeg', cameras: [], porthttp: 8080 })
+  })
+
+  it('writes the default name for a child bridge that has none, as Homebridge would take the package\'s', () => {
+    const block = { platform: 'Camera-ffmpeg', cameras: [], _bridge: { username: '0E:11:22:33:44:55' } }
+    expect(childBridgeUnnamed(block)).toBe(true)
+    expect(blockOf(PLUGIN_CONTROLS['settings.name'].write(loadConfig([block]), 0, 'Camera FFmpeg'))).toEqual({ ...block, name: 'Camera FFmpeg' })
+    for (const named of [{ ...block, name: 'Cameras' }, { ...block, _bridge: { name: 'Cameras' } }, { platform: 'Camera-ffmpeg', cameras: [] }]) {
+      expect(childBridgeUnnamed(named)).toBe(false)
+    }
   })
 
   it('leaves the block of a fresh install unwritten when the change is undone', () => {

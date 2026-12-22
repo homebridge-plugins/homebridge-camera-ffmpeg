@@ -1074,6 +1074,8 @@ export const snapshotText = {
   },
   signedIn: (scheme: 'basic' | 'digest') => `signed in with ${scheme === 'digest' ? 'Digest' : 'Basic'}`,
   handedOver: 'Not the camera\'s own snapshot, so FFmpeg fetched it, as the plugin then does:',
+  childBridgeUnnamed: 'It has no name, so Homebridge gives it the plugin\'s package name, and the log warns at each start that the Home app may not take it.',
+  nameChildBridge: (name: string) => `Name it ${name}`,
   fellBack: 'A frame of the video, as the plugin takes while the camera\'s picture address cannot be used:',
 }
 

@@ -1005,6 +1005,8 @@ export const zhTW: Translation = {
     signedIn: scheme => `以 ${scheme === 'digest' ? 'Digest' : 'Basic'} 登入`,
     handedOver: '這不是攝影機自己的快照，因此由 FFmpeg 取得，外掛程式之後也會這樣做：',
     fellBack: '改用視訊的一格畫面，攝影機的影像網址無法使用時，外掛程式也是如此：',
+    childBridgeUnnamed: '子橋接器沒有名稱，Homebridge 因此使用外掛程式的套件名稱，並在每次啟動時於日誌中警告「家庭」App 可能無法接受。',
+    nameChildBridge: name => `命名為 ${name}`,
   },
 
   previewText: {

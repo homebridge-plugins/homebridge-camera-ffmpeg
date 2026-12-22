@@ -40,6 +40,14 @@ describe('plugin Settings', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
+  it('offers a name for a child bridge that has none', async () => {
+    await open([{ platform: 'Camera-ffmpeg', cameras: [CAMERA], _bridge: { username: '0E:11:22:33:44:55' } }])
+    expect(page.root.textContent).toContain(t.childBridgeUnnamed)
+    await page.click(page.button(t.nameChildBridge('Camera FFmpeg'))!)
+    expect(block().name).toBe('Camera FFmpeg')
+    expect(page.root.textContent).not.toContain(t.childBridgeUnnamed)
+  })
+
   it('leaves a block saved by the classic form as it is, every switch written', async () => {
     const saved = { name: 'Camera FFmpeg', porthttp: 8080, localhttp: false, mqtt: '127.0.0.1', tlsmqtt: false, cameras: [{ ...CAMERA, onvif: { events: false } }], platform: 'Camera-ffmpeg', _bridge: { username: '0E:11:22:33:44:55', port: 51999 } }
     await open([saved])

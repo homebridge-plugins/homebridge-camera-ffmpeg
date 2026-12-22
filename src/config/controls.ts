@@ -899,13 +899,25 @@ function eventsOverHttp(): Control<boolean> {
   }, inBlock)
 }
 
-/** The plugin's name in the Homebridge log; empty text, or the default, writes no key. */
+/**
+ * Whether the plugin runs on a child bridge that has no name: Homebridge then takes the package's,
+ * which starts with an @, and HAP-NodeJS warns of it at each start.
+ */
+export function childBridgeUnnamed(block: unknown): boolean {
+  const bridge = valueIn(block, ['_bridge'])
+  return typeof bridge === 'object' && bridge !== null && !valueIn(block, ['_bridge', 'name']) && !valueIn(block, ['name'])
+}
+
+/**
+ * The plugin's name in the Homebridge log; empty text writes no key, nor does the default, unless
+ * it names a child bridge.
+ */
 function platformName(): Control<string> {
   const path: ConfigPath = ['name']
   const control = text(path, 'Cameras', inBlock)
   return owned({
     ...control,
-    write: (draft, _index, value) => setValue(draft, path, value === '' ? undefined : value, { defaultValue: NEW_BLOCK.name }),
+    write: (draft, _index, value) => setValue(draft, path, value === '' ? undefined : value, childBridgeUnnamed(draft.blocks[0]) ? {} : { defaultValue: NEW_BLOCK.name }),
   }, inBlock)
 }
 

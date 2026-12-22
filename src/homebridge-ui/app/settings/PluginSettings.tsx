@@ -8,8 +8,8 @@ import type { TabId } from '../strings.js'
 
 import { useId, useRef } from 'preact/hooks'
 
-import { blockOf, PLUGIN_CONTROLS, valueIn } from '../../../config/controls.js'
-import { cameraList } from '../../../config/patch.js'
+import { blockOf, childBridgeUnnamed, PLUGIN_CONTROLS, valueIn } from '../../../config/controls.js'
+import { cameraList, NEW_BLOCK } from '../../../config/patch.js'
 import { ChipBar } from '../editor/ChipBar.js'
 import { Collapsible, SettingRow, SwitchRow, TextField, wholeNumber } from '../editor/rows.js'
 import { Icon } from '../icons.js'
@@ -241,7 +241,16 @@ export function PluginSettings({ store, host, onList, onOpen, onAdd }: {
 
       <Section title={t.bridge}>
         {typeof bridge === 'object' && bridge !== null
-          ? <SettingRow wide label={t.childBridge} hint={t.childBridgeHint} />
+          ? (
+              <SettingRow wide label={t.childBridge} hint={t.childBridgeHint}>
+                {childBridgeUnnamed(block) && (
+                  <>
+                    <div class="cf-info-line">{t.childBridgeUnnamed}</div>
+                    <button type="button" class="btn btn-control cf-button cf-small-button" onClick={() => store.edit(next => control('settings.name').write(next, 0, NEW_BLOCK.name))}>{t.nameChildBridge(NEW_BLOCK.name)}</button>
+                  </>
+                )}
+              </SettingRow>
+            )
           : <SettingRow wide label={t.mainBridge} hint={t.mainBridgeHint} />}
       </Section>
 
