@@ -396,6 +396,17 @@ describe('events', () => {
     expect(await heard).toHaveLength(1)
   })
 
+  it('keeps to the camera it signed in to, whatever host the pull point names', async () => {
+    const fake = await device({ events: [MOTION], pullPointHost: 'elsewhere.invalid' })
+    const subscription = await (await signIn(fake)).subscribe(60_000)
+    fake.emit({ topic: MOTION, data: { IsMotion: 'true' } })
+    expect(await subscription.pull(1000, 10)).toHaveLength(1)
+    await subscription.synchronize()
+    expect(await subscription.renew(60_000)).toBe(60_000)
+    await subscription.unsubscribe()
+    expect(fake.pullPoints()).toBe(0)
+  })
+
   it('repeats the current states when asked', async () => {
     const fake = await device({ events: [MOTION] })
     fake.emit({ topic: MOTION, data: { IsMotion: 'true' } })

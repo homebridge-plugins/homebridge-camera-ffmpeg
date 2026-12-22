@@ -241,6 +241,27 @@ function eventMessage(notification: NotificationMessage): CameraEventMessage | u
   return { topic, ...(time && { time }), ...(operation && { operation }), source: items(message?.source), data: items(message?.data) }
 }
 
+/**
+ * The address of a pull point at the camera the plugin signed in to, with the port and path it
+ * gave. A camera behind NAT names a host that cannot be reached; and the signed-in requests go
+ * to no other device, whatever the answer says.
+ */
+function atCamera(given: unknown, camera: URL): string {
+  let address: URL
+  try {
+    address = new URL(text(given).trim())
+  } catch {
+    throw new OnvifFailure('refused', 'The camera gave no address for its events.')
+  }
+  if (address.protocol !== 'http:' && address.protocol !== 'https:') {
+    throw new OnvifFailure('refused', 'The camera gave no web address for its events.')
+  }
+  address.hostname = camera.hostname
+  address.username = ''
+  address.password = ''
+  return address.href
+}
+
 class AdapterSubscription implements OnvifSubscription {
   /** The package's pull point object, used only for its single calls: its own loop never starts. */
   private readonly puller: Subscription
@@ -360,6 +381,8 @@ class AdapterConnection implements OnvifConnection {
     }
     try {
       const created = await this.onvif.events.createPullPointSubscription({ initialTerminationTime: lifetimeMs })
+      const reference = created.subscriptionReference as { address?: unknown } | undefined
+      created.subscriptionReference = { ...reference, address: atCamera(reference?.address, this.url) } as typeof created.subscriptionReference
       return new AdapterSubscription(this.onvif, this.url, created, between(created.currentTime, created.terminationTime) ?? lifetimeMs)
     } catch (error) {
       throw failure(error, this.url, 'an event subscription')

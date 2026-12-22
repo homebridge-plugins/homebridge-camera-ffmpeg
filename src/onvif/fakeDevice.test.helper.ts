@@ -75,6 +75,8 @@ export interface FakeDeviceOptions {
   cutPullsAfterMs?: number
   /** Answers the head of a PullMessages at once, and the rest when there is an event, as some cameras do. */
   pullHeadFirst?: boolean
+  /** The host the camera puts in the address of a pull point, if not the one it was reached at. */
+  pullPointHost?: string
   /** The port of the device service; any free one by default. */
   port?: number
   /** The ports the stream and snapshot addresses name: 554 and 80 by default. */
@@ -310,7 +312,7 @@ export async function startFakeDevice(options: FakeDeviceOptions = {}): Promise<
         const id = nextPullPoint++
         const ends = time.getTime() + (options.grantedLifetimeMs ?? durationMs(element(xml, 'InitialTerminationTime')) ?? 60_000)
         pullPoints.set(id, { ends, queue: [] })
-        return envelope(`<tev:CreatePullPointSubscriptionResponse><tev:SubscriptionReference><wsa:Address>${base}/onvif/Subscription?Idx=${id}</wsa:Address></tev:SubscriptionReference>`
+        return envelope(`<tev:CreatePullPointSubscriptionResponse><tev:SubscriptionReference><wsa:Address>${options.pullPointHost ? base.replace('127.0.0.1', options.pullPointHost) : base}/onvif/Subscription?Idx=${id}</wsa:Address></tev:SubscriptionReference>`
           + `<wsnt:CurrentTime>${time.toISOString()}</wsnt:CurrentTime><wsnt:TerminationTime>${new Date(ends).toISOString()}</wsnt:TerminationTime></tev:CreatePullPointSubscriptionResponse>`)
       }
       case 'Renew': {
