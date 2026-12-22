@@ -77,6 +77,8 @@ All notable changes to this project will be documented in this file. This projec
 * Refresh from Camera also offers the camera's new picture address when the settings have one; after the camera's IP address changed, it stayed at the old one and every snapshot came from the video
 * the preview and the view of a camera's events end, and say why, when the settings page loses its server; they stayed on Live and Listening
 * the settings page says which settings do nothing because of another one: turning the picture and forcing limits while the video is passed through, the doorbell on motion without a doorbell, and triggers without a sensor; it shows switches written as text, such as `"motion": "true"`, as the plugin reads them; and 1 second can be entered for Clear motion after
+* a motion sensor or doorbell switched on with text, such as `"motion": "true"`, takes the camera's ONVIF events; it was in HomeKit, but the plugin did not listen for them
+* the settings page shows AAC-ELD and Opus for a sound format the plugin does not know, where it showed no choice, and no longer says that FFmpeg options without an input work as before
 * on a phone, a camera's settings start on the settings page's first screen, and no line runs out of it
 * while the settings page listens to a camera's events, it no longer writes a line into the Homebridge log every 5 seconds
 * the settings page says to open the settings again when the Homebridge UI no longer serves its files, 30 minutes after it last asked for one; names the child bridge's settings as the Homebridge UI does; and is clearer in Traditional Chinese

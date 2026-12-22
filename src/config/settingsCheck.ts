@@ -102,7 +102,7 @@ function listensForMotion(camera: unknown): boolean {
   const topics = valueIn(camera, ['onvif', 'motion', 'topics'])
   return cameraLink(valueIn(camera, ['onvif'])) !== undefined
     && valueIn(camera, ['onvif', 'events']) === true
-    && valueIn(camera, ['motion']) === true
+    && isOn(camera, ['motion'])
     && !(Array.isArray(topics) && topics.length === 0)
 }
 

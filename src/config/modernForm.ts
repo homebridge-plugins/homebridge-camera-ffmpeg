@@ -276,7 +276,7 @@ export function modernPlan(camera: unknown): ModernPlan {
     refusal = 'needsHevc'
   } else if (tiers.length === 0) {
     refusal = 'noUsableTier'
-  } else if (!isObject(camera) || (camera.motion !== true && camera.doorbell !== true)) {
+  } else if (!isObject(camera) || (!camera.motion && !camera.doorbell)) {
     refusal = 'noTrigger'
   }
   return { tiers, problems, refusal }

@@ -52,7 +52,7 @@ function section(value: unknown): Record<string, unknown> {
  */
 export function wantsOnvifEvents(camera: OnvifEventsCamera): boolean {
   const onvif = section(camera.onvif)
-  return onvif.events === true && typeof onvif.address === 'string' && onvif.address.trim() !== '' && (camera.motion === true || camera.doorbell === true)
+  return onvif.events === true && typeof onvif.address === 'string' && onvif.address.trim() !== '' && Boolean(camera.motion || camera.doorbell)
 }
 
 export interface OnvifEventSourceOptions {
@@ -135,7 +135,7 @@ export class OnvifEventSource implements EventSource {
   private warnAboutStatus(): void {
     const { camera, events, log } = this.options
     for (const kind of ['motion', 'doorbell'] as const) {
-      const topics = camera[kind] === true ? (this.picked[kind] ?? []).filter(rule => isStatusTopic(rule.topic)).map(rule => rule.topic) : []
+      const topics = camera[kind] ? (this.picked[kind] ?? []).filter(rule => isStatusTopic(rule.topic)).map(rule => rule.topic) : []
       if (topics.length > 0) {
         log.warn(`onvif.${kind}.topics counts ${[...new Set(topics)].join(' and ')} as ${kind === 'motion' ? 'motion' : 'a press of the doorbell'}. That event says how the camera is doing, not what it sees, and some cameras send it every minute. Take it out on the settings page, under Motion & Doorbell.`, events.name)
       }
@@ -150,8 +150,8 @@ export class OnvifEventSource implements EventSource {
   private rulesFor(offered: ReadonlyArray<string>): { motion?: Array<OnvifTopicRule>, doorbell?: Array<OnvifTopicRule> } {
     const camera = this.options.camera
     return {
-      ...(camera.motion === true && { motion: this.picked.motion ?? autoRules('motion', offered) }),
-      ...(camera.doorbell === true && { doorbell: this.picked.doorbell ?? autoRules('doorbell', offered) }),
+      ...(camera.motion && { motion: this.picked.motion ?? autoRules('motion', offered) }),
+      ...(camera.doorbell && { doorbell: this.picked.doorbell ?? autoRules('doorbell', offered) }),
     }
   }
 
