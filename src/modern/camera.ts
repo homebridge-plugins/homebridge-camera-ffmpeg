@@ -64,6 +64,18 @@ export function smallStreamFor(videoConfig: VideoConfig, tiers: ReadonlyArray<Pl
   return small && tiers.some(tier => tier.stream === 'subSource' && tier.width >= width && tier.height >= height) ? small : undefined
 }
 
+/**
+ * Whether a snapshot can come from a keyframe of `width` x `height`, as HAP-NodeJS names its size
+ * and not its tier. Always for a camera whose snapshots have no video filters. Those are written for
+ * `source`'s picture, as for {@link smallStreamFor}: with them, only a keyframe the size of a tier of
+ * `source` will do, where a tier of `subSource` could have sent it.
+ */
+export function keyframeFits(videoConfig: VideoConfig, tiers: ReadonlyArray<PlannedTier>, width: number, height: number): boolean {
+  return !softwareVideoFilters(videoConfig.videoFilter)
+    || tiers.every(tier => tier.stream === 'source')
+    || tiers.some(tier => tier.stream === 'source' && tier.width === width && tier.height === height)
+}
+
 /** The video sensor's UUID: from the accessory's, so it stays the same across restarts. */
 export function sensorUUID(hap: ModernHap, accessoryUUID: string): string {
   return hap.uuid.generate(`${accessoryUUID}:main`)
@@ -331,7 +343,7 @@ export class ModernCamera {
   }
 
   private asSnapshotKeyframe(keyframe: CameraKeyframe | undefined): SnapshotKeyframe | undefined {
-    if (!keyframe) {
+    if (!keyframe || !keyframeFits(this.videoConfig, this.options.tiers, keyframe.width, keyframe.height)) {
       return undefined
     }
     // HAP-NodeJS hands the same movie while the keyframe is the newest: one key for each.
