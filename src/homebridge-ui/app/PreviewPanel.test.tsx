@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PREVIEW_EVENT, PREVIEW_PATHS } from '../protocol.js'
 import { connectHost } from './host.js'
 import { previewedConfig, PreviewPanel } from './PreviewPanel.js'
+import { previewText } from './strings.js'
 
 class FakeWorker extends EventTarget {
   postMessage(message: ToWorker): void {
@@ -105,7 +106,22 @@ describe('the preview panel', () => {
     await show()
     expect(message()).toContain('Opens one connection to the camera for up to 60 seconds.')
     expect(requests).toEqual([])
-    expect([...root.querySelectorAll('dd')].map(dd => dd.textContent)).toEqual(['—', '—', '—', '—', '—', '—', '—'])
+    // There is nothing to say about a preview that has not run.
+    expect(root.querySelector('.cf-stats')).toBeNull()
+    await play()
+    expect(root.querySelectorAll('dd')).toHaveLength(7)
+  })
+
+  it('folds its options away on a phone, behind a button', async () => {
+    await show()
+    const fold = button(previewText.options)!
+    // The style sheet hides both on a phone while the class is there, and the button elsewhere.
+    const folded = (): Array<boolean> => [...root.querySelectorAll('.cf-preview-options, .cf-snapshot')].map(part => part.parentElement!.classList.contains('cf-preview-folded'))
+    expect(fold.getAttribute('aria-expanded')).toBe('false')
+    expect(folded()).toEqual([true, true])
+    await act(() => fold.click())
+    expect(fold.getAttribute('aria-expanded')).toBe('true')
+    expect(folded()).toEqual([false, false])
   })
 
   it('says it is connecting, and plays with the player\'s name and time left', async () => {

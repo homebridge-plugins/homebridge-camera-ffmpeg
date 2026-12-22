@@ -150,6 +150,8 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, onBitrate,
   const video = useRef<HTMLVideoElement>(null)
   const output = useRef<HTMLPreElement>(null)
   const [player, setPlayer] = useState<PreviewPlayer>()
+  // On a phone, whether its options show; a wider page always shows them.
+  const [unfolded, setUnfolded] = useState(false)
   const [mode, setMode] = useState<PreviewMode>(initialMode)
   const [simulate, setSimulate] = useState<PreviewSimulation>('phone')
   const [chosenStream, setChosenStream] = useState<PreviewedStream>('source')
@@ -415,7 +417,11 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, onBitrate,
         {overlay}
         {showOutput && failure && <pre ref={output} class="cf-preview-output">{(failure.output ?? []).slice(-OUTPUT_LINES).join('\n')}</pre>}
       </div>
-      <div class="cf-preview-side">
+      <div class={`cf-preview-side${unfolded ? '' : ' cf-preview-folded'}`}>
+        <button type="button" class="cf-preview-fold" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)}>
+          <Icon name={unfolded ? 'chevronDown' : 'chevronRight'} />
+          {previewText.options}
+        </button>
         <fieldset class="cf-preview-options">
           <legend class="cf-hidden">{previewText.mode}</legend>
           {(['homekit', 'camera'] as const).map(value => (
@@ -453,17 +459,19 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, onBitrate,
             </label>
           )}
         </fieldset>
-        <dl class="cf-stats">
-          {rows.map(row => (
-            <div class="cf-stat" key={row.label}>
-              <dt>{row.label}</dt>
-              <dd>
-                <span class={row.warning ? 'cf-stat-warning' : undefined}>{row.value}</span>
-                {row.warning && <div class="cf-stat-warning-text" role="status">{row.warning}</div>}
-              </dd>
-            </div>
-          ))}
-        </dl>
+        {(running || player?.stats.value) && (
+          <dl class="cf-stats">
+            {rows.map(row => (
+              <div class="cf-stat" key={row.label}>
+                <dt>{row.label}</dt>
+                <dd>
+                  <span class={row.warning ? 'cf-stat-warning' : undefined}>{row.value}</span>
+                  {row.warning && <div class="cf-stat-warning-text" role="status">{row.warning}</div>}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
         <SnapshotTest host={host} camera={camera} />
       </div>
     </div>

@@ -994,6 +994,7 @@ export const zhTW: Translation = {
   },
 
   previewText: {
+    options: '預覽選項與測試快照',
     start: '開始預覽',
     startHint: '與攝影機建立一條連線，最長 60 秒。',
     loading: '正在載入視訊解碼器……',

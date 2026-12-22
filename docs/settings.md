@@ -37,9 +37,11 @@ Select a camera to open its page. The row of chips at the top switches between *
 - For a camera in [Modern](#homekit-camera-type), What HomeKit gets shows the camera's own H.265, main or small, as HomeKit gets it: nothing is converted, so there is no Simulate.
 - **Camera stream only** shows the camera's own stream, passed through, with nothing converted. For a camera with a small stream, **Stream** picks the **Main stream** or the **Small stream**. While it shows a stream as it is, the preview measures the stream's bitrate, which [HomeKit camera type](#homekit-camera-type) uses.
 
-Beside the picture, **Input** and **Input sound** describe what the camera sends, **Output** and **Encoder** what FFmpeg makes of it and how fast, **First picture** how long the first picture took, **Dropped** what was left out to keep up, and **Player** which player plays it, at what frame rate, and how long a picture takes from its arrival to the screen.
+Once a preview has started, figures show beside the picture: **Input** and **Input sound** describe what the camera sends, **Output** and **Encoder** what FFmpeg makes of it and how fast, **First picture** how long the first picture took, **Dropped** what was left out to keep up, and **Player** which player plays it, at what frame rate, and how long a picture takes from its arrival to the screen.
 
 A change to the camera's settings while the preview plays shows "Settings changed." with **RESTART PREVIEW**. When the preview fails, it says why and what to try, and **SHOW FFMPEG OUTPUT** shows FFmpeg's last lines, with passwords hidden. [Troubleshooting]({{ site.baseurl }}/troubleshooting/#the-settings-page) lists the messages.
+
+On a phone, **Preview options and test snapshot**, under the picture, opens these choices and TEST SNAPSHOT, so that the camera's settings show right below the preview.
 
 **TEST SNAPSHOT** takes a snapshot as HomeKit would get it, and shows the picture, how long it took, its size, and how it was fetched: directly from the camera, or from the picture address it gives through ONVIF, and how it signed in; by FFmpeg; or as a frame from the video stream.
 

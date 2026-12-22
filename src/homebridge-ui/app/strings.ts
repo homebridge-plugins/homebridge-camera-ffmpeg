@@ -1061,6 +1061,8 @@ export const snapshotText = {
 }
 
 export const previewText = {
+  /** The button that shows them on a phone. */
+  options: 'Preview options and test snapshot',
   start: 'Start Preview',
   startHint: 'Opens one connection to the camera for up to 60 seconds.',
   loading: 'Loading the video decoder…',

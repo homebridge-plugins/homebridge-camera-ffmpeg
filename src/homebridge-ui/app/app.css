@@ -647,6 +647,20 @@ video.cf-preview-canvas {
   border: 0;
 }
 
+/* Only a phone folds them. */
+.cf-preview-fold {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 14.4px;
+  text-align: left;
+}
+
 .cf-radio {
   display: flex;
   align-items: center;
@@ -2807,6 +2821,16 @@ video.cf-preview-canvas {
 
   .cf-row-switch .cf-row-label > label {
     display: block;
+  }
+
+  /* The camera's settings have to show below the picture: what else the preview has is folded. */
+  .cf-preview-fold {
+    display: flex;
+  }
+
+  .cf-preview-folded > .cf-preview-options,
+  .cf-preview-folded > .cf-snapshot {
+    display: none;
   }
 
   .cf-preview-options {
