@@ -32,7 +32,7 @@ describe('plugin Settings', () => {
   it('opens from the list and from a camera, and changes nothing by being opened', async () => {
     await open([{ platform: 'Camera-ffmpeg', cameras: [CAMERA] }])
     expect(page.root.querySelector('h5')?.textContent).toBe(t.title)
-    expect(page.root.textContent).toContain(t.mainBridge)
+    expect(page.root.textContent).toContain(t.mainBridge + t.mainBridgeHint)
     await page.open('Front Door')
     await page.click(page.root.querySelector<HTMLElement>(`[aria-label="${text.pluginSettings}"]`)!)
     expect(page.root.querySelector('h5')?.textContent).toBe(t.title)
@@ -43,7 +43,7 @@ describe('plugin Settings', () => {
   it('leaves a block saved by the classic form as it is, every switch written', async () => {
     const saved = { name: 'Camera FFmpeg', porthttp: 8080, localhttp: false, mqtt: '127.0.0.1', tlsmqtt: false, cameras: [{ ...CAMERA, onvif: { events: false } }], platform: 'Camera-ffmpeg', _bridge: { username: '0E:11:22:33:44:55', port: 51999 } }
     await open([saved])
-    expect(page.root.textContent).toContain(t.childBridge)
+    expect(page.root.textContent).toContain(t.childBridge + t.childBridgeHint)
     expect(switchFor(t.httpSwitch).checked).toBe(true)
     expect(switchFor(t.localOnly).checked).toBe(false)
     await page.click(switchFor(t.localOnly))

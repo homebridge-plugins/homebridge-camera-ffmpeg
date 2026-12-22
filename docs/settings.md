@@ -169,7 +169,7 @@ The gear in the row of chips, or **PLUGIN SETTINGS** beside ADD CAMERA above the
 - **Events over HTTP**: lets other devices trigger motion and the doorbell over HTTP, on the **Port** you set. **Only from this computer** accepts requests from this computer only. A **Token**, made with **GENERATE**, has to come with every request. Without either, the page warns that anyone on your network can trigger motion and the doorbell.
 - **MQTT**: the **Broker address**, **Port**, **Use TLS**, **Username** and **Password**, with **TEST CONNECTION**. Each camera's topics are on its Motion & Doorbell tab.
 - **FFmpeg**: the plugin comes with its own FFmpeg. **Use a different FFmpeg** takes the path to another one, such as a build with your graphics chip's encoder, and the page shows its version and which encoders it has: AAC-ELD and Opus for sound, the graphics chips for H.264, and the H.265 encoders, a graphics chip's or libx265 in software, or that it has none. The plugin converts no video to H.265: HomeKit's newer camera form, for iOS 27, takes the camera's own H.265 only.
-- **Bridge**: whether the plugin runs on its own child bridge or on the main bridge. Change this under Bridge Settings in the Homebridge UI.
+- **Bridge**: whether the plugin runs on its own child bridge or on the main bridge. Change this on the Plugins page of the Homebridge UI: **Child Bridge Config** in the plugin's menu, or **Set Up Child Bridge** for a plugin on the main bridge.
 - **More**: the plugin's **Name** in the Homebridge log.
 - **Help**: the version installed, the classic form, and Share a Working Configuration.
 

@@ -240,7 +240,9 @@ export function PluginSettings({ store, host, onList, onOpen, onAdd }: {
       </Section>
 
       <Section title={t.bridge}>
-        <SettingRow wide label={typeof bridge === 'object' && bridge !== null ? t.childBridge : t.mainBridge} hint={t.bridgeHint} />
+        {typeof bridge === 'object' && bridge !== null
+          ? <SettingRow wide label={t.childBridge} hint={t.childBridgeHint} />
+          : <SettingRow wide label={t.mainBridge} hint={t.mainBridgeHint} />}
       </Section>
 
       <Collapsible title={t.more}>

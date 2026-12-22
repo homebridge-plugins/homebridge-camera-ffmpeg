@@ -1031,7 +1031,9 @@ export const settingsText = {
   bridge: 'Bridge',
   childBridge: 'Runs on its own child bridge',
   mainBridge: 'Runs on the main bridge',
-  bridgeHint: 'Change this under Bridge Settings in Homebridge UI.',
+  // The names the Homebridge UI gives them.
+  childBridgeHint: 'To change it, select Child Bridge Config in the plugin\'s menu on the Plugins page of the Homebridge UI.',
+  mainBridgeHint: 'To give it a child bridge, select Set Up Child Bridge by the plugin on the Plugins page of the Homebridge UI.',
   more: 'More',
   name: 'Name',
   nameHint: 'The plugin\'s name in the Homebridge log.',
