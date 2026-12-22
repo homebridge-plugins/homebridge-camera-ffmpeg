@@ -440,7 +440,9 @@ export const onvifEventsText = {
   repeated: (count: number) => `\u00D7${count}`,
   would: {
     motionOn: 'Motion on',
+    motionOnFor: (seconds: number) => `Motion on for ${seconds} s`,
     motionOff: 'Motion off',
+    motionGoesOn: 'Motion goes on (another event started it too)',
     timerEnds: 'Ignored (the timer ends motion)',
     repeatedState: 'Ignored (a repeated state)',
     doorbell: 'Doorbell rings',

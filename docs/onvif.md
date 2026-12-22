@@ -92,6 +92,8 @@ HomeKit needs to hear when motion ends, and cameras differ: some report when mot
 
 With Automatically, a camera shows that it reports when motion stops by sending a stop event that comes at least that many seconds after the motion began. A stop that comes sooner may be one sent after every start, so it does not count. The plugin then logs "The camera reports when motion stops: motion now ends when it says so.", and keeps this in `camera-ffmpeg/onvif-events.json` in the Homebridge storage folder. The Motion & Doorbell tab says whether the plugin has found it yet, and **RESET** makes the plugin start over at the next motion. Choose Events also shows the stop events it sees, how long after each start they came, and offers **USE THE CAMERA'S STOP EVENTS**.
 
+When several events count as motion, a stop event ends only what it is about: motion ends when the last event that started has stopped. An event that has no stop, such as a line crossing, keeps motion on for the seconds after the last motion event each time, also when the camera's stop events end the others.
+
 Motion never stays on for more than an hour without a stop event. When it comes to that, the plugin turns motion off and logs it; with Automatically, it also goes back to ending motion a set time after the last motion event.
 
 Clear motion after does not apply to motion from the camera's own detection.

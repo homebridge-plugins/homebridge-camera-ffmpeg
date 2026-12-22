@@ -223,7 +223,7 @@ export function EventsView({ store, host, index, onDone }: { store: Store, host:
   const rules = cameraRules(camera, offered)
   const end = CONTROLS['motion.onvif.end']
   const ends = end.read(camera)
-  const trusted = ends === 'camera' || (ends === 'auto' && proven)
+  const ending = { trusted: ends === 'camera' || (ends === 'auto' && proven), hold: CONTROLS['motion.onvif.hold'].read(camera) ?? 30 }
   const stops = stopTimes(events.map(({ event }) => event), rules)
 
   const stateLabel = phase === 'ended' || phase === 'confirm' ? t.state.stopped : t.state[phase]
@@ -277,7 +277,7 @@ export function EventsView({ store, host, index, onDone }: { store: Store, host:
       <EventLog
         events={events}
         rules={rules}
-        trusted={trusted}
+        ending={ending}
         askRefused={syncRefused}
         askStates={phase !== 'listening'
           ? undefined

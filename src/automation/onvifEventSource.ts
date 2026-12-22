@@ -17,8 +17,8 @@ import type { MotionEndMode, ProvenStore } from './motionEnd.js'
 
 import { hidePasswords } from '../config/secrets.js'
 import { EventLoop } from '../onvif/eventLoop.js'
-import { isPress, judgeEvent } from '../onvif/match.js'
-import { autoRules, configuredRules, isStatusTopic } from '../onvif/topics.js'
+import { eventOrigin, isPress, judgeEvent } from '../onvif/match.js'
+import { autoRules, configuredRules, isStatusTopic, normalizeTopic } from '../onvif/topics.js'
 import { DEFAULT_HOLD_SECONDS, MotionEnd } from './motionEnd.js'
 
 /** The doorbell rings once for presses closer together than this, as a button can bounce. */
@@ -185,10 +185,14 @@ export class OnvifEventSource implements EventSource {
     for (const message of messages) {
       const verdict = judgeEvent(message, this.rules)
       log.debug(`ONVIF event ${message.topic} ${message.operation ?? ''} ${message.data.map(item => `${item.name}=${item.value}`).join(' ')}`.trim(), events.name)
-      if (verdict.motion?.state === 'start' && !verdict.motion.initialized) {
-        this.motionEnd.start()
-      } else if (verdict.motion?.state === 'end') {
-        this.motionEnd.end(verdict.motion.initialized)
+      if (verdict.motion) {
+        const { state, stops, initialized } = verdict.motion
+        const event = { topic: normalizeTopic(message.topic), key: eventOrigin(message), stops }
+        if (state === 'start' && !initialized) {
+          this.motionEnd.start(event)
+        } else if (state === 'end') {
+          this.motionEnd.end(event, initialized)
+        }
       }
       if (verdict.doorbell && isPress(verdict.doorbell)) {
         const now = Date.now()

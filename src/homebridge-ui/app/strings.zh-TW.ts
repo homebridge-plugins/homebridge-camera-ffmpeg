@@ -402,7 +402,9 @@ export const zhTW: Translation = {
     repeated: count => `\u00D7${count}`,
     would: {
       motionOn: '動作開始',
+      motionOnFor: seconds => `動作持續 ${seconds} 秒`,
       motionOff: '動作結束',
+      motionGoesOn: '動作繼續（還有其他事件尚未結束）',
       timerEnds: '略過（由計時器結束動作）',
       repeatedState: '略過（重複的狀態）',
       doorbell: '門鈴響起',

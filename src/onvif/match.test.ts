@@ -3,7 +3,7 @@ import type { OnvifTopicRule } from './topics.js'
 
 import { describe, expect, it } from 'vitest'
 
-import { isPress, judgeEvent, matchRules, stateFor, topicMatches } from './match.js'
+import { eventOrigin, isPress, judgeEvent, matchRules, stateFor, topicMatches } from './match.js'
 import { autoRules, configuredRules, isStatusTopic, knownTopic, normalizeTopic } from './topics.js'
 
 function event(topic: string, data: Record<string, string> = {}, extra: Partial<CameraEventMessage> = {}): CameraEventMessage {
@@ -102,8 +102,24 @@ describe('matching an event', () => {
     expect(matchRules([rule], message)?.state).toBe(state)
   })
 
+  it('knows which events can have a stop: not a line crossing, nor a figure of the device\'s', () => {
+    const state = (message: CameraEventMessage): unknown => stateFor({ topic: message.topic }, message)
+    expect(state(event('tns1:RuleEngine/LineDetector/Crossed', { ObjectId: '7' }))).toEqual({ state: 'start', stops: false })
+    expect(state(event('tns1:RuleEngine/CellMotionDetector/Motion', { IsMotion: 'false' }))).toMatchObject({ state: 'end', stops: true })
+    // 0 and 1 are loads, not off and on.
+    expect(state(event('tns1:Monitoring/ProcessorUsage', { Value: '0' }))).toEqual({ state: 'start', stops: false })
+    expect(state(event('tns1:Monitoring/ProcessorUsage', { Value: '37' }))).toEqual({ state: 'start', stops: false })
+  })
+
+  it('tells one detector from another by topic and source, whatever the data', () => {
+    const cell = event('tns1:RuleEngine/CellMotionDetector/Motion', { IsMotion: 'true' })
+    expect(eventOrigin(cell)).toBe(eventOrigin(event('RuleEngine/tnsaxis:CellMotionDetector/Motion/', { IsMotion: 'false' })))
+    expect(eventOrigin(cell)).not.toBe(eventOrigin({ ...cell, source: [{ name: 'VideoSourceConfigurationToken', value: 'VideoSource_2' }] }))
+    expect(eventOrigin(cell)).not.toBe(eventOrigin(event('tns1:VideoSource/MotionAlarm')))
+  })
+
   it('names the item it read, and the first rule that matched', () => {
-    expect(stateFor(cell, event('tns1:RuleEngine/CellMotionDetector/Motion', { IsMotion: 'true' }))).toEqual({ state: 'start', item: 'IsMotion' })
+    expect(stateFor(cell, event('tns1:RuleEngine/CellMotionDetector/Motion', { IsMotion: 'true' }))).toEqual({ state: 'start', item: 'IsMotion', stops: true })
     expect(matchRules([{ topic: 'Other' }, cell, { topic: 'CellMotion', match: 'contains' }], event('tns1:RuleEngine/CellMotionDetector/Motion', { IsMotion: 'true' }))?.rule).toBe(1)
     expect(topicMatches({ topic: '' }, 'anything')).toBe(false)
   })

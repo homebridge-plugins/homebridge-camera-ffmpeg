@@ -174,6 +174,37 @@ describe('the camera\'s own detection', () => {
     expect(page.button(t.chooseEvents)).toBeDefined()
   })
 
+  it('says which stop leaves motion on, and how long an event without a stop keeps it', async () => {
+    const LINE = 'tns1:RuleEngine/LineDetector/Crossed'
+    const topics = [CELL, PEOPLE, LINE].map(topic => ({ topic: topic.slice(5) }))
+    await open('Porch', {}, [{ platform: 'Camera-ffmpeg', cameras: [{ ...PORCH, onvif: { ...PORCH.onvif, motion: { end: 'camera', hold: 20, topics } } }] }])
+    await listen()
+    await showLog()
+    const start = Date.now()
+    await send({ t: 'events', events: [
+      event(CELL, { IsMotion: 'true' }, start),
+      event(PEOPLE, { State: 'true' }, start + 1000),
+      event(CELL, { IsMotion: 'false' }, start + 5000),
+      event(PEOPLE, { State: 'false' }, start + 6000),
+      event(CELL, { IsMotion: 'true' }, start + 30_000),
+      event(LINE, { ObjectId: '7' }, start + 31_000),
+      event(CELL, { IsMotion: 'false' }, start + 32_000),
+      event(CELL, { IsMotion: 'true' }, start + 60_000),
+      event(CELL, { IsMotion: 'false' }, start + 61_000),
+    ] })
+    expect(rows().map(row => row.split(' | ')[2]).reverse()).toEqual([
+      t.would.motionOn,
+      t.would.motionOn,
+      t.would.motionGoesOn,
+      t.would.motionOff,
+      t.would.motionOn,
+      t.would.motionOnFor(20),
+      t.would.motionGoesOn,
+      t.would.motionOn,
+      t.would.motionOff,
+    ])
+  })
+
   it('turns a sensor on when an event is ticked for it, and says so', async () => {
     await open('Porch', {}, [{ platform: 'Camera-ffmpeg', cameras: [{ ...PORCH, motion: false, doorbell: false }] }])
     expect(page.root.textContent).toContain(t.needsSensor)
