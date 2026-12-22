@@ -21,6 +21,9 @@ import { eventOrigin, isPress, judgeEvent } from '../onvif/match.js'
 import { autoRules, configuredRules, isStatusTopic, normalizeTopic } from '../onvif/topics.js'
 import { DEFAULT_HOLD_SECONDS, DEFAULT_JOIN_SECONDS, MotionEnd } from './motionEnd.js'
 
+/** The most of an event the debug log shows; a camera can put anything in one. */
+const LOGGED_LENGTH = 1000
+
 /** The doorbell rings once for presses closer together than this, as a button can bounce. */
 const PRESS_GAP_MS = 5000
 
@@ -186,7 +189,7 @@ export class OnvifEventSource implements EventSource {
     const { events, log } = this.options
     for (const message of messages) {
       const verdict = judgeEvent(message, this.rules)
-      log.debug(`ONVIF event ${message.topic} ${message.operation ?? ''} ${message.data.map(item => `${item.name}=${item.value}`).join(' ')}`.trim(), events.name)
+      log.debug(`ONVIF event ${message.topic} ${message.operation ?? ''} ${message.data.map(item => `${item.name}=${item.value}`).join(' ')}`.trim().slice(0, LOGGED_LENGTH), events.name)
       if (verdict.motion) {
         const { state, stops, initialized } = verdict.motion
         const event = { topic: normalizeTopic(message.topic), key: eventOrigin(message), stops }

@@ -15,6 +15,15 @@ export function redactCredentials(message: string): string {
   return hidePasswords(message, '***').replace(SRTP_KEY, '$1***')
 }
 
+/**
+ * A message on one line, without control characters. Some of what is logged comes from the camera,
+ * such as the names of its events, and must not be able to write lines of its own.
+ */
+export function onOneLine(message: string): string {
+  // eslint-disable-next-line no-control-regex
+  return message.replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029]+/g, ' ')
+}
+
 export class Logger {
   private readonly log: Logging
   private readonly debugMode: boolean
@@ -30,7 +39,7 @@ export class Logger {
       formatted += `[${device}] `
     }
     formatted += message
-    return redactCredentials(formatted)
+    return redactCredentials(onOneLine(formatted))
   }
 
   public success(message: string, device?: string): void {
