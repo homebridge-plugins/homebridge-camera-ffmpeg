@@ -1048,7 +1048,6 @@ export const checkText = {
     stillRepeatsSource: 'Remove the Setting',
     limitsWithCopy: 'Remove the Limits',
     forceMaxWithoutLimit: 'Turn It Off',
-    firmwareFixed: 'Use What the Camera Reports',
   } as Partial<Record<SettingsNoteCode, string>>,
 } as const
 

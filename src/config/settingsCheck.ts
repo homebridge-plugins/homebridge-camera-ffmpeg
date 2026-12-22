@@ -143,10 +143,11 @@ export function settingsNotes(camera: unknown, issues: ReadonlyArray<CameraIssue
     notes.push({ code: 'analysisWithEvents', tab: 'motion' })
   }
 
-  // The other details of a camera stay what they are; this one changes with an update.
+  // The other details of a camera stay what they are; this one changes with an update. Whether the
+  // camera reports one is not known here, so the note leads to the Camera tab, which knows.
   const { firmwareRevision: firmware } = settingsDetails({ firmwareRevision: valueIn(camera, ['firmwareRevision']) })
   if (firmware !== undefined && cameraLink(valueIn(camera, ['onvif']))) {
-    notes.push({ code: 'firmwareFixed', tab: 'camera', detail: firmware, remove: [['firmwareRevision']] })
+    notes.push({ code: 'firmwareFixed', tab: 'camera', detail: firmware })
   }
   return notes
 }

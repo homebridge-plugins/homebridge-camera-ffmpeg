@@ -978,7 +978,6 @@ export const zhTW: Translation = {
       stillRepeatsSource: '移除這項設定',
       limitsWithCopy: '移除上限',
       forceMaxWithoutLimit: '關閉這項設定',
-      firmwareFixed: '使用攝影機回報的版本',
     },
   },
 

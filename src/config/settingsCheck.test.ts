@@ -122,10 +122,9 @@ describe('the check of a camera\'s settings', () => {
     expect(codes({ ...camera, videoConfig: { source: SOURCE } })).toEqual([])
   })
 
-  it('points at a firmware version that no longer follows a linked camera', () => {
+  it('points at a firmware version that no longer follows a linked camera, and does not take it out', () => {
     const camera = { manufacturer: 'Reolink', model: 'RLC-410W', firmwareRevision: '3.0.0', videoConfig: { source: SOURCE }, onvif: { address: LINK.address } }
-    expect(settingsNotes(camera)).toEqual([{ code: 'firmwareFixed', tab: 'camera', detail: '3.0.0', remove: [['firmwareRevision']] }])
-    expect(changed(camera, 'firmwareFixed')).toEqual({ manufacturer: 'Reolink', model: 'RLC-410W', videoConfig: { source: SOURCE }, onvif: { address: LINK.address } })
+    expect(settingsNotes(camera)).toEqual([{ code: 'firmwareFixed', tab: 'camera', detail: '3.0.0' }])
     // Without a link the plugin has only what is written here.
     expect(codes({ ...camera, onvif: undefined })).toEqual([])
     expect(codes({ ...camera, firmwareRevision: ' ' })).toEqual([])
