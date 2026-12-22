@@ -13,7 +13,8 @@
  * CAMERA_SNAPSHOT_WAIT, a picture from what runs already, the prebuffer or the feed, answers in its
  * place; without one the request goes on waiting for the camera, as a connection to its video costs
  * it more than the slow picture does, and only after CAMERA_SNAPSHOT_LIMIT the video is asked as
- * well. Its picture is sent as the camera gives it, or through one FFmpeg with `videoFilter` and the
+ * well. A request of the Homebridge UI, which gives up after 5 seconds, starts the feed before that,
+ * for its next ones. Its picture is sent as the camera gives it, or through one FFmpeg with `videoFilter` and the
  * size asked.
  *
  * The Homebridge UI's camera tiles ask for 640x360 and give no reason; the Home app gives a reason
@@ -83,6 +84,9 @@ export const CAMERA_SNAPSHOT_WAIT = 3 * 1000
 // How long it waits before the video is asked as well: some cameras take several seconds for each
 // picture, and this one would open a connection for each request.
 export const CAMERA_SNAPSHOT_LIMIT = 8 * 1000
+// The Homebridge UI waits 5 seconds for a tile's picture, and shows none after that: a camera whose
+// own snapshot takes about as long would never have one there without the feed.
+export const UI_SNAPSHOT_PATIENCE = 4.5 * 1000
 // How many FFmpegs that make a snapshot from a picture the plugin has, filtering, resizing or
 // decoding it, run at once for a camera; the others wait their turn. A request names any size.
 export const SNAPSHOT_FFMPEG_LIMIT = 2
@@ -474,7 +478,15 @@ export class SnapshotService {
     if (quick) {
       return quick
     }
-    first = await waited(Math.max(0, this.cameraLimit - this.cameraWait))
+    const patience = ui ? Math.max(0, Math.min(UI_SNAPSHOT_PATIENCE, this.cameraLimit) - this.cameraWait) : 0
+    first = await waited(patience)
+    if (first !== 'slow') {
+      return first
+    }
+    if (ui) {
+      this.startFeed(args.snapshotFilters(resolution))
+    }
+    first = await waited(Math.max(0, this.cameraLimit - this.cameraWait - patience))
     if (first !== 'slow') {
       return first
     }

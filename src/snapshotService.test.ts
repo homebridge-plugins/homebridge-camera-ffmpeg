@@ -851,6 +851,28 @@ describe('the camera\'s own snapshot', () => {
     expect(feeds()[0]!.args).toContain('rtsp://camera/small')
   })
 
+  it('starts the feed for the Homebridge UI when it takes longer than the UI waits, and only then', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    let takes = 4000
+    const own = async (): Promise<any> => await new Promise(resolve => setTimeout(resolve, takes, { image: JPEG, type: 'image/jpeg' }))
+    const poll = async (snapshots: SnapshotService, request: Partial<SnapshotRequest> = {}): Promise<void> => {
+      const asked = ask(snapshots, request)
+      await vi.advanceTimersByTimeAsync(takes)
+      expect(await asked).toEqual(JPEG)
+      await vi.advanceTimersByTimeAsync(15000)
+    }
+    const snapshots = service()
+    Object.assign(snapshots.camera, { download: own })
+    await poll(snapshots)
+    await poll(snapshots)
+    takes = 6000
+    await poll(snapshots, { reason: PERIODIC })
+    expect(feeds()).toHaveLength(0)
+    await poll(snapshots)
+    expect(feeds()).toHaveLength(1)
+    expect(spawned).toHaveLength(1)
+  })
+
   it('is not used once it answers with something that is not a JPEG: FFmpeg fetches the address, as before', async () => {
     keyframe = { ...fresh, time: Date.now() }
     camera.respond = (request, response) => {

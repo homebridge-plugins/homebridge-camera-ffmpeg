@@ -707,7 +707,8 @@ describe('snapshots from a plain URL', () => {
     answering(Buffer.from([0xFF, 0xD8, 0x01, 0xFF, 0xD9]))
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const camera = delegate(`${base}/snap.jpg`)
-    const snapshot = ask(camera)
+    // Not the size the Homebridge UI asks, which starts the snapshot feed.
+    const snapshot = ask(camera, 1280, 720)
     await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0), { timeout: 2000, interval: 10 })
     await vi.advanceTimersByTimeAsync(7900)
     expect(spawned).toHaveLength(0)
