@@ -6,6 +6,7 @@ import type { Store } from '../store.js'
 import { useId } from 'preact/hooks'
 
 import { cameraAt, CONTROLS, isLinked, valueIn } from '../../../config/controls.js'
+import { originalAt } from '../../../config/patch.js'
 import { hidePasswords } from '../../../config/secrets.js'
 import { stillAddress } from '../../../ffmpeg/stillAddress.js'
 import { SnapshotTest } from '../SnapshotTest.js'
@@ -70,7 +71,17 @@ export function SnapshotsTab({ store, host, index }: { store: Store, host: Host,
   const derived = stillSourceOf(value)
   // A choice whose field is still empty: the config keeps what it had until the field is filled.
   const shown = isHeld(store, index, 'snapshots.address') ? 'address' : isHeld(store, index, 'snapshots.custom') ? 'custom' : derived
-  const write = (text: string): void => store.edit(next => still.write(next, index, text))
+  const write = (text: string): void => {
+    // The value of the choice that goes: choosing it again brings it back.
+    if (derived !== 'frame' && stillSourceOf(text) !== derived) {
+      store.remember(index, `snapshots.still.${derived}`, value)
+    }
+    store.edit(next => still.write(next, index, text))
+  }
+  const valueBefore = (choice: StillSource): string | undefined => {
+    const loaded = valueIn(originalAt(draft, ['cameras', index]), ['videoConfig', 'stillImageSource'])
+    return store.remembered(index, `snapshots.still.${choice}`) as string | undefined ?? (stillSourceOf(loaded) === choice ? loaded as string : undefined)
+  }
   const choose = (choice: StillSource): void => {
     letGo(store, index, 'snapshots.address', 'snapshots.custom')
     if (choice === derived) {
@@ -78,12 +89,15 @@ export function SnapshotsTab({ store, host, index }: { store: Store, host: Host,
     }
     // An address moves between the two forms; anything else waits for the field.
     const input = /^-i\s+(\S+)$/.exec(value.trim())?.[1]
+    const before = valueBefore(choice)
     if (choice === 'frame') {
       write('')
     } else if (choice === 'custom' && derived === 'address') {
       write(`-i ${value.trim()}`)
     } else if (choice === 'address' && input && PICTURE_ADDRESS.test(input)) {
       write(input)
+    } else if (before !== undefined) {
+      write(before)
     } else {
       store.setPending(index, `snapshots.${choice}`, {
         text: '',

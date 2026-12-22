@@ -22,6 +22,7 @@ import { ModelAdd } from './model/ModelAdd.js'
 import { ModelSearch } from './model/ModelSearch.js'
 import { OnvifAdd } from './onvif/OnvifAdd.js'
 import { addProblems } from './problems.js'
+import { useKept } from './useKept.js'
 
 export type AddStep = 'start' | 'manual' | 'onvif' | 'model'
 
@@ -76,9 +77,9 @@ function Manual({ store, host, playerOptions, onBack, onCancel, onAdded }: {
   onAdded: (index: number) => void
 }): JSX.Element {
   const id = useId()
-  const [source, setSource] = useState<string>()
-  const [name, setName] = useState('')
-  const [held, setHeld] = useState<ReadonlyMap<string, HeldPart>>(new Map())
+  const [source, setSource] = useKept<string | undefined>(store, 'manual.source', undefined)
+  const [name, setName] = useKept(store, 'manual.name', '')
+  const [held, setHeld] = useKept<ReadonlyMap<string, HeldPart>>(store, 'manual.held', new Map())
   const [tried, setTried] = useState(false)
   const cameras = cameraList(store.draft.value) as ReadonlyArray<Record<string, unknown>>
   const problems = addProblems(cameras, name, source)
@@ -171,9 +172,17 @@ export function AddCamera({ store, host, step, onStep, onCancel, onAdded, onList
   playerOptions?: PlayerOptions
 }): JSX.Element {
   // What was searched, and the model chosen, stay while the steps change: Back to search finds them.
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useKept(store, 'query', '')
   const [model, setModel] = useState<Template>()
   const shown = step === 'model' && !model ? 'start' : step
+  const cancel = (): void => {
+    store.forgetAddForm()
+    onCancel()
+  }
+  const added = (index: number): void => {
+    store.forgetAddForm()
+    onAdded(index)
+  }
   return (
     <div class="cf-page">
       <ChipBar store={store} selected="add" onList={onList} onOpen={onOpen} onAdd={() => onStep('start')} />
@@ -191,15 +200,15 @@ export function AddCamera({ store, host, step, onStep, onCancel, onAdded, onList
                 }}
                 onOnvif={() => onStep('onvif')}
                 onManual={() => onStep('manual')}
-                onCancel={onCancel}
+                onCancel={cancel}
               />
             </>
           )
         : shown === 'model'
-          ? <ModelAdd key={model!.id} store={store} host={host} playerOptions={playerOptions} template={model!} onBack={() => onStep('start')} onOnvif={() => onStep('onvif')} onAdded={onAdded} />
+          ? <ModelAdd key={model!.id} store={store} host={host} playerOptions={playerOptions} template={model!} onBack={() => onStep('start')} onOnvif={() => onStep('onvif')} onAdded={added} />
           : shown === 'onvif'
-            ? <OnvifAdd store={store} host={host} playerOptions={playerOptions} onBack={() => onStep('start')} onAdded={onAdded} />
-            : <Manual store={store} host={host} playerOptions={playerOptions} onBack={() => onStep('start')} onCancel={onCancel} onAdded={onAdded} />}
+            ? <OnvifAdd store={store} host={host} playerOptions={playerOptions} onBack={() => onStep('start')} onAdded={added} />
+            : <Manual store={store} host={host} playerOptions={playerOptions} onBack={() => onStep('start')} onCancel={cancel} onAdded={added} />}
     </div>
   )
 }

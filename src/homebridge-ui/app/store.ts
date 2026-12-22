@@ -79,6 +79,10 @@ export interface Store {
   remembered: (index: number, field: string) => unknown
   /** Remembers something of a camera, or forgets it with undefined. */
   remember: (index: number, field: string, value: unknown) => void
+  /** What was typed for a new camera that is not added yet, by field; never in the config. */
+  addForm: ReadonlySignal<ReadonlyMap<string, unknown>>
+  keepAddForm: (key: string, value: unknown) => void
+  forgetAddForm: () => void
   /**
    * Applies a change that adds, removes, moves or reverts cameras. `removed` is the place of a
    * camera that goes, `added` that of one that comes back, so that text pending in the others and
@@ -141,6 +145,7 @@ export function createStore(host: Host, storage: Storage | undefined = sessionSt
   const draft = signal(loadConfig([]))
   const pending = signal<ReadonlyMap<string, PendingField>>(new Map())
   const memory = signal<ReadonlyMap<string, unknown>>(new Map())
+  const addForm = signal<ReadonlyMap<string, unknown>>(new Map())
   const bridgedNames = signal<Array<string>>([])
   const classicFormOpen = signal(false)
 
@@ -395,6 +400,13 @@ export function createStore(host: Host, storage: Storage | undefined = sessionSt
         next.set(pendingKey(index, field), value)
       }
       memory.value = next
+    },
+    addForm,
+    keepAddForm: (key, value) => {
+      addForm.value = new Map(addForm.value).set(key, value)
+    },
+    forgetAddForm: () => {
+      addForm.value = new Map()
     },
     editCameras: (change, moved = {}) => {
       const next = change(draft.value)

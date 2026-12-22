@@ -54,6 +54,34 @@ describe('the Snapshots tab', () => {
     expect(radio(t.frame).checked).toBe(true)
   })
 
+  it('brings back the address or the FFmpeg input when its choice is made again', async () => {
+    const LOADED = 'http://192.168.1.21/snap.jpg'
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [{ name: 'Front Door', videoConfig: { source: '-i rtsp://192.168.1.21/stream1', stillImageSource: LOADED } }] }])
+    await page.open('Front Door')
+    await page.tab('Snapshots')
+    await page.click(radio(t.frame))
+    expect(page.videoConfig()).not.toHaveProperty('stillImageSource')
+    // Also after another tab, and with what was typed rather than what was loaded.
+    await page.tab('Camera')
+    await page.tab('Snapshots')
+    await page.click(radio(t.address))
+    expect(page.videoConfig().stillImageSource).toBe(LOADED)
+    expect(page.store.problems.value).toEqual([])
+    expect(page.store.changed.value).toBe(false)
+    await page.type(page.field(t.addressLabel), 'http://192.168.1.21/other.jpg')
+    await page.click(radio(t.frame))
+    await page.click(radio(t.address))
+    expect(page.videoConfig().stillImageSource).toBe('http://192.168.1.21/other.jpg')
+
+    await page.click(radio(t.custom))
+    await page.type(page.field(t.customLabel), '-rtsp_transport tcp -i rtsp://192.168.1.21/sub')
+    await page.click(radio(t.address))
+    expect(page.videoConfig().stillImageSource).toBe('http://192.168.1.21/other.jpg')
+    await page.click(radio(t.frame))
+    await page.click(radio(t.custom))
+    expect(page.videoConfig().stillImageSource).toBe('-rtsp_transport tcp -i rtsp://192.168.1.21/sub')
+  })
+
   it('says where the camera\'s snapshots come from', async () => {
     page = await mountPage(CONFIG)
     await page.open('Front Door')

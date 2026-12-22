@@ -7,6 +7,7 @@ import type { Store } from '../store.js'
 import { useId, useState } from 'preact/hooks'
 
 import { cameraAt, CONTROLS, isLinked, MQTT_KEYS, valueIn } from '../../../config/controls.js'
+import { originalAt } from '../../../config/patch.js'
 import { copyText } from '../clipboard.js'
 import { EventsView } from '../events/EventsView.js'
 import { OnvifTrigger } from '../events/OnvifTrigger.js'
@@ -200,7 +201,14 @@ export function MotionTab({ store, host, index }: { store: Store, host: Host, in
               disabled={!timeout.usable(camera)}
               onChange={(event) => {
                 letGo(store, index, 'motion.timeout')
-                edit(timeout, event.currentTarget.checked ? 0 : 1)
+                if (event.currentTarget.checked) {
+                  store.remember(index, 'motion.timeout', timeout.read(camera))
+                  edit(timeout, 0)
+                  return
+                }
+                const original = originalAt(store.draft.value, ['cameras', index])
+                const loaded = original === undefined ? undefined : timeout.read(original as Record<string, unknown>)
+                edit(timeout, store.remembered(index, 'motion.timeout') as number | undefined ?? (loaded || undefined))
               }}
             />
             <label class="form-check-label" for={`${id}-never`}>{t.never}</label>

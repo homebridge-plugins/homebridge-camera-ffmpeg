@@ -39,6 +39,25 @@ describe('the Motion & Doorbell tab', () => {
     expect(page.camera()).not.toHaveProperty('motionTimeout')
   })
 
+  it('brings back the time motion took to clear when Never is taken away', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [{ ...CAMERA, motionTimeout: 5 }, { ...CAMERA, name: 'Garage', motionTimeout: 0 }] }])
+    await page.open('Front Door')
+    await page.tab('Motion & Doorbell')
+    await page.click(page.field(t.never))
+    await page.tab('Camera')
+    await page.tab('Motion & Doorbell')
+    await page.click(page.field(t.never))
+    expect(page.camera().motionTimeout).toBe(5)
+    await page.type(page.root.querySelector<HTMLInputElement>('input[id$="-timeout"]')!, '20')
+    await page.click(page.field(t.never))
+    await page.click(page.field(t.never))
+    expect(page.camera().motionTimeout).toBe(20)
+    // Never as loaded: there is no time to bring back, so the plugin's own applies.
+    await page.open('Garage')
+    await page.click(page.field(t.never))
+    expect(page.camera(1)).not.toHaveProperty('motionTimeout')
+  })
+
   it('asks for the smaller stream before video analysis', async () => {
     page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [{ ...CAMERA, motion: true }] }])
     await page.open('Front Door')
