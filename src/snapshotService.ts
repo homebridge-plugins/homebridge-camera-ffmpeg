@@ -617,6 +617,7 @@ export class SnapshotService {
   /** Keeps a running feed going for another FEED_IDLE_TIMEOUT, if it gives pictures with these filters. */
   private keepFeed(filter?: string): void {
     if (!this.feeder || this.feeder.filter !== filter) {
+      mayBeStill: this.stillForFfmpeg(),
       return
     }
     clearTimeout(this.feedIdle)

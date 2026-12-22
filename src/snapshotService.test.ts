@@ -595,6 +595,20 @@ describe('the snapshot feed', () => {
     expect(feeds()).toHaveLength(1)
   })
 
+  it('starts again when a camera closes the connection to its video after one picture', async () => {
+    const snapshots = service()
+    await ask(snapshots)
+    await wait(15000)
+    await ask(snapshots)
+    const feed = feeds()[0]!
+    expect(feed.args).toContain('rtsp://camera/stream')
+    feed.stdout.end(jpeg('the first picture'))
+    await new Promise(resolve => setImmediate(resolve))
+    feed.emit('close', 0, null)
+    await wait(10000)
+    expect(feeds()).toHaveLength(2)
+  })
+
   it('does not run while the camera\'s own snapshot or the prebuffer answers', async () => {
     const camera = await startSnapshotCamera()
     try {

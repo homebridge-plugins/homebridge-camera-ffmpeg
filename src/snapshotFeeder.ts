@@ -102,6 +102,11 @@ export interface SnapshotFeederOptions {
   videoProcessor: string
   /** FFmpeg's input options, with -i: see {@link args.snapshotFeedInput}. */
   input: string
+  /**
+   * Whether the input may be a still image, as `stillImageSource` can be; `source` and `subSource`
+   * are video, and end after one picture only when the connection does.
+   */
+  mayBeStill?: boolean
   /** The filters every picture gets, for its size and the user's videoFilter. */
   filter?: string
   /** Logs everything FFmpeg says. */
@@ -224,7 +229,7 @@ export class SnapshotFeeder {
         return
       }
       // A still image, such as a stillImageSource that FFmpeg fetches, ends after its one picture.
-      if (code === 0 && !problem && !error && pictures <= 1) {
+      if (this.options.mayBeStill && code === 0 && !problem && !error && pictures <= 1) {
         this.notVideo = true
         this.stopped = true
         this.latest = undefined
