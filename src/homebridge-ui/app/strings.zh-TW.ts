@@ -809,6 +809,8 @@ export const zhTW: Translation = {
     sound: '將攝影機的聲音傳送到 HomeKit',
     motion: '動作感測器（來自攝影機本身的偵測）',
     doorbell: '門鈴',
+    copy: '直接傳送攝影機的視訊',
+    copyHint: '建議用於這台攝影機：它傳送 H.264，因此 Homebridge 不必轉換即時影像。',
     recording: '使用 HomeKit 安全錄影',
     recordingHint: '需要家庭中樞與 iCloud+ 方案。',
     recordingNeedsTrigger: '請開啟動作感測器或門鈴才能錄影。',

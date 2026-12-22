@@ -848,6 +848,8 @@ export const onvifAddText = {
   sound: 'Send the camera\'s sound to HomeKit',
   motion: 'Motion sensor, from the camera\'s own detection',
   doorbell: 'Doorbell',
+  copy: 'Pass the camera\'s video through',
+  copyHint: 'Recommended for this camera: it sends H.264, so Homebridge does not have to convert its live view.',
   recording: 'Record with HomeKit Secure Video',
   recordingHint: 'Needs a home hub and an iCloud+ plan.',
   recordingNeedsTrigger: 'Turn on the motion sensor or the doorbell to record.',

@@ -245,6 +245,7 @@ describe('adding a camera through ONVIF', () => {
     await page.click(page.button(t.continue)!)
     await settle()
     expect(page.root.textContent).toContain(t.previewH265)
+    expect(page.root.textContent).not.toContain(t.copy)
     expect(page.root.textContent).toContain(t.givenHost('10.0.0.5', '192.168.1.24'))
     expect(page.root.textContent).toContain(t.noSnapshot)
     expect(page.root.querySelector<HTMLInputElement>('input[name="cf-preview-mode"]:checked')!.value).toBe('homekit')
@@ -324,6 +325,24 @@ describe('adding a camera through ONVIF', () => {
     expect(checkbox(t.doorbell).checked).toBe(false)
     await page.click(page.button(addText.add)!)
     expect(page.camera(1)).not.toHaveProperty('template')
+  })
+
+  it('recommends passing H.264 through, and does so when that is ticked', async () => {
+    answers = {
+      [ONVIF_PATHS.connect]: () => ({ ok: true, session: session([H264_MAIN]), eventTopics: [] }),
+      [ONVIF_PATHS.addresses]: () => ({ ok: true, streams: { Profile_1: 'rtsp://192.168.1.24:554/live' } }),
+    }
+    await open()
+    found(FOUND)
+    await page.click(page.root.querySelector<HTMLElement>('.cf-onvif-device')!)
+    await signIn('', '')
+    await page.click(page.button(t.continue)!)
+    await settle()
+    expect(page.root.textContent).toContain(t.copyHint)
+    expect(checkbox(t.copy).checked).toBe(false)
+    await page.click(checkbox(t.copy))
+    await page.click(page.button(addText.add)!)
+    expect(page.camera(1).videoConfig).toEqual({ source: '-rtsp_transport tcp -i rtsp://192.168.1.24:554/live', audio: true, vcodec: 'copy' })
   })
 
   it('drops an answer that comes after the user went back', async () => {

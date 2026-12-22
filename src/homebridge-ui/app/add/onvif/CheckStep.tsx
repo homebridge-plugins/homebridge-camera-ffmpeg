@@ -57,10 +57,12 @@ export function CheckStep({ store, host, playerOptions, target, signedIn, stream
   const [doorbellChoice, setDoorbell] = useState<boolean>()
   const doorbell = doorbellChoice ?? ((events && offersDoorbell(eventTopics)) || known?.kind === 'doorbell')
   const [recording, setRecording] = useState(false)
+  const [copy, setCopy] = useState(false)
   const [tried, setTried] = useState(false)
   const cameras = cameraList(store.draft.value) as ReadonlyArray<Record<string, unknown>>
   const problems = addProblems(cameras, name, addresses.main.uri)
   const h265 = isH265(main)
+  const h264 = main.video?.codec === 'H264'
   const given = [addresses.main, addresses.small].find(address => address?.given)
   const camera = {
     name: name || addText.title,
@@ -80,23 +82,25 @@ export function CheckStep({ store, host, playerOptions, target, signedIn, stream
     }
     const index = cameras.length
     const triggers = recording && (motion || doorbell)
+    const added = onvifCamera({
+      name,
+      address: target.address,
+      username: username || undefined,
+      password: username ? password : undefined,
+      deviceId: target.id,
+      main: { profile: streams.main, uri: addresses.main.uri },
+      ...(addresses.small && streams.small && { small: { profile: streams.small, uri: addresses.small.uri } }),
+      snapshot: addresses.snapshot,
+      ignoreSnapshot: !streams.snapshot,
+      sound,
+      motion: events && motion,
+      doorbell,
+      recording: triggers,
+      events: events && (motion || (doorbell && offersDoorbell(eventTopics))),
+    })
     store.editCameras(draft => addCamera(draft, {
-      ...onvifCamera({
-        name,
-        address: target.address,
-        username: username || undefined,
-        password: username ? password : undefined,
-        deviceId: target.id,
-        main: { profile: streams.main, uri: addresses.main.uri },
-        ...(addresses.small && streams.small && { small: { profile: streams.small, uri: addresses.small.uri } }),
-        snapshot: addresses.snapshot,
-        ignoreSnapshot: !streams.snapshot,
-        sound,
-        motion: events && motion,
-        doorbell,
-        recording: triggers,
-        events: events && (motion || (doorbell && offersDoorbell(eventTopics))),
-      }),
+      ...added,
+      ...(copy && { videoConfig: { ...added.videoConfig as object, vcodec: 'copy' } }),
       ...(known && { template: known.id }),
     }))
     // Its details are not written: the Camera tab shows what the camera reported, as the Home app will.
@@ -149,6 +153,7 @@ export function CheckStep({ store, host, playerOptions, target, signedIn, stream
           {(tried || name !== '') && problems.name && <div class="cf-info-line cf-warning-line" role="alert">{problems.name}</div>}
         </div>
         <div class="cf-onvif-features">
+          {h264 && <Check label={t.copy} hint={t.copyHint} checked={copy} onChange={setCopy} />}
           {main.audio && <Check label={t.sound} checked={sound} onChange={setSound} />}
           {events && <Check label={t.motion} checked={motion} onChange={setMotion} />}
           <Check label={t.doorbell} checked={doorbell} onChange={setDoorbell} />
