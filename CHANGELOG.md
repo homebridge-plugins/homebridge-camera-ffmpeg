@@ -58,6 +58,7 @@ All notable changes to this project will be documented in this file. This projec
 * a camera whose answer to an ONVIF request is cut off in the middle, such as when it restarts or its network drops while it answers, no longer leaves the plugin waiting for good: the plugin heard no more motion and no doorbell from it until Homebridge restarted, and logged nothing. It now signs in again, as after any lost connection. An answer made to keep Homebridge busy, which stopped everything else in it for seconds to minutes, is refused, and the most that is read of an answer is 2 MB, from 4
 * a camera's ONVIF events work when the camera names another host for them than the one it was reached at, as one behind NAT or one that does not know its own address does; and the plugin's signed requests for them go to that camera only, whatever host its answer names
 * a camera that answers each request for its ONVIF events at once, again and again, no longer keeps Homebridge busy: after ten such answers in a row the plugin asks once a second, until one takes longer
+* a message in the log stays on one line, without control characters, so that what a camera sends, such as the names of its events, cannot write lines of its own; and `camera-details.json` leaves out a user name and password typed into the camera's ONVIF address
 
 ### Documentation
 

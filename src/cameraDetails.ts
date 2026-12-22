@@ -110,7 +110,10 @@ export interface CameraLink {
   deviceId?: string
 }
 
-/** The ONVIF link in a camera's `onvif` block: an http or https address, and its device ID. */
+/**
+ * The ONVIF link in a camera's `onvif` block: an http or https address, and its device ID. It is
+ * kept in a file, so a user name and password typed into the address stay out of it.
+ */
 export function cameraLink(onvif: unknown): CameraLink | undefined {
   const block = typeof onvif === 'object' && onvif !== null && !Array.isArray(onvif) ? onvif as Record<string, unknown> : {}
   const address = typeof block.address === 'string' ? block.address.trim() : ''
@@ -118,7 +121,7 @@ export function cameraLink(onvif: unknown): CameraLink | undefined {
     return undefined
   }
   const deviceId = typeof block.deviceId === 'string' && block.deviceId.trim() !== '' ? block.deviceId.trim() : undefined
-  return { address, ...(deviceId && { deviceId }) }
+  return { address: address.replace(/^(https?:\/\/)[^/?#]*@/i, '$1'), ...(deviceId && { deviceId }) }
 }
 
 /** Whether two sets of details say the same. */

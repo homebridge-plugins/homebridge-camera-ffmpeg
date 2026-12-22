@@ -13,6 +13,8 @@ describe('the ONVIF link a camera\'s details belong to', () => {
   it('is the http or https address of its onvif block, and its device ID', () => {
     expect(cameraLink({ address: ` ${address} `, deviceId: ' urn:uuid:1 ' })).toEqual({ address, deviceId: 'urn:uuid:1' })
     expect(cameraLink({ address, deviceId: '' })).toEqual({ address })
+    // A sign-in typed into the address is not copied into the file, and is no other link.
+    expect(cameraLink({ address: address.replace('http://', 'http://admin:P@ss@') })).toEqual({ address })
   })
 
   it('is none without such an address, as the block the classic form writes', () => {
