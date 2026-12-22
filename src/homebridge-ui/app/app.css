@@ -2432,6 +2432,7 @@ video.cf-preview-canvas {
 
 .cf-event-choice {
   position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
@@ -2452,6 +2453,7 @@ video.cf-preview-canvas {
 .cf-event-light {
   position: absolute;
   inset: 0;
+  z-index: -1;
   background: rgba(var(--cf-accent-rgb), 0.28);
   opacity: 0;
   pointer-events: none;
