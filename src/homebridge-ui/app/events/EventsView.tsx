@@ -13,6 +13,7 @@ import { originalAt } from '../../../config/patch.js'
 import { CLOCK_NOTICE_MS } from '../../../onvif/client.js'
 import { normalizeTopic } from '../../../onvif/topics.js'
 import { ONVIF_EVENT, ONVIF_PATHS } from '../../protocol.js'
+import { Heartbeat } from '../heartbeat.js'
 import { ask, newTicket, problemText } from '../onvifRequests.js'
 import { useQuestionFocus } from '../questionFocus.js'
 import { clockOffText, onvifEventsText as t } from '../strings.js'
@@ -31,7 +32,7 @@ const HIDDEN_MS = 10_000
 type Phase = 'connecting' | 'listening' | 'lost' | 'confirm' | 'ended'
 
 interface Ended {
-  reason: OnvifListenEnd | 'hidden' | 'no-events' | 'error'
+  reason: OnvifListenEnd | 'hidden' | 'interrupted' | 'no-events' | 'error'
   message?: string
 }
 
@@ -44,6 +45,8 @@ function endedText(ended: Ended): string {
   switch (ended.reason) {
     case 'limit':
       return t.limit
+    case 'interrupted':
+      return t.interrupted
     case 'no-events':
       return t.noEvents
     case 'error':
@@ -84,6 +87,7 @@ export function EventsView({ store, host, index, onDone }: { store: Store, host:
   const [syncRefused, setSyncRefused] = useState(false)
   const [proven, setProven] = useState(false)
   const ticket = useRef<string | undefined>(undefined)
+  const heartbeat = useRef<Heartbeat | undefined>(undefined)
   const arrivals = useRef(0)
   const mounted = useMounted()
 
@@ -98,6 +102,7 @@ export function EventsView({ store, host, index, onDone }: { store: Store, host:
     stopListening()
     const mine = newTicket()
     ticket.current = mine
+    heartbeat.current = undefined
     setPhase('connecting')
     setEnded(undefined)
     setLost(undefined)
@@ -131,6 +136,14 @@ export function EventsView({ store, host, index, onDone }: { store: Store, host:
       setEnded({ reason: 'no-events' })
       return
     }
+    // From here on the server listens under this ticket; until then it knows of no such listening.
+    heartbeat.current = new Heartbeat(() => {
+      if (mounted.current && ticket.current === mine) {
+        stopListening()
+        setPhase('ended')
+        setEnded({ reason: 'interrupted' })
+      }
+    })
     setOffered(answer.topics)
     setClock(answer.clockOffsetMs !== undefined && Math.abs(answer.clockOffsetMs) > CLOCK_NOTICE_MS ? t.clock(clockOffText(answer.clockOffsetMs)) : undefined)
     setPhase(phase => (phase === 'connecting' ? 'listening' : phase))
@@ -184,7 +197,8 @@ export function EventsView({ store, host, index, onDone }: { store: Store, host:
     const beat = setInterval(() => {
       const mine = ticket.current
       if (mine) {
-        void ask<{ listening: boolean }>(host, ONVIF_PATHS.listenBeat, { ticket: mine })
+        const running = ask<{ listening: boolean }>(host, ONVIF_PATHS.listenBeat, { ticket: mine }).then(answer => answer.ok ? answer.listening : undefined)
+        heartbeat.current?.follow(running)
       }
     }, HEARTBEAT_MS)
     let hidden: ReturnType<typeof setTimeout> | undefined

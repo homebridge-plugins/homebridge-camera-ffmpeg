@@ -31,7 +31,7 @@ Select a camera to open its page. The row of chips at the top switches between *
 
 ### The Preview
 
-**START PREVIEW** opens one connection to the camera for up to 60 seconds. **+60 S** adds a minute, up to five minutes in all, and **STOP** ends it. The preview also stops when the page goes to the background or another preview starts. Sound starts muted: the speaker button turns it on, and the meter shows its level.
+**START PREVIEW** opens one connection to the camera for up to 60 seconds. **+60 S** adds a minute, up to five minutes in all, and **STOP** ends it. The preview also stops when the page goes to the background, another preview starts, or the connection to Homebridge is interrupted. Sound starts muted: the speaker button turns it on, and the meter shows its level.
 
 - **What HomeKit gets** runs the same FFmpeg command as a live view in the Home app. **Simulate** picks the size a device asks for: iPhone or iPad · 1920 × 1080, Away from home · 1280 × 720, Small view · 640 × 360, or Apple Watch · 320 × 240.
 - For a camera in [Modern](#homekit-camera-type), What HomeKit gets shows the camera's own H.265, main or small, as HomeKit gets it: nothing is converted, so there is no Simulate.

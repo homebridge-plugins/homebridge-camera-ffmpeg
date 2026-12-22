@@ -373,4 +373,36 @@ describe('the camera\'s own detection', () => {
     await settle(5000)
     expect(requests.filter(([path]) => path === ONVIF_PATHS.listenBeat)).toHaveLength(1)
   })
+
+  it.each<[string, () => unknown, number]>([
+    ['the server no longer listens', () => ({ ok: true, listening: false }), 1],
+    ['the server is gone', () => ({ ok: false, error: { kind: 'unknown', message: 'gone' } }), 3],
+  ])('says that listening stopped when %s', async (_, beat, beats) => {
+    await open('Porch', { [ONVIF_PATHS.listenBeat]: beat })
+    await listen()
+    await settle(5000 * beats - 1)
+    expect(view().textContent).toContain(t.state.listening)
+    await settle(1)
+    expect(view().textContent).toContain(t.interrupted)
+    expect(view().textContent).toContain(t.state.stopped)
+    expect(page.button(t.listenAgain)).toBeDefined()
+    await settle(20_000)
+    expect(requests.filter(([path]) => path === ONVIF_PATHS.listenBeat)).toHaveLength(beats)
+  })
+
+  it('waits for a camera that takes long to connect, which the server does not listen to yet', async () => {
+    let connected: (answer: unknown) => void = () => {}
+    let listening = false
+    await open('Porch', {
+      [ONVIF_PATHS.listen]: async () => new Promise(resolve => (connected = resolve)),
+      [ONVIF_PATHS.listenBeat]: () => ({ ok: true, listening }),
+    })
+    await page.click(page.button(t.chooseEvents)!)
+    await settle(11_000)
+    expect(view().textContent).toContain(t.connecting)
+    listening = true
+    connected({ ok: true, state: 'listening', topics: [] })
+    await settle(11_000)
+    expect(view().textContent).toContain(t.state.listening)
+  })
 })

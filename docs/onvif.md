@@ -74,7 +74,7 @@ By default the plugin uses the camera's usual events: for motion, the motion ala
 - **What counts now** names the events for each sensor. **Automatic** means the camera's usual events; after you change them, **USE THE USUAL EVENTS** goes back to those. With nothing ticked, the camera's events never trigger that sensor.
 - When the camera reports when motion stops, the page says so and offers **USE THE CAMERA'S STOP EVENTS**; see [below](#when-motion-ends).
 - **Event log** holds every event as it came, with its data and what it **Would trigger**. **All**, **Motion**, **Doorbell** and **Other** filter it; **Hide repeats** hides events that say the same again; **PAUSE** holds it still and **CLEAR** empties it. **ASK FOR CURRENT STATES** asks the camera for the state of each event, where it supports that.
-- Listening stops after 5 minutes; **LISTEN AGAIN** starts it again. **DONE** goes back to the tab.
+- Listening stops after 5 minutes, and when the connection to Homebridge is interrupted; **LISTEN AGAIN** starts it again. **DONE** goes back to the tab.
 
 Some cameras allow very few listeners at a time. For those the page asks first: "This camera allows one event listener at a time. Listening here may interrupt the plugin's own events for about a minute." **LISTEN ANYWAY** or **CANCEL**.
 
