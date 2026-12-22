@@ -1,17 +1,10 @@
 import type { HAP } from 'homebridge'
 
-import { createRequire } from 'node:module'
-
 import * as hap24 from '@homebridge/hap-nodejs'
+import * as hap23 from 'hap-nodejs-2.3'
 import { describe, expect, it } from 'vitest'
 
 import { missingForModernCamera, modernHap } from './gate.js'
-
-/** The HAP-NodeJS Homebridge brings, as Homebridge loads it. */
-function homebridgeHap(): HAP {
-  const require = createRequire(import.meta.url)
-  return createRequire(require.resolve('homebridge'))('@homebridge/hap-nodejs')
-}
 
 describe('whether the running HAP-NodeJS has HomeKit\'s newer camera form', () => {
   it('has it with HAP-NodeJS 2.4, and gives the running library\'s own values', () => {
@@ -23,8 +16,8 @@ describe('whether the running HAP-NodeJS has HomeKit\'s newer camera form', () =
   })
 
   it('has not with the HAP-NodeJS Homebridge 2.5 brings, and says what it lacks', () => {
-    const hap = homebridgeHap()
-    expect(hap.HAPLibraryVersion()).toMatch(/^2\.[0-3]\./)
+    const hap = hap23 as unknown as HAP
+    expect(hap.HAPLibraryVersion()).toBe('2.3.1')
     expect(modernHap(hap)).toBeUndefined()
     expect(missingForModernCamera(hap)).toEqual(['CameraSensorIntent', 'CameraVideoQuality', 'onCameraProblem', 'CameraController.latestKeyframe'])
   })

@@ -7,13 +7,18 @@
  * | Start                                 | Signs in, makes a pull point for 10 minutes, asks for the  |
  * |                                       | current states once (an error there is ignored)            |
  * | Listening                             | Waits up to 60 s for at most 100 events, again and again   |
+ * | Answers with events come at once, ten | Waits 1 s before each next one, until one takes longer: a  |
+ * | in a row                              | burst comes through, an endless stream does not take over  |
  * | 80 % of the granted lifetime is gone  | Renews; a failed renewal makes a new pull point            |
  * | The camera cuts a wait short twice    | Halves the wait (not below 5 s) for 10 minutes, as some    |
  * |                                       | cameras cut idle connections                               |
- * | The connection fails otherwise        | Waits 60 s, then signs in and makes a new pull point:      |
- * |                                       | asking too often upsets some cameras                       |
- * | The camera refuses (a SOAP fault, as  | Ends the old pull point and makes a new one at once; when  |
- * | after it restarted)                   | that fails, waits 1 s, 2 s, 4 s … up to 60 s, with jitter  |
+ * | The connection fails otherwise        | Signs in and makes a new pull point: after 1 to 2 s when   |
+ * |                                       | it had listened for a minute or more, as after a moment's  |
+ * |                                       | loss; else after 60 s, as asking too often upsets some     |
+ * |                                       | cameras                                                    |
+ * | The camera refuses (a SOAP fault, as  | Ends the old pull point and makes a new one, not sooner    |
+ * | after it restarted)                   | than 1 s after the last; when that fails, waits 1 s, 2 s,  |
+ * |                                       | 4 s … up to 60 s, with jitter                              |
  * | The camera refuses the password       | Waits 10 minutes: cameras lock out after a few refusals    |
  * | No event service                      | Says so, and stops                                         |
  * | Stop                                  | Ends the wait, ends the pull point (5 s at most), closes   |
@@ -59,8 +64,15 @@ export const EVENT_LOOP = {
   halvedForMs: 10 * 60_000,
   /** The pause before the next request after the camera cut one short, or answered at once with nothing. */
   againMs: 1000,
+  /** An answer with events that took no longer than this came at once. */
+  quickMs: 200,
+  /** How many of those in a row before the pause applies to them too. */
+  quickAnswers: 10,
   /** The pause after the connection failed. */
   lostWaitMs: 60_000,
+  /** The pause after it failed once it had held for `healthyMs`: no events are heard meanwhile. */
+  soonWaitMs: 2000,
+  healthyMs: 60_000,
   /** The pause after the camera refused the password. */
   authWaitMs: 10 * 60_000,
   firstBackoffMs: 1000,
@@ -216,6 +228,7 @@ export class EventLoop {
         return
       }
       this.subscription = subscription
+      const began = this.now()
       const { failure, pulled } = await this.listen(subscription)
       if (this.stopped || !failure) {
         return
@@ -224,13 +237,22 @@ export class EventLoop {
       await this.release()
       if (failure.kind === 'unreachable' || failure.kind === 'timeout') {
         await this.disconnect()
-        await this.sleep(EVENT_LOOP.lostWaitMs)
+        if (pulled && this.now() - began >= EVENT_LOOP.healthyMs) {
+          backoff = EVENT_LOOP.firstBackoffMs
+          await this.sleep(this.jitter(EVENT_LOOP.soonWaitMs))
+        } else {
+          await this.sleep(EVENT_LOOP.lostWaitMs)
+        }
       } else if (failure.kind === 'auth') {
         await this.disconnect()
         await this.sleep(EVENT_LOOP.authWaitMs)
       } else if (pulled) {
-        // It listened before it refused, as a camera that restarted does: a new pull point at once.
+        // It listened before it refused, as a camera that restarted does: a new pull point.
         backoff = EVENT_LOOP.firstBackoffMs
+        const early = EVENT_LOOP.againMs - (this.now() - began)
+        if (early > 0) {
+          await this.sleep(early)
+        }
       } else {
         await this.sleep(this.jitter(backoff))
         backoff = Math.min(backoff * 2, EVENT_LOOP.longestBackoffMs)
@@ -243,6 +265,7 @@ export class EventLoop {
     const lifetimeMs = this.options.lifetimeMs ?? EVENT_LOOP.lifetimeMs
     let renewAt = this.now() + subscription.lifetimeMs * EVENT_LOOP.renewAt
     let cuts = 0
+    let quick = 0
     let pulled = false
     this.setState('listening')
     await subscription.synchronize().catch(() => {})
@@ -269,9 +292,13 @@ export class EventLoop {
         pulled = true
         cuts = 0
         if (messages.length > 0) {
+          quick = this.now() - started <= EVENT_LOOP.quickMs ? quick + 1 : 0
           try {
             this.options.onEvents(messages)
           } catch {}
+          if (quick >= EVENT_LOOP.quickAnswers) {
+            await this.sleep(EVENT_LOOP.againMs)
+          }
         } else if (this.now() - started < wait / 2) {
           // An answer at once with nothing in it: the camera ignores the wait. Do not ask in a loop.
           await this.sleep(EVENT_LOOP.againMs)

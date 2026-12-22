@@ -4,11 +4,13 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { fileDetailsStore } from '../../cameraDetailsStore.js'
+import { CameraStatusKeeper } from '../../cameraStatus.js'
 import { runtimeFactsPath, writeRuntimeFacts } from '../../runtimeFacts.js'
 import { cachedAccessories } from './cachedAccessories.js'
+import { cameraStatusAnswer } from './cameraStatus.js'
 import { runtimeAnswer } from './runtime.js'
 
 const PLUGIN = '@homebridge-plugins/homebridge-camera-ffmpeg'
@@ -36,6 +38,16 @@ describe('the settings page\'s server', () => {
 
   afterEach(async () => {
     await rm(storage, { recursive: true, force: true })
+  })
+
+  it('passes on how the cameras are doing, from a plugin that runs', async () => {
+    expect(await cameraStatusAnswer(undefined)).toEqual({})
+    expect(await cameraStatusAnswer(storage)).toEqual({})
+    const keeper = new CameraStatusKeeper(storage)
+    keeper.camera('Porch').broken()
+    await vi.waitFor(async () => expect(await cameraStatusAnswer(storage)).toEqual({ status: { startedAt: expect.any(String), cameras: { Porch: { broken: { runs: 1, last: expect.any(String) } } } } }), { timeout: 3000 })
+    keeper.stop()
+    expect(await cameraStatusAnswer(storage)).toEqual({})
   })
 
   describe('/runtime', () => {

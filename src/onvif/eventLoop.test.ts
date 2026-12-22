@@ -230,7 +230,35 @@ describe('the event loop', () => {
     expect(states.at(-1)).toEqual(['listening', undefined])
   })
 
-  it('makes a new pull point at once when the camera forgot it, then backs off while it refuses', async () => {
+  it('signs in again within 2 s when the connection fails after it held, and waits longer when it does not hold', async () => {
+    const camera = fakeCamera()
+    camera.script.push(async () => [MOTION], () => new Promise((_resolve, reject) => setTimeout(() => reject(new OnvifFailure('timeout', 'No answer.')), 65_000)), failNow('unreachable'))
+    listen(camera)
+    await vi.advanceTimersByTimeAsync(65_000)
+    expect(camera.log.slice(-2)).toEqual(['unsubscribe 1', 'close'])
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(camera.log.slice(6)).toEqual(['close', 'connect', 'subscribe 600000', 'sync 2', 'pull 2 60000 100', 'unsubscribe 2', 'close'])
+    // The second one failed at once: the camera is given its minute.
+    await vi.advanceTimersByTimeAsync(59_000)
+    expect(camera.log).toHaveLength(13)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(camera.log.at(-1)).toBe('pull 3 60000 100')
+  })
+
+  it('backs off from the start when the camera is gone after it held', async () => {
+    const camera = fakeCamera()
+    camera.script.push(async () => [], () => new Promise((_resolve, reject) => setTimeout(() => {
+      camera.connectErrors.push(...Array.from({ length: 3 }, () => new OnvifFailure('unreachable', 'Nothing answered.')))
+      reject(new OnvifFailure('timeout', 'No answer.'))
+    }, 65_000)))
+    listen(camera)
+    await vi.advanceTimersByTimeAsync(90_000)
+    const connecting = camera.log.flatMap((entry, index) => (entry === 'connect' ? [camera.at[index]! - camera.at[0]!] : []))
+    // The empty answer waits a second; then 2 s, and 1 s, 2 s and 4 s after each refusal.
+    expect(connecting).toEqual([0, 68_000, 69_000, 71_000, 75_000])
+  })
+
+  it('makes a new pull point when the camera forgot it, a second after the last at the soonest, then backs off while it refuses', async () => {
     const camera = fakeCamera()
     camera.script.push(async () => [MOTION], async () => {
       camera.subscribeErrors.push(...Array.from({ length: 3 }, () => new OnvifFailure('refused', 'Too many subscriptions')))
@@ -240,9 +268,27 @@ describe('the event loop', () => {
     await vi.advanceTimersByTimeAsync(10_000)
 
     const subscribing = camera.log.flatMap((entry, index) => (entry.startsWith('subscribe') ? [camera.at[index]! - camera.at[0]!] : []))
-    expect(subscribing).toEqual([0, 0, 1000, 3000, 7000])
+    expect(subscribing).toEqual([0, 1000, 2000, 4000, 8000])
     expect(camera.log.filter(entry => entry === 'connect')).toHaveLength(4)
     expect(camera.log).toContain('pull 2 60000 100')
+  })
+
+  it('lets a burst of events through, and paces a camera that always answers at once', async () => {
+    const camera = fakeCamera()
+    camera.script.push(...Array.from({ length: 13 }, () => async () => [MOTION]))
+    const { events } = listen(camera)
+    await vi.advanceTimersByTimeAsync(900)
+    expect(events).toHaveLength(10)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(events).toHaveLength(12)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(events).toHaveLength(13)
+
+    // One that had to wait for its event ends the pacing.
+    camera.script.push(...Array.from({ length: 9 }, () => async () => [MOTION]))
+    camera.emit([MOTION])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(events).toHaveLength(23)
   })
 
   it('says each time it signed in', async () => {

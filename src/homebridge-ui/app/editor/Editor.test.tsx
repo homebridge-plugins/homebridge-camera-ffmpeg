@@ -7,6 +7,7 @@ import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { setValue } from '../../../config/patch.js'
+import { CAMERA_STATUS_PATH } from '../../protocol.js'
 import { App } from '../App.js'
 import { connectHost } from '../host.js'
 import { createStore } from '../store.js'
@@ -61,14 +62,28 @@ describe('a camera opened from the list', () => {
     expect(root.querySelector('h5')?.textContent).toBe('Garage')
     expect(button('Start Preview')).toBeDefined()
     expect(root.querySelector('.cf-cameras')).toBeNull()
-    // Only what the running plugin wrote, which reads a file and reaches no camera.
-    expect(request.mock.calls.map(([path]) => path)).toEqual(['/runtime'])
+    // Only what the running plugin wrote, which reads files and reaches no camera.
+    expect(request.mock.calls.map(([path]) => path)).toEqual([CAMERA_STATUS_PATH, '/runtime'])
     // The other cameras are a chip away; All Cameras goes back to the list.
     expect([...root.querySelectorAll('.cf-chipbar button')].map(chip => chip.textContent || chip.getAttribute('aria-label'))).toEqual([editorText.allCameras, 'Front Door', 'Garage', editorText.add, text.pluginSettings])
     await act(async () => button('Front Door')!.click())
     expect(root.querySelector('h5')?.textContent).toBe('Front Door')
     await act(async () => button(editorText.allCameras)!.click())
     expect(root.querySelectorAll('.cf-camera')).toHaveLength(2)
+  })
+
+  it('gives its name the focus that the list\'s button had, and leaves a chip\'s where it is', async () => {
+    const open = async (name: string): Promise<void> => act(async () => {
+      button(name)!.focus()
+      button(name)!.click()
+    })
+    await open('Garage')
+    expect(document.activeElement).toBe(root.querySelector('.cf-editor-title'))
+    expect(document.activeElement!.textContent).toBe('Garage')
+    // The chips stay as another camera opens, so the keyboard goes on from the one used.
+    await open('Front Door')
+    expect(root.querySelector('.cf-editor-title')!.textContent).toBe('Front Door')
+    expect(document.activeElement).toBe(button('Front Door'))
   })
 
   it('goes back to the list when the camera is removed in the classic form', async () => {

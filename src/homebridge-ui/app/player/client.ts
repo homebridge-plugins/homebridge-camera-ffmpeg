@@ -26,6 +26,7 @@ import type { PlayerEntry } from './players.js'
 import { signal } from '@preact/signals'
 
 import { PREVIEW_EVENT, PREVIEW_PATHS } from '../../protocol.js'
+import { Heartbeat } from '../heartbeat.js'
 import { SoundOutput } from './audio.js'
 import { joinBase64 } from './h264.js'
 import { MseBackend } from './mse/backend.js'
@@ -35,8 +36,8 @@ import { WorkerBackend } from './workerBackend.js'
 
 export type PreviewPhase = 'idle' | 'loading' | 'connecting' | 'playing' | 'ended' | 'failed'
 
-/** Why the page ended a preview itself: the page was hidden. */
-export type EndReason = PreviewEndReason | 'hidden'
+/** Why the page ended a preview itself: the page was hidden, or its server is gone. */
+export type EndReason = PreviewEndReason | 'hidden' | 'lost'
 
 /**
  * Why the Compatibility view plays: the camera's video is H.265 and no decoder for it could be
@@ -134,6 +135,7 @@ export class PreviewPlayer {
   private behindSince?: number
   private shownTimes: Array<number> = []
   private ackTimer?: ReturnType<typeof setInterval>
+  private heartbeat?: Heartbeat
   private hiddenTimer?: ReturnType<typeof setTimeout>
   private readonly stopListening: () => void
   private readonly now: () => number
@@ -196,6 +198,7 @@ export class PreviewPlayer {
         this.id = started.id
         this.started.value = started
         this.remainingSeconds.value = started.limitSeconds
+        this.heartbeat = new Heartbeat(() => this.lost(started.id), this.now)
         this.ackTimer = setInterval(() => {
           this.browserDropped.value = this.backend?.dropped?.() ?? 0
           this.checkSilent()
@@ -551,14 +554,22 @@ export class PreviewPlayer {
     if (!id) {
       return
     }
-    this.host.request<PreviewAckAnswer>(PREVIEW_PATHS.ack, { id, shown: this.lastShown, keyframesOnly: this.keyframesOnly.value }).then((answer) => {
-      if (id !== this.id) {
-        return
-      }
-      if (answer.running) {
+    this.heartbeat?.follow(this.host.request<PreviewAckAnswer>(PREVIEW_PATHS.ack, { id, shown: this.lastShown, keyframesOnly: this.keyframesOnly.value }).then((answer) => {
+      if (id === this.id && answer.running) {
         this.remainingSeconds.value = answer.remainingSeconds
       }
-    }, () => {})
+      return answer.running
+    }))
+  }
+
+  /** The server no longer runs this preview, or no longer answers. */
+  private lost(id: string): void {
+    if (id !== this.id) {
+      return
+    }
+    // Should it still run after all, nothing shows it any more.
+    void this.host.request(PREVIEW_PATHS.stop, { id }).catch(() => {})
+    this.end('lost')
   }
 
   private readonly visibility = (): void => {

@@ -5,6 +5,7 @@
  * Runs in the browser and in Node. Keep it free of Node and Homebridge imports.
  */
 import { splitArgs } from '../ffmpeg/splitArgs.js'
+import { softwareVideoFilters } from '../ffmpeg/videoFilters.js'
 import { talkbackRoute } from './talkback.js'
 
 export type CameraIssueCode
@@ -17,12 +18,15 @@ export type CameraIssueCode
     | 'acodecUnsupported'
     | 'recordingWithoutTrigger'
     | 'prebufferWithoutRecording'
+    | 'recordingCopyWithoutRecording'
+    | 'recordingCopyWithFilter'
     | 'nameDuplicate'
     | 'onvifNotObject'
     | 'onvifAddressInvalid'
     | 'onvifEventsWithoutTrigger'
     | 'onvifMotionEndUnknown'
     | 'onvifMotionHoldInvalid'
+    | 'onvifMotionJoinInvalid'
     | 'onvifTopicsInvalid'
     | 'talkbackIgnored'
     | 'talkbackTypeUnknown'
@@ -64,7 +68,7 @@ export function checkCamera(camera: unknown): Array<CameraIssue> {
   const warn = (code: CameraIssueCode, detail?: string): void => {
     issues.push(detail === undefined ? { code, skipsCamera: false } : { code, skipsCamera: false, detail })
   }
-  const { videoConfig, motion, doorbell } = section(camera)
+  const { videoConfig, motion, doorbell, homekitForm } = section(camera)
   if (!videoConfig) {
     return [{ code: 'videoConfigMissing', skipsCamera: true }]
   }
@@ -92,6 +96,11 @@ export function checkCamera(camera: unknown): Array<CameraIssue> {
   }
   if (video.prebuffer && !video.recording) {
     warn('prebufferWithoutRecording')
+  }
+  if (video.recordingCopy === true && !video.recording) {
+    warn('recordingCopyWithoutRecording')
+  } else if (video.recordingCopy === true && homekitForm !== 'modern' && typeof video.videoFilter === 'string' && softwareVideoFilters(video.videoFilter)) {
+    warn('recordingCopyWithFilter')
   }
   issues.push(...checkOnvif(camera))
   issues.push(...checkTalkback(camera))
@@ -151,6 +160,9 @@ function checkOnvif(camera: unknown): Array<CameraIssue> {
   }
   if (onvifMotion.hold !== undefined && !(typeof onvifMotion.hold === 'number' && Number.isFinite(onvifMotion.hold) && onvifMotion.hold > 0)) {
     issues.push({ code: 'onvifMotionHoldInvalid', skipsCamera: false, detail: String(onvifMotion.hold) })
+  }
+  if (onvifMotion.join !== undefined && !(typeof onvifMotion.join === 'number' && Number.isFinite(onvifMotion.join) && onvifMotion.join >= 0)) {
+    issues.push({ code: 'onvifMotionJoinInvalid', skipsCamera: false, detail: String(onvifMotion.join) })
   }
   for (const kind of ['motion', 'doorbell']) {
     const topics = section(link[kind]).topics

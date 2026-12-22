@@ -9,9 +9,13 @@
  *  2. the newest keyframe of the HomeKit Secure Video prebuffer, while it runs;
  *  3. the newest picture of the snapshot feed, while it runs;
  *  4. a snapshot fetched by FFmpeg, from the video or from `stillImageSource` in FFmpeg's form.
- * The camera's own snapshot is waited for CAMERA_SNAPSHOT_WAIT; when it fails, the request goes on to
- * the others, and when it is slower, they race it and the first picture answers. Its picture is sent
- * as the camera gives it, or through one FFmpeg with `videoFilter` and the size asked.
+ * When the camera's own snapshot fails, the request goes on to the others. When it takes longer than
+ * CAMERA_SNAPSHOT_WAIT, a picture from what runs already, the prebuffer or the feed, answers in its
+ * place; without one the request goes on waiting for the camera, as a connection to its video costs
+ * it more than the slow picture does, and only after CAMERA_SNAPSHOT_LIMIT the video is asked as
+ * well. A request of the Homebridge UI, which gives up after 5 seconds, starts the feed before that,
+ * for its next ones. Its picture is sent as the camera gives it, or through one FFmpeg with `videoFilter` and the
+ * size asked.
  *
  * The Homebridge UI's camera tiles ask for 640x360 and give no reason; the Home app gives a reason
  * (periodic or event) for a camera that records, and may give none for one that does not. So only
@@ -32,6 +36,8 @@
  */
 import type { SnapshotRequest } from 'homebridge'
 
+import type { CameraTake } from './cameraSnapshot.js'
+import type { SnapshotKind } from './cameraStatus.js'
 import type { Logger } from './logger.js'
 import type { PrebufferKeyframe } from './prebuffer.js'
 import type { ResolutionInfo, VideoConfig } from './settings.js'
@@ -73,9 +79,15 @@ export const FEED_IDLE_TIMEOUT = 45 * 1000
 export const SLOW_SNAPSHOT_WARNING_INTERVAL = 5 * 60 * 1000
 // How long an image posted with a motion or doorbell event stays the camera's snapshot.
 export const POSTED_SNAPSHOT_LIFETIME = 30 * 1000
-// How long a request waits for the camera's own snapshot before the others race it. Longer counts
-// as a failure of the camera's snapshot, as one that fails does.
+// How long a request waits for the camera's own snapshot before a picture from the prebuffer or the
+// snapshot feed answers in its place, which counts as a failure of the camera's snapshot.
 export const CAMERA_SNAPSHOT_WAIT = 3 * 1000
+// How long it waits before the video is asked as well: some cameras take several seconds for each
+// picture, and this one would open a connection for each request.
+export const CAMERA_SNAPSHOT_LIMIT = 8 * 1000
+// The Homebridge UI waits 5 seconds for a tile's picture, and shows none after that: a camera whose
+// own snapshot takes about as long would never have one there without the feed.
+export const UI_SNAPSHOT_PATIENCE = 4.5 * 1000
 // How many FFmpegs that make a snapshot from a picture the plugin has, filtering, resizing or
 // decoding it, run at once for a camera; the others wait their turn. A request names any size.
 export const SNAPSHOT_FFMPEG_LIMIT = 2
@@ -105,6 +117,8 @@ export interface SnapshotServiceOptions {
   camera?: CameraSnapshot
   /** How long a request waits for the camera's own snapshot; CAMERA_SNAPSHOT_WAIT without it. */
   cameraWait?: number
+  /** How long before the video is asked as well; CAMERA_SNAPSHOT_LIMIT without it. */
+  cameraLimit?: number
   /**
    * What FFmpeg fetches a snapshot of a size from, in place of `source`, such as a smaller stream
    * known to be at least that size; `source` where it gives none.
@@ -132,6 +146,7 @@ export class SnapshotAbandoned extends Error {
 interface Answer {
   image: Buffer
   from: string
+  kind: SnapshotKind
 }
 
 /**
@@ -165,7 +180,12 @@ class Demand {
         this.controller.abort()
       }
     }
-    signal?.addEventListener('abort', leave, { once: true })
+    if (signal?.aborted) {
+      // It would never say so again.
+      leave()
+    } else {
+      signal?.addEventListener('abort', leave, { once: true })
+    }
     return leave
   }
 }
@@ -301,9 +321,12 @@ export class SnapshotService {
   private readonly videoProcessor: string
   private readonly keyframe?: () => SnapshotKeyframe | undefined
   private readonly keyframeFrom: string
+  /** Told where each snapshot came from that something other than the Homebridge UI asked for; without a kind, that it failed. */
+  onAnswer?: (kind?: SnapshotKind) => void
   /** The camera's own snapshot. */
   readonly camera: CameraSnapshot
   private readonly cameraWait: number
+  private readonly cameraLimit: number
   private readonly onvif: unknown
   private readonly fetchInputFor?: (width: number, height: number) => string | undefined
   /** That the snapshot feed's source turned out to be a still image: no feed runs from then on. */
@@ -348,6 +371,7 @@ export class SnapshotService {
       debug: this.videoConfig.debug,
     })
     this.cameraWait = options.cameraWait ?? CAMERA_SNAPSHOT_WAIT
+    this.cameraLimit = options.cameraLimit ?? CAMERA_SNAPSHOT_LIMIT
     this.onvif = options.onvif
     this.fetchInputFor = options.fetchInputFor
   }
@@ -410,7 +434,18 @@ export class SnapshotService {
     this.log.debug(`Snapshot requested: ${request.width} x ${request.height}${hasReason(request) ? '' : ' (no reason given)'}${ui ? ', as the Homebridge UI asks' : ''}`, this.cameraName, this.videoConfig.debug)
 
     const answering = this.answer(resolution, ui, maxAge, context)
-    const answer = signal ? await untilAborted(answering, signal) : await answering
+    let answer: Answer
+    try {
+      answer = signal ? await untilAborted(answering, signal) : await answering
+    } catch (error) {
+      if (!ui && !(error instanceof SnapshotAbandoned)) {
+        this.onAnswer?.()
+      }
+      throw error
+    }
+    if (!ui) {
+      this.onAnswer?.(answer.kind)
+    }
 
     this.log.debug(`Sending snapshot: ${resolution.width > 0 ? resolution.width : 'native'} x ${resolution.height > 0 ? resolution.height : 'native'
     }${answer.from}`, this.cameraName, this.videoConfig.debug)
@@ -420,33 +455,66 @@ export class SnapshotService {
   private async answer(resolution: ResolutionInfo, ui: boolean, maxAge: number, context: SnapshotContext): Promise<Answer> {
     if (this.posted) {
       const image = this.posted.image
-      return { image: resolution.resizeFilter ? await this.cachedResize(image, resolution, context.signal) : image, from: ' (posted image)' }
+      return { image: resolution.resizeFilter ? await this.cachedResize(image, resolution, context.signal) : image, from: ' (posted image)', kind: 'posted' }
     }
     if (!this.stopped && this.camera.available()) {
-      const fromCamera = this.fromCamera(resolution, context.signal)
-      let timer: NodeJS.Timeout | undefined
-      const slow = new Promise<'slow'>((resolve) => {
-        timer = setTimeout(resolve, this.cameraWait, 'slow')
-      })
-      const first = await Promise.race([fromCamera, slow]).finally(() => clearTimeout(timer))
-      if (first === 'slow') {
-        this.log.debug(`The camera's own snapshot is taking longer than ${this.cameraWait / 1000} seconds: trying the others as well.`, this.cameraName, this.videoConfig.debug)
-        return await firstAnswer(fromCamera, this.fromOthers(resolution, ui, maxAge, context))
-      }
-      if (first) {
-        return first
+      const answer = await this.fromCameraFirst(resolution, ui, maxAge, context)
+      if (answer) {
+        return answer
       }
     }
     return await this.fromOthers(resolution, ui, maxAge, context)
   }
 
   /**
+   * The camera's own snapshot, or, while that is slow, a picture that costs the camera nothing more.
+   * Undefined when it failed, for the others to answer.
+   */
+  private async fromCameraFirst(resolution: ResolutionInfo, ui: boolean, maxAge: number, context: SnapshotContext): Promise<Answer | undefined> {
+    const take = this.camera.take()
+    const fromCamera = this.fromCamera(take, resolution, context.signal)
+    const waited = async (ms: number): Promise<Answer | undefined | 'slow'> => {
+      let timer: NodeJS.Timeout | undefined
+      const slow = new Promise<'slow'>(resolve => (timer = setTimeout(resolve, ms, 'slow')))
+      return await Promise.race([fromCamera, slow]).finally(() => clearTimeout(timer))
+    }
+    const inPlace = (answer: Answer): Answer => {
+      take.replaced()
+      return answer
+    }
+
+    let first = await waited(this.cameraWait)
+    if (first !== 'slow') {
+      return first
+    }
+    this.log.debug(`The camera's own snapshot is taking longer than ${this.cameraWait / 1000} seconds.`, this.cameraName, this.videoConfig.debug)
+    const running = this.fromRunning(resolution, ui, maxAge, context)
+    const quick = await Promise.race([fromCamera, running.then(answer => answer && inPlace(answer))]) ?? await running
+    if (quick) {
+      return quick
+    }
+    const patience = ui ? Math.max(0, Math.min(UI_SNAPSHOT_PATIENCE, this.cameraLimit) - this.cameraWait) : 0
+    first = await waited(patience)
+    if (first !== 'slow') {
+      return first
+    }
+    if (ui) {
+      this.startFeed(args.snapshotFilters(resolution))
+    }
+    first = await waited(Math.max(0, this.cameraLimit - this.cameraWait - patience))
+    if (first !== 'slow') {
+      return first
+    }
+    this.log.debug(`The camera's own snapshot is taking longer than ${this.cameraLimit / 1000} seconds: trying the video as well.`, this.cameraName, this.videoConfig.debug)
+    return await firstAnswer(fromCamera, this.fromOthers(resolution, ui, maxAge, context).then(inPlace))
+  }
+
+  /**
    * The camera's own snapshot, as the camera gives it, or through one FFmpeg with `videoFilter` and
    * the size asked. Undefined when it failed, for the others to answer.
    */
-  private async fromCamera(resolution: ResolutionInfo, signal?: AbortSignal): Promise<Answer | undefined> {
+  private async fromCamera({ image, fresh }: CameraTake, resolution: ResolutionInfo, signal?: AbortSignal): Promise<Answer | undefined> {
     const started = Date.now()
-    const { image, fresh } = this.camera.take(this.cameraWait)
     if (fresh) {
       void image.then(() => this.reportFetchTime(started), () => {})
     }
@@ -456,6 +524,7 @@ export class SnapshotService {
       return {
         image: filter ? await this.cachedFilter(snapshot, filter, resolution, signal) : snapshot,
         from: ` (the camera's own snapshot${fresh ? '' : ', cached'}${filter ? ', filtered' : ''})`,
+        kind: 'address',
       }
     } catch (error) {
       this.log.debug(`No snapshot from the camera's own snapshot address (${(error as Error).message.replace(/\.$/, '')}).`, this.cameraName, this.videoConfig.debug)
@@ -464,34 +533,47 @@ export class SnapshotService {
   }
 
   /**
-   * The picture from the prebuffer, the feed, or fetched by FFmpeg; from running video only while it
-   * is at most `maxAge` old.
+   * The picture from the prebuffer or the feed, which run already, while it is at most `maxAge` old;
+   * undefined without one.
    */
-  private async fromOthers(resolution: ResolutionInfo, ui: boolean, maxAge: number, context: SnapshotContext): Promise<Answer> {
-    const resize = async (snapshot: Buffer): Promise<Buffer> => resolution.resizeFilter ? await this.cachedResize(snapshot, resolution, context.signal) : snapshot
+  private async fromRunning(resolution: ResolutionInfo, ui: boolean, maxAge: number, context: SnapshotContext): Promise<Answer | undefined> {
     const fromPrebuffer = await this.fromPrebuffer(resolution, maxAge, context)
     if (fromPrebuffer) {
       return fromPrebuffer
+    }
+    const filter = args.snapshotFilters(resolution)
+    if (ui) {
+      this.keepFeed(filter)
+    }
+    return this.fromFeed(filter, maxAge)
+  }
+
+  /** The picture from the prebuffer, the feed, or fetched by FFmpeg. */
+  private async fromOthers(resolution: ResolutionInfo, ui: boolean, maxAge: number, context: SnapshotContext): Promise<Answer> {
+    const resize = async (snapshot: Buffer): Promise<Buffer> => resolution.resizeFilter ? await this.cachedResize(snapshot, resolution, context.signal) : snapshot
+    const running = await this.fromRunning(resolution, ui, maxAge, context)
+    if (running) {
+      return running
     }
 
     const filter = args.snapshotFilters(resolution)
     if (ui) {
       this.poll(filter)
     }
-    const fromFeed = this.fromFeed(filter, maxAge)
-    if (fromFeed) {
-      return fromFeed
+    if (context.signal?.aborted) {
+      throw new SnapshotAbandoned()
     }
-
     const input = this.fetchInput(resolution)
-    const cachedSnapshot = this.fetched.has(input)
+    // One that everyone left is being stopped, and gives no picture.
+    const fetching = this.fetched.get(input)
+    const cachedSnapshot = fetching !== undefined && !fetching.demand.signal.aborted
     const started = Date.now()
     try {
       if (!cachedSnapshot) {
         this.fetchSnapshot(resolution.snapFilter, input)
       }
       const snapshot = await waitFor(this.fetched.get(input)!, context.signal)
-      return { image: await resize(snapshot), from: cachedSnapshot ? ' (cached)' : '' }
+      return { image: await resize(snapshot), from: cachedSnapshot ? ' (cached)' : '', kind: this.stillForFfmpeg() ? 'still' : 'video' }
     } finally {
       if (ui) {
         if (Date.now() - started >= SLOW_FETCH) {
@@ -532,7 +614,7 @@ export class SnapshotService {
     if (!latest || age > maxAge) {
       return undefined
     }
-    return { image: latest.image, from: ` (the snapshot feed, ${(age / 1000).toFixed(1)} seconds old)` }
+    return { image: latest.image, from: ` (the snapshot feed, ${(age / 1000).toFixed(1)} seconds old)`, kind: 'feed' }
   }
 
   /**
@@ -563,6 +645,7 @@ export class SnapshotService {
       cameraName: this.cameraName,
       videoProcessor: this.videoProcessor,
       input,
+      mayBeStill: this.stillForFfmpeg(),
       filter,
       debug: this.videoConfig.debug,
     })
@@ -610,7 +693,7 @@ export class SnapshotService {
     }
     const decoded = sizes.take(filter, resolution.width, resolution.height, signal => this.queue.run(() => this.decodeKeyframe(keyframe.mp4(), filter), signal))
     try {
-      return { image: await waitFor(decoded, context.signal), from: ` (${this.keyframeFrom}, ${(age / 1000).toFixed(1)} seconds old)` }
+      return { image: await waitFor(decoded, context.signal), from: ` (${this.keyframeFrom}, ${(age / 1000).toFixed(1)} seconds old)`, kind: 'running' }
     } catch (error) {
       if (error instanceof SnapshotAbandoned) {
         throw error

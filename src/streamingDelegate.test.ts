@@ -699,7 +699,7 @@ describe('snapshots from a plain URL', () => {
     expect(spawned[0]!.args).toContain('rtsp://camera')
   })
 
-  it('races the video against a camera that answers slowly, and the first picture answers', async () => {
+  it('waits for a camera that answers slowly, and after 8 seconds asks the video as well', async () => {
     handler = (_request, response) => {
       response.writeHead(200, { 'Content-Type': 'image/jpeg' })
       response.write(jpeg.subarray(0, 2))
@@ -707,9 +707,12 @@ describe('snapshots from a plain URL', () => {
     answering(Buffer.from([0xFF, 0xD8, 0x01, 0xFF, 0xD9]))
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const camera = delegate(`${base}/snap.jpg`)
-    const snapshot = ask(camera)
+    // Not the size the Homebridge UI asks, which starts the snapshot feed.
+    const snapshot = ask(camera, 1280, 720)
     await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0), { timeout: 2000, interval: 10 })
-    await vi.advanceTimersByTimeAsync(3000)
+    await vi.advanceTimersByTimeAsync(7900)
+    expect(spawned).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(100)
     expect(await snapshot).toEqual(Buffer.from('filtered:\xFF\xD8\x01\xFF\xD9', 'latin1'))
     camera.snapshots.stop()
   })

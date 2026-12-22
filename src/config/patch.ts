@@ -396,6 +396,23 @@ export function removeCamera(draft: ConfigDraft, index: number): ConfigDraft {
   })
 }
 
+/** Puts the cameras in another order: `order` has, for each place, the place the camera has now. */
+export function orderCameras(draft: ConfigDraft, order: ReadonlyArray<number>): ConfigDraft {
+  const count = cameraList(draft).length
+  if (order.length !== count || new Set(order).size !== count || order.some(place => !(place in cameraList(draft))) || order.every((place, index) => place === index)) {
+    return draft
+  }
+  return edit(draft, (block, cameraOrigins) => {
+    const cameras = [...block.cameras as Array<unknown>]
+    const origins = [...cameraOrigins]
+    order.forEach((place, index) => {
+      (block.cameras as Array<unknown>)[index] = cameras[place]
+      cameraOrigins[index] = origins[place]
+    })
+    return true
+  })
+}
+
 /** The places, in the loaded config, of the cameras the draft no longer has. */
 export function removedCameras(draft: ConfigDraft): Array<number> {
   const before = lookup(originalBlock(draft), ['cameras']).value

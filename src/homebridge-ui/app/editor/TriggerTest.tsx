@@ -6,7 +6,7 @@ import type { Host } from '../host.js'
 
 import { useRef, useState } from 'preact/hooks'
 
-import { valueIn } from '../../../config/controls.js'
+import { isOn, valueIn } from '../../../config/controls.js'
 import { cameraList, originalAt } from '../../../config/patch.js'
 import { TRIGGER_TEST_PATH } from '../../protocol.js'
 import { Icon } from '../icons.js'
@@ -44,7 +44,7 @@ export function triggerReadiness(draft: ConfigDraft, index: number): TriggerRead
     return { name, blocked: t.noChannel }
   }
   const why = (kind: TriggerKind): string | undefined =>
-    valueIn(saved, [kind]) !== true ? (kind === 'motion' ? t.motionOff : t.doorbellOff) : !http && !topic(kind) ? t.noChannel : undefined
+    !isOn(saved, [kind]) ? (kind === 'motion' ? t.motionOff : t.doorbellOff) : !http && !topic(kind) ? t.noChannel : undefined
   return { name, motion: why('motion'), doorbell: why('doorbell') }
 }
 

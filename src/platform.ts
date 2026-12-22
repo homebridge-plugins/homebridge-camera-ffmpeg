@@ -22,7 +22,9 @@ import { fileProvenStore } from './automation/motionEnd.js'
 import { OnvifEventSource, wantsOnvifEvents } from './automation/onvifEventSource.js'
 import { cameraLink, defaultDetails, DETAIL_KEYS, detailsFromOnvif, firmwareRevision, sameDetails, settingsDetails, shownDetails } from './cameraDetails.js'
 import { fileDetailsStore, memoryDetailsStore } from './cameraDetailsStore.js'
+import { CameraStatusKeeper } from './cameraStatus.js'
 import { homekitFormOf, modernPlan } from './config/modernForm.js'
+import { BROKEN_RUNS, tcpMayHelp } from './config/sourceParser.js'
 import { talkbackRoute } from './config/talkback.js'
 import { checkCameras } from './config/validate.js'
 import { capabilitiesNotice, ffmpegCapabilities, knownCapabilities } from './ffmpeg/capabilities.js'
@@ -81,12 +83,15 @@ const CAMERA_ISSUES: Record<CameraIssueCode, (issue: CameraIssue) => string> = {
   recordingWithoutTrigger: () => 'HomeKit Secure Video records only when the motion sensor or the doorbell is triggered. '
     + 'Turn on motion or doorbell for this camera, and a way to trigger it, such as MQTT, HTTP or FFmpeg motion detection.',
   prebufferWithoutRecording: () => 'prebuffer only works with recording, which is off for this camera.',
+  recordingCopyWithoutRecording: () => 'recordingCopy only works with recording, which is off for this camera.',
+  recordingCopyWithFilter: () => 'recordingCopy has no effect with the videoFilter of this camera: its recordings are converted, so that the filter applies to them.',
   nameDuplicate: () => 'Multiple cameras are configured with this name. Duplicate cameras will be skipped.',
   onvifNotObject: () => 'The onvif setting is not an object. ONVIF is not used for this camera.',
   onvifAddressInvalid: () => 'onvif.address is not the camera\'s ONVIF address, such as http://192.168.1.21/onvif/device_service. ONVIF is not used for this camera.',
   onvifEventsWithoutTrigger: () => 'onvif.events is on, but neither motion nor doorbell is on for this camera, so its events change nothing.',
   onvifMotionEndUnknown: issue => `onvif.motion.end "${issue.detail}" is not one of auto, camera or timer. auto is used.`,
   onvifMotionHoldInvalid: issue => `onvif.motion.hold "${issue.detail}" is not a number of seconds above 0. 30 seconds are used.`,
+  onvifMotionJoinInvalid: issue => `onvif.motion.join "${issue.detail}" is not a number of seconds, 0 or more. 10 seconds are used.`,
   onvifTopicsInvalid: issue => `${issue.detail} is not a list of rules, each with a topic. The built-in rules are used.`,
   talkbackIgnored: () => 'Both returnAudioTarget and talkback are set. Talking back uses returnAudioTarget; talkback is ignored.',
   talkbackTypeUnknown: issue => `talkback.type "${issue.detail}" is not one of onvif, tplink, tplink-streamd or hikvision. Talking back is off.`,
@@ -165,12 +170,16 @@ const MOTION_SENSITIVITY_DEFAULT = 0.03
 const MOTION_RESTART_DELAY = 10 * 1000
 const MOTION_MAX_RESTART_DELAY = 5 * 60 * 1000
 const MOTION_HEALTHY_RUN = 60 * 1000
+// Restart FFmpeg when it decodes no picture for this long. After each time it does, it gets twice as
+// long, up to MOTION_MAX_RESTART_DELAY, for a camera whose keyframes are far apart.
+const MOTION_STALL_TIMEOUT = 30 * 1000
 
 interface MotionDetectionInfo {
   process?: FfmpegRun
   restartTimeout?: NodeJS.Timeout
   lastMotionTime?: number
   restartDelay: number
+  stallTimeout: number
 }
 
 /**
@@ -185,6 +194,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
   private readonly api: API
   private readonly config: FfmpegPlatformConfig
   private readonly cameraConfigs: Map<string, CameraConfig> = new Map()
+  /** How each camera is doing, for the settings page. */
+  private readonly status: CameraStatusKeeper
   private readonly cachedAccessories: Array<PlatformAccessory> = []
   /** Cached accessories whose camera is set up once FFmpeg has said what it can do. */
   private readonly waitingForFfmpeg: Array<{ accessory: PlatformAccessory, cameraConfig: CameraConfig }> = []
@@ -218,6 +229,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     this.log = new Logger(log)
     this.api = api
     this.config = config as FfmpegPlatformConfig
+    this.status = new CameraStatusKeeper(this.api.user?.storagePath?.(), error => this.log.debug(`Could not write the cameras' status: ${error.message}`))
 
     const checked = checkCameras(Array.isArray(this.config.cameras) ? this.config.cameras : [])
     this.config.cameras?.forEach((cameraConfig: CameraConfig, index: number) => {
@@ -277,6 +289,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       for (const timer of [...this.motionTimers.values(), ...this.doorbellTimers.values()]) {
         clearTimeout(timer)
       }
+      this.status.stop()
     })
   }
 
@@ -427,6 +440,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     const modern = homekitFormOf(cameraConfig) === 'modern' ? this.modernCamera(accessory, cameraConfig, motionSensor) : undefined
     if (modern) {
       this.delegates.set(accessory.UUID, modern)
+      modern.snapshots.onAnswer = this.status.camera(cameraConfig.name!).snapshot
       this.publishStreaming(modern, cameraConfig)
     } else {
       const delegate = new StreamingDelegate(this.log, cameraConfig, this.api, this.api.hap, accessory, this.config.videoProcessor, motionSensor)
@@ -435,6 +449,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       this.delegates.set(accessory.UUID, delegate)
 
       this.publishStreaming(delegate, cameraConfig)
+      this.reportStatus(delegate, cameraConfig)
 
       // The prebuffer runs while recording is on in the Home app.
       delegate.recordingDelegate?.startPreBufferIfRecording()
@@ -617,6 +632,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       const doorbellTrigger = accessory.getServiceById(this.api.hap.Service.Switch, 'DoorbellTrigger')
       if (active) {
         doorbell.updateCharacteristic(this.api.hap.Characteristic.ProgrammableSwitchEvent, this.api.hap.Characteristic.ProgrammableSwitchEvent.SINGLE_PRESS)
+        this.status.camera(this.cameraConfigs.get(accessory.UUID)?.name ?? accessory.displayName).doorbell()
         if (doorbellTrigger) {
           doorbellTrigger.updateCharacteristic(this.api.hap.Characteristic.On, true)
           let timeoutConfig = this.cameraConfigs.get(accessory.UUID)?.motionTimeout
@@ -683,8 +699,11 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
         if (motionTrigger) {
           motionTrigger.updateCharacteristic(this.api.hap.Characteristic.On, true)
         }
-        if (!timeout && !held && config?.motionDoorbell) {
-          this.doorbellHandler(accessory, true)
+        if (!timeout && !held) {
+          this.status.camera(config?.name ?? accessory.displayName).motion()
+          if (config?.motionDoorbell) {
+            this.doorbellHandler(accessory, true)
+          }
         }
         if (hold) {
           this.heldMotion.add(accessory.UUID)
@@ -769,7 +788,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     if (existing?.process) {
       return
     }
-    const info: MotionDetectionInfo = existing ?? { restartDelay: MOTION_RESTART_DELAY }
+    const info: MotionDetectionInfo = existing ?? { restartDelay: MOTION_RESTART_DELAY, stallTimeout: MOTION_STALL_TIMEOUT }
     info.restartTimeout = undefined
 
     const subSourceArgs = cameraConfig.videoConfig.subSource.split(/\s+/).filter(arg => arg.length > 0)
@@ -803,7 +822,9 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       '-sn',
       '-dn',
       '-vf',
-      `select='gt(scene,${sensitivityThreshold})',metadata=print`,
+      // Every keyframe's score is printed, not only motion's: the lines also show that the camera
+      // still sends video, as it can stop without closing the connection.
+      `select='gte(scene,0)',metadata=print`,
       '-f',
       'null',
       '-',
@@ -811,9 +832,12 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
 
     const startTime = Date.now()
     let lastMessage: string | undefined
+    let lastPicture = startTime
+    let stalled: string | undefined
     const onStderrLine = (line: string): void => {
       const match = line.match(/scene_score=([0-9.]+)/)
       if (match) {
+        lastPicture = Date.now()
         const score = Number.parseFloat(match[1])
         if (score > sensitivityThreshold) {
           const now = Date.now()
@@ -836,12 +860,22 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     info.process = motionProcess
     this.motionDetectionProcesses.set(accessory.UUID, info)
 
+    const watchdog = setInterval(() => {
+      if (!stalled && !motionProcess.stopping && Date.now() - lastPicture > info.stallTimeout) {
+        stalled = `got no picture for ${info.stallTimeout / 1000} seconds`
+        info.stallTimeout = Math.min(info.stallTimeout * 2, MOTION_MAX_RESTART_DELAY)
+        motionProcess.kill()
+      }
+    }, MOTION_STALL_TIMEOUT / 3)
+    watchdog.unref()
+
     motionProcess.exited.then(({ code, error }) => {
+      clearInterval(watchdog)
       if (error) {
         this.log.error(`FFmpeg motion detection process error: ${error.message}`, cameraConfig.name)
       }
       // A process stopped on purpose is not restarted.
-      if (info.process !== motionProcess || motionProcess.stopping) {
+      if (info.process !== motionProcess || (motionProcess.stopping && !stalled)) {
         return
       }
       info.process = undefined
@@ -854,7 +888,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       }
       const delay = info.restartDelay
       info.restartDelay = Math.min(info.restartDelay * 2, MOTION_MAX_RESTART_DELAY)
-      this.log.warn(`FFmpeg motion detection exited with code ${code}${lastMessage ? ` (${lastMessage})` : ''}, restarting in ${delay / 1000} seconds...`, cameraConfig.name)
+      this.log.warn(`FFmpeg motion detection ${stalled ?? `exited with code ${code}`}${lastMessage ? ` (${lastMessage})` : ''}, restarting in ${delay / 1000} seconds...`, cameraConfig.name)
       info.restartTimeout = setTimeout(() => {
         this.startMotionDetection(accessory, cameraConfig)
       }, delay)
@@ -869,6 +903,24 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       }
       info.process?.stop()
       this.motionDetectionProcesses.delete(uuid)
+    }
+  }
+
+  /** Has the camera's snapshots, live view and recordings tell the settings page how they go. */
+  private reportStatus(delegate: StreamingDelegate, cameraConfig: CameraConfig): void {
+    const status = this.status.camera(cameraConfig.name!)
+    delegate.snapshots.onAnswer = status.snapshot
+    let runs = 0
+    const broken = (): void => {
+      status.broken()
+      if (++runs === BROKEN_RUNS && tcpMayHelp(cameraConfig.videoConfig?.source)) {
+        this.log.warn(`The camera's video has arrived with parts missing ${BROKEN_RUNS} times, as when the network loses packets. TCP sends those again: choose it for this camera's stream address on the settings page, or put -rtsp_transport tcp before -i in its source.`, cameraConfig.name)
+      }
+    }
+    delegate.onBrokenVideo = broken
+    if (delegate.recordingDelegate) {
+      delegate.recordingDelegate.onRecording = status.recording
+      delegate.recordingDelegate.onBrokenVideo = broken
     }
   }
 
@@ -1071,6 +1123,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     })
 
     this.writeRuntimeFacts()
+    this.status.start()
   }
 
   /**
@@ -1114,7 +1167,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       const store = listening.length > 0 ? this.provenStore() : undefined
       for (const { accessory, cameraConfig } of listening) {
         const onDevice = wantsOnvifDetails(cameraConfig) ? (device: Parameters<typeof detailsFromOnvif>[0]) => this.heardDetails(accessory, cameraConfig, device) : undefined
-        const source = new OnvifEventSource({ camera: cameraConfig, events: this.cameraEvents(accessory), client: onvifClient, store: store!, log: this.log, onDevice })
+        const source = new OnvifEventSource({ camera: cameraConfig, events: this.cameraEvents(accessory), client: onvifClient, store: store!, log: this.log, onDevice, onState: this.status.camera(cameraConfig.name!).events })
         this.eventSources.push(source)
         signIns.set(accessory.UUID, source.signedIn)
         source.start()

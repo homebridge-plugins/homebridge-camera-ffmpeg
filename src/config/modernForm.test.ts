@@ -116,6 +116,7 @@ describe('whether a camera can take the newer form, by its config', () => {
   it('can with a tier to offer and a motion sensor or a doorbell', () => {
     expect(modernPlan(camera([MAIN])).refusal).toBeUndefined()
     expect(modernPlan(camera([MAIN], { motion: false, doorbell: true })).refusal).toBeUndefined()
+    expect(modernPlan(camera([MAIN], { motion: 'true' })).refusal).toBeUndefined()
   })
 
   it('cannot without tiers, with only H.264, without one it can produce, or without a motion sensor or a doorbell', () => {

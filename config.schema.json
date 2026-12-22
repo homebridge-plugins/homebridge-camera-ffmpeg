@@ -362,6 +362,12 @@
                 "default": false,
                 "description": "Keeps reading the camera stream while recording is on in the Home app, so recordings start a few seconds before the motion or doorbell event. This runs one extra FFmpeg process per camera."
               },
+              "recordingCopy": {
+                "title": "Record the Camera's Own Video",
+                "type": "boolean",
+                "default": false,
+                "description": "Records the camera's H.264 as it is, instead of converting it, which takes most of the CPU a recording needs. A camera whose video does not fit what HomeKit asks for, such as H.265 or a picture larger than 1920x1080, is recorded converted, and the log says why; so is one with a Video Filter that applies to recordings."
+              },
               "tiers": {
                 "title": "Tiers (HomeKit's Newer Camera Form)",
                 "type": "array",
@@ -667,6 +673,13 @@
                     "minimum": 1,
                     "placeholder": 30,
                     "description": "How long motion stays on after the last motion event, when that sets the end."
+                  },
+                  "join": {
+                    "title": "Join Motions (Seconds)",
+                    "type": "number",
+                    "minimum": 0,
+                    "placeholder": 10,
+                    "description": "How long motion stays on after the camera's stop event, so that motions close together are one recording. 0 ends motion at once."
                   }
                 }
               },
@@ -804,7 +817,8 @@
                   "helpvalue": "HomeKit records when the camera's motion sensor or doorbell is triggered, so also turn on Enable Motion Sensor or Enable Doorbell and a way to trigger it. Recording needs a home hub and an iCloud+ plan, and is turned on for the camera in the Home app."
                 },
                 "cameras[].videoConfig.recording",
-                "cameras[].videoConfig.prebuffer"
+                "cameras[].videoConfig.prebuffer",
+                "cameras[].videoConfig.recordingCopy"
               ]
             },
             {
@@ -947,6 +961,7 @@
                 "cameras[].onvif.events",
                 "cameras[].onvif.motion.end",
                 "cameras[].onvif.motion.hold",
+                "cameras[].onvif.motion.join",
                 {
                   "key": "cameras[].onvif.motion.topics",
                   "type": "array",

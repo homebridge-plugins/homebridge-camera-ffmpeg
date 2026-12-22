@@ -31,7 +31,7 @@ export interface Mp4InitInfo {
   defaultSampleSizes: Map<number, number>
 }
 
-interface Box {
+export interface Box {
   type: string
   start: number
   end: number
@@ -40,7 +40,7 @@ interface Box {
 }
 
 /** The boxes in data between start and end. 64-bit and open-ended sizes are not expected here. */
-function boxes(data: Buffer, start = 0, end = data.length): Array<Box> {
+export function boxes(data: Buffer, start = 0, end = data.length): Array<Box> {
   const found: Array<Box> = []
   let offset = start
   while (offset < end) {
@@ -58,7 +58,8 @@ function boxes(data: Buffer, start = 0, end = data.length): Array<Box> {
   return found
 }
 
-function only(data: Buffer, parent: Box, type: string): Box | undefined {
+/** The first box of a type directly in another. */
+export function only(data: Buffer, parent: Box, type: string): Box | undefined {
   return boxes(data, parent.body, parent.end).find(box => box.type === type)
 }
 

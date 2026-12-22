@@ -18,7 +18,7 @@ export function problemText(problem: Problem): string {
     return unsavedText.settingsProblem(problem.label, problem.problem)
   }
   const name = problem.name.trim() || unsavedText.unnamed
-  return problem.code === 'field' ? unsavedText.fieldProblem(name, problem.problem) : unsavedText.problems[problem.code](name)
+  return problem.code === 'field' ? unsavedText.fieldProblem(name, problem.label, problem.problem) : unsavedText.problems[problem.code](name)
 }
 
 /**
@@ -57,7 +57,7 @@ export function UnsavedBanner({ store, onOpen }: { store: Store, onOpen?: (index
         <Icon name="warning" />
         <div class="cf-confirm-text">
           <div class="cf-confirm-title">{unsavedText.title(cameras.length)}</div>
-          <div>{unsavedText.hint}</div>
+          {(problems.length === 0 || store.changed.value) && <div>{problems.length === 0 ? unsavedText.hint : unsavedText.hintFix}</div>}
           {problems.length > 0 && (
             <div class="cf-banner-problems" role="alert">
               <Icon name="error" />

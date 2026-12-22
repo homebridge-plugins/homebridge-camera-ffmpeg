@@ -3,16 +3,14 @@ import type { Characteristic, HAP } from 'homebridge'
 import type { Logger } from './logger.js'
 import type { CameraConfig } from './settings.js'
 
-import { createRequire } from 'node:module'
-import { pathToFileURL } from 'node:url'
-
 import * as hap24 from '@homebridge/hap-nodejs'
+import * as hap23 from 'hap-nodejs-2.3'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { StreamingDelegate } from './streamingDelegate.js'
 
 // The camera's switches in the Home app, written on a real camera controller of HAP-NodeJS 2.4 and
-// of the HAP-NodeJS that Homebridge brings, as HomeKit writes them.
+// of 2.3, which Homebridge 2.5 brings, as HomeKit writes them.
 
 interface FakePreBuffer {
   running: boolean
@@ -37,12 +35,6 @@ vi.mock('./prebuffer.js', () => ({
     return prebuffer
   }),
 }))
-
-/** The HAP-NodeJS that Homebridge itself loads: 2.3.1 with Homebridge 2.5.1. */
-async function homebridgeHap(): Promise<HAP> {
-  const homebridge = createRequire(import.meta.url).resolve('homebridge')
-  return import(pathToFileURL(createRequire(homebridge).resolve('@homebridge/hap-nodejs')).href)
-}
 
 const camera: CameraConfig = { name: 'Cam', motion: true, videoConfig: { source: '-i rtsp://192.0.2.10/stream', recording: true, prebuffer: true } }
 
@@ -117,12 +109,8 @@ describe('the prebuffer and the camera\'s switches in the Home app', () => {
   })
 
   it('follows recording alone with the HAP-NodeJS of Homebridge before 2.6, as before', async () => {
-    const hap = await homebridgeHap()
-    const events = (hap.CameraControllerEvents ?? {}) as Record<string, string>
-    // Once Homebridge brings HAP-NodeJS 2.4, the test above covers it.
-    if ('OPERATING_MODE_CHANGED' in events) {
-      return
-    }
+    const hap = hap23 as unknown as HAP
+    expect((hap.CameraControllerEvents ?? {}) as Record<string, string>).not.toHaveProperty('OPERATING_MODE_CHANGED')
     const { delegate, recording, cameraOn, running } = setUp(hap)
     const recordingDelegate = delegate.recordingDelegate!
 

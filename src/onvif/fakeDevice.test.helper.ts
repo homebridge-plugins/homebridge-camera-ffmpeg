@@ -73,6 +73,10 @@ export interface FakeDeviceOptions {
   grantedLifetimeMs?: number
   /** Cuts a waiting PullMessages connection after this long, as some cameras cut idle ones. */
   cutPullsAfterMs?: number
+  /** Answers the head of a PullMessages at once, and the rest when there is an event, as some cameras do. */
+  pullHeadFirst?: boolean
+  /** The host the camera puts in the address of a pull point, if not the one it was reached at. */
+  pullPointHost?: string
   /** The port of the device service; any free one by default. */
   port?: number
   /** The ports the stream and snapshot addresses name: 554 and 80 by default. */
@@ -308,7 +312,7 @@ export async function startFakeDevice(options: FakeDeviceOptions = {}): Promise<
         const id = nextPullPoint++
         const ends = time.getTime() + (options.grantedLifetimeMs ?? durationMs(element(xml, 'InitialTerminationTime')) ?? 60_000)
         pullPoints.set(id, { ends, queue: [] })
-        return envelope(`<tev:CreatePullPointSubscriptionResponse><tev:SubscriptionReference><wsa:Address>${base}/onvif/Subscription?Idx=${id}</wsa:Address></tev:SubscriptionReference>`
+        return envelope(`<tev:CreatePullPointSubscriptionResponse><tev:SubscriptionReference><wsa:Address>${options.pullPointHost ? base.replace('127.0.0.1', options.pullPointHost) : base}/onvif/Subscription?Idx=${id}</wsa:Address></tev:SubscriptionReference>`
           + `<wsnt:CurrentTime>${time.toISOString()}</wsnt:CurrentTime><wsnt:TerminationTime>${new Date(ends).toISOString()}</wsnt:TerminationTime></tev:CreatePullPointSubscriptionResponse>`)
       }
       case 'Renew': {
@@ -431,7 +435,9 @@ export async function startFakeDevice(options: FakeDeviceOptions = {}): Promise<
       const record: FakeRequest = { operation, path: request.url ?? '', wsSecurity, digest: /^Digest\s/i.test(authorization ?? ''), answered: false }
       requests.push(record)
       const send = (status: number, body: string, headers: Record<string, string> = {}): void => {
-        response.writeHead(status, { 'Content-Type': 'application/soap+xml; charset=utf-8', ...headers })
+        if (!response.headersSent) {
+          response.writeHead(status, { 'Content-Type': 'application/soap+xml; charset=utf-8', ...headers })
+        }
         response.end(options.gsoap ? body.replace(/<(\/?)s:/g, '<$1SOAP-ENV:').replace(/xmlns:s=/g, 'xmlns:SOAP-ENV=').replace(/>s:Sender</g, '>SOAP-ENV:Sender<') : body)
       }
       if (options.notOnvif) {
@@ -483,6 +489,10 @@ export async function startFakeDevice(options: FakeDeviceOptions = {}): Promise<
         if (point.queue.length > 0) {
           reply()
           return
+        }
+        if (options.pullHeadFirst) {
+          response.writeHead(200, { 'Content-Type': 'application/soap+xml; charset=utf-8' })
+          response.flushHeaders()
         }
         point.wake = reply
         waiting = later(durationMs(element(xml, 'Timeout')) ?? 10_000, reply)

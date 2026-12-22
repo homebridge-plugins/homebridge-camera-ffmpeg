@@ -5,6 +5,7 @@ import type { FakeSnapshotCamera } from './snapshotServer.test.helper.js'
 
 import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
+import dns from 'node:dns'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:https'
 import { tmpdir } from 'node:os'
@@ -250,6 +251,57 @@ describe('downloading the snapshot', () => {
     expect(keepsSignIn(new URL('http://Camera.local/a'), new URL('https://camera.LOCAL/b'))).toBe(true)
     expect(keepsSignIn(new URL('https://192.0.2.1/a'), new URL('http://192.0.2.1/b'))).toBe(false)
     expect(keepsSignIn(new URL('http://192.0.2.1/a'), new URL('http://192.0.2.2/a'))).toBe(false)
+  })
+
+  it('follows a redirect to this computer only from an address on it, whatever name it goes by', async () => {
+    let location = ''
+    camera.respond = (request, response) => {
+      if (request.url === '/snap.jpg') {
+        return false
+      }
+      response.writeHead(302, { Location: location })
+      response.end()
+    }
+    // The fake camera stands for one elsewhere: its name is looked up as this computer's address.
+    const lookup = vi.spyOn(dns, 'lookup').mockImplementation(((_name: string, options: dns.LookupOptions, callback: (error: null, address: unknown, family?: number) => void) => {
+      if (options.all) {
+        callback(null, [{ address: '127.0.0.1', family: 4 }])
+      } else {
+        callback(null, '127.0.0.1', 4)
+      }
+    }) as any)
+    try {
+      const from = `http://camera.example:${camera.port}/old.jpg`
+      for (const host of ['127.0.0.1', '127.1.2.3', '2130706433', 'localhost', 'LOCALHOST.', 'x.localhost', '[::1]', '[::ffff:127.0.0.1]', '0.0.0.0', 'this-computer.example']) {
+        camera.requests.length = 0
+        location = `http://${host}:${camera.port}/snap.jpg`
+        const error = await failure(downloadSnapshot(from))
+        expect([host, error.kind]).toEqual([host, 'refused-redirect'])
+        expect(error.message).toBe('The snapshot address sent the request on to the computer Homebridge runs on; it is not followed there.')
+        expect(camera.requests).toHaveLength(1)
+      }
+      // Its own host again is the camera, wherever that is.
+      location = '/snap.jpg'
+      expect(await downloadSnapshot(from)).toMatchObject({ address: `http://camera.example:${camera.port}/snap.jpg` })
+      location = `http://localhost:${camera.port}/snap.jpg`
+      expect(await downloadSnapshot(`${camera.base}/old.jpg`)).toMatchObject({ address: `http://localhost:${camera.port}/snap.jpg` })
+    } finally {
+      lookup.mockRestore()
+    }
+  })
+
+  it('follows a redirect to the same host only, for an address the camera gave itself', async () => {
+    camera.respond = (request, response) => {
+      if (request.url === '/snap.jpg') {
+        return false
+      }
+      response.writeHead(302, { Location: request.url === '/away' ? `http://localhost:${camera.port}/snap.jpg` : '/snap.jpg' })
+      response.end()
+    }
+    expect(await downloadSnapshot(`${camera.base}/here`, { sameHost: true })).toMatchObject({ address: `${camera.base}/snap.jpg` })
+    const error = await failure(downloadSnapshot(`${camera.base}/away`, { sameHost: true }))
+    expect(error.kind).toBe('refused-redirect')
+    expect(error.message).toBe('The snapshot address sent the request on to another host; it is not followed there.')
   })
 
   it('gives up after 3 redirects', async () => {

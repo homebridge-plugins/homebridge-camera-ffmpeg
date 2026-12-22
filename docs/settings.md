@@ -16,6 +16,7 @@ Each row shows a camera's name, where its stream comes from, and its state:
 - **Edited** or **New**: changed or added since you opened the page.
 - **Needs attention**: something keeps the plugin from using the camera, such as a missing stream address or a name used twice. The camera is left out of HomeKit until that is put right.
 - **On the bridge**: an older version of the plugin put the camera on the Homebridge bridge, and it works from there as before. To make it an accessory of its own, remove its cached accessory in the Homebridge UI and add the camera to the Home app again. The Home app then treats it as a new camera, so its room, automations and recordings start over.
+- **3 to review**: the camera works, and that many of its settings need a look. Open the camera to see which; see [Settings That Need a Look](#settings-that-need-a-look).
 
 While there are unsaved changes, a banner above the list names them, with **REVIEW** and **DISCARD ALL…**. Closing the page keeps a draft: the next time it opens, it offers the changes again ("You have unsaved changes from 14:32.") with **RESTORE** and **DISCARD**. A problem that keeps SAVE off is listed as "Fix 1 problem before saving: …".
 
@@ -29,17 +30,31 @@ Select a camera to open its page. The row of chips at the top switches between *
 
 ![The settings of a camera, with its preview playing]({{ site.baseurl }}/assets/settings-editor.png)
 
+### Settings That Need a Look
+
+When a camera has settings that do nothing or are likely wrong, a line under its name says so, such as "3 settings here need a look.", and **REVIEW** lists them. Each has a button to its tab, and where the setting can be taken out safely, a button that does it. Like any other change it stays a draft until you select SAVE, and REVERT undoes it. The check reads the settings only, and connects to nothing.
+
+It lists what the plugin warns about in the log when Homebridge starts, such as FFmpeg options without `-i`, or recording with neither the motion sensor nor the doorbell on, and:
+
+- Still pictures set to the video's own address (`stillImageSource` the same as `source`). Without the setting they come from there too, and the plugin can also use the newest picture of a running recording buffer or the picture address the camera gives through ONVIF.
+- Limits for size, frame rate and bitrate, or **Always use these limits**, on a camera whose video is passed through: they do nothing.
+- **Always use these limits** without a limit.
+- Video analysis beside the camera's own motion events, which cost far less.
+- A firmware version written in the settings of a camera linked to ONVIF: the Home app keeps showing it after the camera is updated.
+
 ### The Preview
 
-**START PREVIEW** opens one connection to the camera for up to 60 seconds. **+60 S** adds a minute, up to five minutes in all, and **STOP** ends it. The preview also stops when the page goes to the background or another preview starts. Sound starts muted: the speaker button turns it on, and the meter shows its level.
+**START PREVIEW** opens one connection to the camera for up to 60 seconds. **+60 S** adds a minute, up to five minutes in all, and **STOP** ends it. The preview also stops when the page goes to the background, another preview starts, or the connection to Homebridge is interrupted. Sound starts muted: the speaker button turns it on, and the meter shows its level.
 
 - **What HomeKit gets** runs the same FFmpeg command as a live view in the Home app. **Simulate** picks the size a device asks for: iPhone or iPad · 1920 × 1080, Away from home · 1280 × 720, Small view · 640 × 360, or Apple Watch · 320 × 240.
 - For a camera in [Modern](#homekit-camera-type), What HomeKit gets shows the camera's own H.265, main or small, as HomeKit gets it: nothing is converted, so there is no Simulate.
 - **Camera stream only** shows the camera's own stream, passed through, with nothing converted. For a camera with a small stream, **Stream** picks the **Main stream** or the **Small stream**. While it shows a stream as it is, the preview measures the stream's bitrate, which [HomeKit camera type](#homekit-camera-type) uses.
 
-Beside the picture, **Input** and **Input sound** describe what the camera sends, **Output** and **Encoder** what FFmpeg makes of it and how fast, **First picture** how long the first picture took, **Dropped** what was left out to keep up, and **Player** which player plays it, at what frame rate, and how long a picture takes from its arrival to the screen.
+Once a preview has started, figures show beside the picture: **Input** and **Input sound** describe what the camera sends, **Output** and **Encoder** what FFmpeg makes of it and how fast, **First picture** how long the first picture took, **Dropped** what was left out to keep up, and **Player** which player plays it, at what frame rate, and how long a picture takes from its arrival to the screen.
 
 A change to the camera's settings while the preview plays shows "Settings changed." with **RESTART PREVIEW**. When the preview fails, it says why and what to try, and **SHOW FFMPEG OUTPUT** shows FFmpeg's last lines, with passwords hidden. [Troubleshooting]({{ site.baseurl }}/troubleshooting/#the-settings-page) lists the messages.
+
+On a phone, **Preview options and test snapshot**, under the picture, opens these choices and TEST SNAPSHOT, so that the camera's settings show right below the preview.
 
 **TEST SNAPSHOT** takes a snapshot as HomeKit would get it, and shows the picture, how long it took, its size, and how it was fetched: directly from the camera, or from the picture address it gives through ONVIF, and how it signed in; by FFmpeg; or as a frame from the video stream.
 
@@ -61,6 +76,8 @@ When no player can play the camera's video, Homebridge makes the pictures instea
 - "No decoder for the camera's H.265 video could be loaded, so you are seeing a compatibility view (10 pictures a second)."
 - "This device cannot decode the video fast enough, so you are seeing a compatibility view (10 pictures a second)."
 
+The Homebridge UI serves the page its files for 30 minutes after it last asked for one. When a decoder or the list of camera models does not load on a page that has been open for longer, the notice says so: close the settings and open them again. Closing them keeps your unsaved changes as a draft.
+
 The figures beside the picture are still those of the real encoder, and **Why?** explains the notice. The Compatibility view runs a second FFmpeg on the Homebridge computer while it plays.
 
 #### H.265
@@ -75,16 +92,17 @@ In the preview, What HomeKit gets shows the converted H.264, unless the camera i
 
 - **Name**: the name the Home app shows. Renaming a camera gives it a new identity in HomeKit, so it has to be added to the Home app again.
 - **Stream address**: **Guided** fields (protocol, host, port, path, user name, password, and **Connect over**), **Paste a URL**, or **FFmpeg options**. An address the fields cannot show stays as FFmpeg options, with the reason, and is saved unchanged; **Start over with guided setup** replaces it.
-- **This camera also has a smaller stream**: the small stream's address, for video motion analysis.
+- **This camera also has a smaller stream**: the small stream's address, for video motion analysis. Nothing is written until its path is entered; for a camera linked to ONVIF, **USE THE CAMERA'S SMALL STREAM** fills the address in.
 - **Shown in the Home app**: manufacturer, model, serial number and firmware version. Empty fields show what a camera linked to ONVIF reports, which the Home app follows, or else the plugin's defaults; a value typed here stays. **USE THE CAMERA'S DETAILS** empties the fields the camera reports. See [ONVIF]({{ site.baseurl }}/onvif/#the-cameras-details-in-the-home-app).
 - The ONVIF panel: **LINK TO ONVIF…**, the camera's profiles, **REFRESH FROM CAMERA** and **UNLINK**. See [ONVIF]({{ site.baseurl }}/onvif/#linking-a-camera).
+- **Status**: how the camera has been doing since Homebridge started, as the running plugin tells it: where the Home app's snapshots come from, or since when it has had none; the last motion and the last press of the doorbell; whether the camera's ONVIF events arrive, and how often the connection was lost; and how many recordings gave video or stayed empty. **Needs a look** beside it says that something is wrong. When the video of three or more recordings or live views arrived with parts missing and the stream comes over UDP, **USE TCP** changes the stream address to TCP, which sends lost packets again. The section shows only for a camera the running plugin knows, so not for one that is new or renamed until Homebridge restarts, and it says nothing of recordings in HomeKit's newer camera form, which the home hub makes itself.
 - **Set up from**: the camera model the camera was added from, when it was.
 
 **Video**
 
 - **How video reaches HomeKit**: **Pass the camera's video through (lightest)**, for cameras that send H.264; **Convert in Homebridge (works with any camera)**; or **Convert with the graphics chip**, with the encoders the FFmpeg in use has, and **Add the graphics chip to the stream address**.
-- **Largest picture**, **Highest frame rate** and **Highest bitrate**, with **Always use these limits** to ignore smaller requests from HomeKit.
-- **Viewers at the same time**, **Turn the picture**, and under **More video options**: encoder options, the video track and the packet size.
+- **Largest picture**, **Highest frame rate** and **Highest bitrate**, with **Always use these limits** to ignore smaller requests from HomeKit. None of them applies while the camera's video is passed through.
+- **Viewers at the same time**, **Turn the picture**, and under **More video options**: encoder options, the video track and the packet size. Passing the video through turns snapshots and recordings only, not live view; the page then offers to convert instead.
 
 **Sound & Microphone** (the Sound tab)
 
@@ -96,19 +114,19 @@ In the preview, What HomeKit gets shows the converted H.264, unless the camera i
 
 **Motion & Doorbell**
 
-Turn on the **Motion sensor** or the **Doorbell**, then choose what triggers them: the camera's own detection through [ONVIF]({{ site.baseurl }}/onvif/), an [MQTT message]({{ site.baseurl }}/automation/mqtt.html), an [HTTP request]({{ site.baseurl }}/automation/http.html), with each camera's URLs ready to copy, [switches in the Home app]({{ site.baseurl }}/automation/switch.html), or video analysis in Homebridge. **Clear motion after** sets when motion from MQTT, HTTP and switches ends, and **Also ring the doorbell on motion** makes motion alerts show on Apple TV.
+Turn on the **Motion sensor** or the **Doorbell**, then choose what triggers them: the camera's own detection through [ONVIF]({{ site.baseurl }}/onvif/), an [MQTT message]({{ site.baseurl }}/automation/mqtt.html), an [HTTP request]({{ site.baseurl }}/automation/http.html), with each camera's URLs ready to copy, [switches in the Home app]({{ site.baseurl }}/automation/switch.html), or video analysis in Homebridge. **Clear motion after** sets when motion from MQTT, HTTP and switches ends, and **Also ring the doorbell on motion**, for a camera with the Doorbell on, makes motion alerts show on Apple TV. Beside each trigger, **On** means that it works: one that has neither sensor to turn on says **Needs a sensor**, and one that lacks something else, such as an MQTT broker, **Needs setup**.
 
 ![The Motion & Doorbell tab]({{ site.baseurl }}/assets/settings-motion.png)
 
 **Recording** (HomeKit Secure Video)
 
-**Record with HomeKit Secure Video**, with a list of what recording needs and whether each is done. **Start clips a few seconds before the event** keeps reading the camera while recording is on in the Home app. After saving, turn recording on for the camera in the Home app.
+**Record with HomeKit Secure Video**, with a list of what recording needs and whether each is done. **Start clips a few seconds before the event** keeps reading the camera while recording is on in the Home app. **Record the camera's own video** saves most of the CPU a recording takes, as the plugin then does not convert it; it needs H.264 no larger than 1920x1080 with a keyframe at least every 4 seconds, and clips are converted otherwise, as the log then says. After saving, turn recording on for the camera in the Home app.
 
 At the end of the tab, [HomeKit camera type](#homekit-camera-type) chooses between the standard form and HomeKit's newer camera form, for iOS 27.
 
 **Snapshots**
 
-Where still pictures come from: **A frame from the video stream**, **A picture address on the camera (fastest)**, or a **Custom FFmpeg input**. Under the choices, the tab says where this camera's snapshots come from: its own picture address, which the plugin downloads and signs in to itself; the picture address the camera gives through ONVIF, for a camera linked to ONVIF without one; a frame of the video; or an FFmpeg input. A custom input that is FFmpeg's form of a picture address, such as `-i http://…`, is downloaded by the plugin first too, and fetched by FFmpeg as written when the camera gives the plugin no picture there. A camera linked to ONVIF without a picture address has a switch, **Use the picture address the camera gives through ONVIF**, on by default; turn it off for a camera whose picture there is wrong (`onvif.ignoreSnapshot`).
+Where still pictures come from: **A frame from the video stream**, **A picture address on the camera (fastest)**, or a **Custom FFmpeg input**. Under the choices, the tab says where this camera's snapshots come from: its own picture address, which the plugin downloads and signs in to itself; for a camera linked to ONVIF without one, the picture address it gives through ONVIF, or the video when it gives none; a frame of the video; or an FFmpeg input. A custom input that is FFmpeg's form of a picture address, such as `-i http://…`, is downloaded by the plugin first too, and fetched by FFmpeg as written when the camera gives the plugin no picture there. A camera linked to ONVIF without a picture address has a switch, **Use the picture address the camera gives through ONVIF**, on by default; turn it off for a camera whose picture there is wrong (`onvif.ignoreSnapshot`).
 
 **USE THE CAMERA'S ADDRESS** reads the picture address from a camera linked to ONVIF, and writes it without the user name and password: the plugin signs in with the camera's ONVIF ones when the camera asks. **TEST SNAPSHOT** takes the picture as the plugin does, on the Homebridge computer, and shows it with how long it took, its size and how it came: downloaded directly, signed in with Digest or Basic, from the address the camera gives through ONVIF, by FFmpeg, or from the video, and why when the camera's own address was not used. Events sent over HTTP can carry their own picture, which is shown for 30 seconds.
 
@@ -167,7 +185,7 @@ The gear in the row of chips, or **PLUGIN SETTINGS** beside ADD CAMERA above the
 - **Events over HTTP**: lets other devices trigger motion and the doorbell over HTTP, on the **Port** you set. **Only from this computer** accepts requests from this computer only. A **Token**, made with **GENERATE**, has to come with every request. Without either, the page warns that anyone on your network can trigger motion and the doorbell.
 - **MQTT**: the **Broker address**, **Port**, **Use TLS**, **Username** and **Password**, with **TEST CONNECTION**. Each camera's topics are on its Motion & Doorbell tab.
 - **FFmpeg**: the plugin comes with its own FFmpeg. **Use a different FFmpeg** takes the path to another one, such as a build with your graphics chip's encoder, and the page shows its version and which encoders it has: AAC-ELD and Opus for sound, the graphics chips for H.264, and the H.265 encoders, a graphics chip's or libx265 in software, or that it has none. The plugin converts no video to H.265: HomeKit's newer camera form, for iOS 27, takes the camera's own H.265 only.
-- **Bridge**: whether the plugin runs on its own child bridge or on the main bridge. Change this under Bridge Settings in the Homebridge UI.
+- **Bridge**: whether the plugin runs on its own child bridge or on the main bridge. Change this on the Plugins page of the Homebridge UI: **Child Bridge Config** in the plugin's menu, or **Set Up Child Bridge** for a plugin on the main bridge.
 - **More**: the plugin's **Name** in the Homebridge log.
 - **Help**: the version installed, the classic form, and Share a Working Configuration.
 
@@ -177,4 +195,4 @@ When a camera works, share its settings so that others with the same model set t
 
 #### The Classic Form
 
-**OPEN THE CLASSIC FORM** under Help shows the form the Homebridge UI makes from the plugin's config schema, below the page. The page follows what you change there. Its **HomeKit Camera Type (iOS 27)** section, closed until opened, has `homekitForm` and the tiers, for writing them by hand.
+**OPEN THE CLASSIC FORM** under Help shows the form the Homebridge UI makes from the plugin's config schema, below the page. The page follows what you change there. While it is open, the form fills in defaults and drops the settings it does not know, so close it with **CLOSE THE CLASSIC FORM** before you select SAVE: the page then puts those settings back, leaves out the defaults, and keeps only your own changes. A config saved with the form still open is saved the way the form has it. Its **HomeKit Camera Type (iOS 27)** section, closed until opened, has `homekitForm` and the tiers, for writing them by hand.

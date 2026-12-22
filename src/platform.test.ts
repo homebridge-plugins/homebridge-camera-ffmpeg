@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 
 import { Buffer } from 'node:buffer'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { createServer as netServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -368,7 +368,8 @@ describe('motion detection with FFmpeg', () => {
     const args: Array<string> = JSON.parse(readFileSync(`${fakeFfmpeg}.args`, 'utf8'))
     expect(args.indexOf('-skip_frame')).toBeLessThan(args.indexOf('-i'))
     expect(args[args.indexOf('-skip_frame') + 1]).toBe('nokey')
-    expect(args).toContain(`select='gt(scene,0.1)',metadata=print`)
+    // Every score is printed; those above the sensitivity are motion.
+    expect(args).toContain(`select='gte(scene,0)',metadata=print`)
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('ffmpegMotionSensitivity must be between 0.01 and 0.1'))
   })
 
@@ -412,6 +413,29 @@ describe('motion detection with FFmpeg', () => {
     expect(processes().size).toBe(0)
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
     expect(processes().size).toBe(0)
+  })
+
+  it('restarts an FFmpeg that decodes no picture any more, after 30 seconds, then twice as long each time', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    start('-i hang')
+    const first = processes().get(accessory.UUID).process
+    await vi.waitFor(() => expect(motion.updateCharacteristic).toHaveBeenCalledWith('MotionDetected', true), { timeout: 5000 })
+    await vi.advanceTimersByTimeAsync(30 * 1000)
+    expect(first.running).toBe(true)
+    await vi.advanceTimersByTimeAsync(10 * 1000)
+    await vi.waitFor(() => expect(log.warn).toHaveBeenCalledWith(expect.stringMatching(/FFmpeg motion detection got no picture for 30 seconds.*, restarting in 10 seconds\.\.\.$/)), { timeout: 5000 })
+    expect(first.running).toBe(false)
+
+    motion.updateCharacteristic.mockClear()
+    await vi.advanceTimersByTimeAsync(10 * 1000)
+    const second = processes().get(accessory.UUID).process
+    expect(second).not.toBe(first)
+    // Its first picture.
+    await vi.waitFor(() => expect(motion.updateCharacteristic).toHaveBeenCalledWith('MotionDetected', true), { timeout: 5000 })
+    await vi.advanceTimersByTimeAsync(60 * 1000)
+    expect(second.running).toBe(true)
+    await vi.advanceTimersByTimeAsync(10 * 1000)
+    await vi.waitFor(() => expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('got no picture for 60 seconds')), { timeout: 5000 })
   })
 
   it('stops its FFmpeg at shutdown', async () => {
@@ -776,6 +800,62 @@ describe('the cameras\' details in the Home app', () => {
     expect(onvifConnect).toHaveBeenCalledTimes(1)
     expect(shown.size).toBe(0)
     shutdown()
+  })
+})
+
+describe('the cameras\' status for the settings page', () => {
+  it('suggests TCP once, for a camera on UDP whose video arrives broken three times', () => {
+    for (const [source, suggested] of [['-i rtsp://192.0.2.40/live', true], ['-rtsp_transport tcp -i rtsp://192.0.2.40/live', false]] as const) {
+      const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }
+      const camera = { name: 'Front Door', videoConfig: { source } }
+      const platform = new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras: [camera] } as any, { on: vi.fn(), hap: { uuid: { generate: () => 'uuid-1' } } } as any)
+      const delegate: any = { snapshots: {}, recordingDelegate: {} }
+      ;(platform as any).reportStatus(delegate, camera)
+      delegate.onBrokenVideo()
+      delegate.recordingDelegate.onBrokenVideo()
+      expect(log.warn).not.toHaveBeenCalled()
+      delegate.recordingDelegate.onBrokenVideo()
+      delegate.onBrokenVideo()
+      expect(log.warn.mock.calls.filter(([line]) => line.includes('-rtsp_transport tcp'))).toHaveLength(suggested ? 1 : 0)
+      expect((platform as any).status.cameras['Front Door'].broken.runs).toBe(4)
+    }
+  })
+
+  it('tells of motion, the doorbell and events, and holds no password', async () => {
+    const storage = mkdtempSync(join(tmpdir(), 'camera-ffmpeg-status-'))
+    onTestFinished(() => rmSync(storage, { recursive: true, force: true }))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => void vi.useRealTimers())
+    const camera = {
+      name: 'Front Door',
+      motion: true,
+      motionDoorbell: true,
+      videoConfig: { source: '-i rtsp://admin:S3ntinel@192.0.2.40/live' },
+      onvif: { address: 'http://192.0.2.40/onvif/device_service', username: 'admin', password: 'S3ntinel', events: true },
+    }
+    const api: any = {
+      on: vi.fn(),
+      user: { storagePath: () => storage },
+      hap: {
+        uuid: { generate: () => 'uuid-1' },
+        Service: { MotionSensor, Doorbell, Switch },
+        Characteristic: { MotionDetected: 'MotionDetected', On: 'On', ProgrammableSwitchEvent },
+      },
+    }
+    const platform = new FfmpegPlatform({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as any, { platform: 'Camera-ffmpeg', cameras: [camera] } as any, api)
+    ;(platform as any).cachedAccessories.push(accessory)
+    platform.didFinishLaunching()
+    platform.cameraEvents(accessory as any).reportMotion(true, { hold: true })
+    platform.cameraEvents(accessory as any).reportMotion(true, { hold: true })
+    await vi.waitFor(() => expect((platform as any).status.cameras['Front Door'].events?.state).toBe('lost'))
+    await vi.advanceTimersByTimeAsync(1000)
+    const file = join(storage, 'camera-ffmpeg', 'status.json')
+    await vi.waitFor(() => expect(existsSync(file)).toBe(true))
+    const text = readFileSync(file, 'utf8')
+    expect(JSON.parse(text).cameras).toEqual({ 'Front Door': { motion: expect.any(String), doorbell: expect.any(String), events: { state: 'lost', since: expect.any(String), losses: 1 } } })
+    expect(text).not.toMatch(/S3ntinel|admin|192\.0/)
+    api.on.mock.calls.find(([event]: [string]) => event === 'shutdown')[1]()
+    expect(existsSync(file)).toBe(false)
   })
 })
 

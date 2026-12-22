@@ -9,8 +9,8 @@ import type { OnvifTopicRule, TopicKind } from '../../../onvif/topics.js'
 import type { ArrivedEvent } from '../../protocol.js'
 
 import { CONTROLS, valueIn } from '../../../config/controls.js'
-import { isPress, judgeEvent, stateFor, topicMatches } from '../../../onvif/match.js'
-import { autoRules, configuredRules, KNOWN_TOPICS, knownTopic, normalizeTopic } from '../../../onvif/topics.js'
+import { eventOrigin, isPress, judgeEvent, stateFor, topicMatches } from '../../../onvif/match.js'
+import { autoRules, configuredRules, isStatusTopic, KNOWN_TOPICS, knownTopic, normalizeTopic } from '../../../onvif/topics.js'
 import { onvifEventsText as t } from '../strings.js'
 
 export interface CameraRules {
@@ -38,14 +38,24 @@ export function verdictOf(event: CameraEventMessage, rules: CameraRules): EventV
   return judgeEvent(event, { motion: rules.motion, doorbell: rules.doorbell })
 }
 
-/** What an event would do in the running plugin; `trusted` when its stop events end motion. */
-export function wouldText(verdict: EventVerdict, trusted: boolean): string {
+/** How motion ends for the camera as it is in the draft. */
+export interface MotionEnding {
+  /** Whether the camera's stop events end motion. */
+  trusted: boolean
+  /** Seconds after the last motion event, for what the stop events do not end. */
+  hold: number
+  /** Seconds after a stop event. */
+  join: number
+}
+
+/** What an event would do in the running plugin; `goesOn` when another event keeps motion on after it. */
+export function wouldText(verdict: EventVerdict, { trusted, hold, join }: MotionEnding, goesOn = false): string {
   const parts: Array<string> = []
   const motion = verdict.motion
   if (motion?.state === 'start') {
-    parts.push(motion.initialized ? t.would.repeatedState : t.would.motionOn)
+    parts.push(motion.initialized ? t.would.repeatedState : motion.stops ? t.would.motionOn : t.would.motionOnFor(hold))
   } else if (motion?.state === 'end') {
-    parts.push(trusted ? t.would.motionOff : motion.initialized ? t.would.repeatedState : t.would.timerEnds)
+    parts.push(trusted ? goesOn ? t.would.motionGoesOn : t.would.motionOff(join) : motion.initialized ? t.would.repeatedState : t.would.timerEnds)
   }
   if (isPress(verdict.doorbell)) {
     parts.push(t.would.doorbell)
@@ -53,6 +63,40 @@ export function wouldText(verdict: EventVerdict, trusted: boolean): string {
     parts.push(t.would.repeatedState)
   }
   return parts.length > 0 ? [...new Set(parts)].join(' \u00B7 ') : t.would.none
+}
+
+/**
+ * The stop events after which motion goes on, as the running plugin counts them: another event has
+ * started and not stopped, or came without a stop less than `hold` seconds ago.
+ */
+export function stopsWithMotion(events: ReadonlyArray<ArrivedEvent>, rules: CameraRules, hold: number): Set<ArrivedEvent> {
+  const open = new Map<string, string>()
+  const goingOn = new Set<ArrivedEvent>()
+  let pulse = Number.NEGATIVE_INFINITY
+  for (const event of events) {
+    const hit = rules.motion && judgeEvent(event, { motion: rules.motion }).motion
+    const origin = eventOrigin(event)
+    const topic = normalizeTopic(event.topic)
+    if (hit?.state === 'start' && !hit.initialized) {
+      if (hit.stops) {
+        open.set(origin, topic)
+      } else {
+        pulse = event.at
+      }
+    } else if (hit?.state === 'end') {
+      if (!open.delete(origin) && !hit.initialized) {
+        for (const [key, started] of open) {
+          if (started === topic) {
+            open.delete(key)
+          }
+        }
+      }
+      if (open.size > 0 || event.at - pulse < hold * 1000) {
+        goingOn.add(event)
+      }
+    }
+  }
+  return goingOn
 }
 
 /** The kind of an event for the filters: what it does for this camera, else what its topic is. */
@@ -91,7 +135,7 @@ export function stopTimes(events: ReadonlyArray<ArrivedEvent>, rules: CameraRule
     if (!hit || hit.initialized) {
       continue
     }
-    const key = `${normalizeTopic(event.topic)} ${event.source.map(item => item.value).join(' ')}`
+    const key = eventOrigin(event)
     if (hit.state === 'start' && !open.has(key)) {
       open.set(key, event.at)
     } else if (hit.state === 'end' && open.has(key)) {
@@ -131,7 +175,7 @@ export function listedTopics(rules: CameraRules, offered: ReadonlyArray<string>,
 /** Whether a topic is something the camera detects, rather than a fault of the picture or the camera. */
 export function isDetection(topic: string): boolean {
   const known = knownTopic(topic)
-  return known !== undefined && (known.kind !== 'other' || (/^(?:RuleEngine|Device\/Trigger)\//.test(known.topic) && !known.topic.includes('Tamper')))
+  return known !== undefined && !isStatusTopic(topic) && (known.kind !== 'other' || (/^(?:RuleEngine|Device\/Trigger)\//.test(known.topic) && !known.topic.includes('Tamper')))
 }
 
 /** A rule for the config that takes one topic: its whole path, and the item that says on or off. */

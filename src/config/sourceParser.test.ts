@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { splitArgs } from '../ffmpeg/splitArgs.js'
 import { docStrings } from './docSamples.test.helper.js'
-import { parseSource, parseStillImageSource, serializeSource, sourceAddress, transportOf, withTransport } from './sourceParser.js'
+import { parseSource, parseStillImageSource, serializeSource, sourceAddress, tcpMayHelp, transportOf, withTransport } from './sourceParser.js'
 
 // The settings page runs this module in the browser.
 vi.mock('homebridge', () => {
@@ -169,6 +169,21 @@ describe('transport', () => {
     expect(transportOf(without)).toBeUndefined()
     expect(serializeSource(without)).toBe('-re -i rtsp://camera/stream')
     expect(serializeSource(withTransport(without, 'tcp'))).toBe('-rtsp_transport tcp -re -i rtsp://camera/stream')
+  })
+})
+
+describe('a camera whose video arrives broken', () => {
+  it.each([
+    ['-i rtsp://camera/stream', true],
+    ['-rtsp_transport udp -i rtsp://admin:secret@camera/stream', true],
+    ['-rtsp_transport tcp -i rtsp://camera/stream', false],
+    ['-rtsp_transport http -i rtsp://camera/stream', false],
+    ['-i http://camera/stream.m3u8', false],
+    ['-f v4l2 -i /dev/video0', false],
+    ['keyword', false],
+    [undefined, false],
+  ])('may do better over TCP: %s, %s', (source, helps) => {
+    expect(tcpMayHelp(source)).toBe(helps)
   })
 })
 

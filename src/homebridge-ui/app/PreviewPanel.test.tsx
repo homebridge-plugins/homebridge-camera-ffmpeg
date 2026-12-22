@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PREVIEW_EVENT, PREVIEW_PATHS } from '../protocol.js'
 import { connectHost } from './host.js'
 import { previewedConfig, PreviewPanel } from './PreviewPanel.js'
+import { previewText } from './strings.js'
 
 class FakeWorker extends EventTarget {
   postMessage(message: ToWorker): void {
@@ -105,7 +106,22 @@ describe('the preview panel', () => {
     await show()
     expect(message()).toContain('Opens one connection to the camera for up to 60 seconds.')
     expect(requests).toEqual([])
-    expect([...root.querySelectorAll('dd')].map(dd => dd.textContent)).toEqual(['—', '—', '—', '—', '—', '—', '—'])
+    // There is nothing to say about a preview that has not run.
+    expect(root.querySelector('.cf-stats')).toBeNull()
+    await play()
+    expect(root.querySelectorAll('dd')).toHaveLength(7)
+  })
+
+  it('folds its options away on a phone, behind a button', async () => {
+    await show()
+    const fold = button(previewText.options)!
+    // The style sheet hides both on a phone while the class is there, and the button elsewhere.
+    const folded = (): Array<boolean> => [...root.querySelectorAll('.cf-preview-options, .cf-snapshot')].map(part => part.parentElement!.classList.contains('cf-preview-folded'))
+    expect(fold.getAttribute('aria-expanded')).toBe('false')
+    expect(folded()).toEqual([true, true])
+    await act(() => fold.click())
+    expect(fold.getAttribute('aria-expanded')).toBe('true')
+    expect(folded()).toEqual([false, false])
   })
 
   it('says it is connecting, and plays with the player\'s name and time left', async () => {
@@ -273,6 +289,17 @@ describe('the preview panel', () => {
     expect(notice.getAttribute('role')).toBe('status')
     expect(notice.textContent).toBe('No decoder for the camera\'s H.265 video could be loaded, so you are seeing a compatibility view (10 pictures a second). The statistics are from the real encoder. Why?')
     expect(root.querySelector('.cf-preview-bottom')!.textContent).toContain('Compatibility view')
+    // The Homebridge UI no longer serves the decoders to a page open this long.
+    const now = vi.spyOn(Date, 'now').mockReturnValue(performance.timeOrigin + 31 * 60_000)
+    await act(async () => {
+      button('Why?')!.click()
+    })
+    expect(notice.textContent).toContain(`(10 pictures a second). ${previewText.compat.openLong} The statistics`)
+    now.mockRestore()
+    await act(async () => {
+      button('Why?')!.click()
+    })
+    expect(notice.textContent).not.toContain(previewText.compat.openLong)
     await act(async () => {
       button('Why?')!.click()
     })

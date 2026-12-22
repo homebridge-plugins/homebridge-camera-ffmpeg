@@ -100,6 +100,8 @@ export class StreamingDelegate implements CameraStreamingDelegate {
   ongoingSessions: Map<string, ActiveSession> = new Map()
   /** Called when the camera starts or stops sending video to HomeKit, for live view or a recording. */
   onStreamingChange?: (streaming: boolean) => void
+  /** Told once for each live view whose video arrives broken. */
+  onBrokenVideo?: () => void
   private streaming = false
   /** How the camera talks back, if it does: see talkbackRoute(). */
   private readonly talkbackRoute: TalkbackRoute

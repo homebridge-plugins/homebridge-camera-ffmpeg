@@ -1,13 +1,13 @@
 import type { JSX } from 'preact'
 
 import type { ArrivedEvent } from '../../protocol.js'
-import type { CameraRules } from './judge.js'
+import type { CameraRules, MotionEnding } from './judge.js'
 
 import { useId, useState } from 'preact/hooks'
 
 import { Collapsible } from '../editor/rows.js'
 import { onvifEventsText as t } from '../strings.js'
-import { kindOf, sameEvent, timeText, topicName, verdictOf, wouldText } from './judge.js'
+import { kindOf, sameEvent, stopsWithMotion, timeText, topicName, verdictOf, wouldText } from './judge.js'
 
 /** An event with its place in what came, which no other event has. */
 export interface LoggedEvent {
@@ -18,11 +18,10 @@ export interface LoggedEvent {
 type Filter = 'all' | 'motion' | 'doorbell' | 'other'
 
 /** Every event as it came, the newest first, with what each would do; to look at, not to choose in. */
-export function EventLog({ events, rules, trusted, askStates, askRefused, onClear }: {
+export function EventLog({ events, rules, ending, askStates, askRefused, onClear }: {
   events: ReadonlyArray<LoggedEvent>
   rules: CameraRules
-  /** Whether the camera's stop events end motion. */
-  trusted: boolean
+  ending: MotionEnding
   /** Asks the camera for the state of each event; undefined while it cannot. */
   askStates?: () => void
   askRefused: boolean
@@ -46,6 +45,7 @@ export function EventLog({ events, rules, trusted, askStates, askRefused, onClea
       rows.push({ ...entry, count: 1 })
     }
   }
+  const goesOn = stopsWithMotion(shown.map(({ event }) => event), rules, ending.hold)
   const matching = rows.filter(row => filter === 'all' || kindOf(row.event, verdictOf(row.event, rules)) === filter)
 
   return (
@@ -109,7 +109,7 @@ export function EventLog({ events, rules, trusted, askStates, askRefused, onClea
                         {event.data.map(item => `${item.name} ${item.value}`).join(', ')}
                         <div class="cf-event-source" title={t.columns.source}>{event.source.map(item => item.value).join(', ')}</div>
                       </td>
-                      <td>{wouldText(verdict, trusted)}</td>
+                      <td>{wouldText(verdict, ending, goesOn.has(event))}</td>
                     </tr>
                   )
                 })}

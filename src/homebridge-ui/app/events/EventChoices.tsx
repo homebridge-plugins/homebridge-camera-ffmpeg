@@ -9,7 +9,7 @@ import { useId, useRef, useState } from 'preact/hooks'
 
 import { cameraAt, CONTROLS } from '../../../config/controls.js'
 import { stateFor } from '../../../onvif/match.js'
-import { normalizeTopic } from '../../../onvif/topics.js'
+import { isStatusTopic, normalizeTopic } from '../../../onvif/topics.js'
 import { onvifEventsText as t } from '../strings.js'
 import { cameraRules, counts, isDetection, listedTopics, rulesWith, timeText, topicName } from './judge.js'
 
@@ -24,13 +24,14 @@ export interface SeenEvent {
 }
 
 function hintFor(topic: string): string | undefined {
-  return topic.startsWith('Device/Trigger/DigitalInput') ? t.digitalInputHint : /People/.test(topic) ? t.peopleHint : undefined
+  return isStatusTopic(topic) ? t.statusHint : topic.startsWith('Device/Trigger/DigitalInput') ? t.digitalInputHint : /People/.test(topic) ? t.peopleHint : undefined
 }
 
 /**
  * Which events count for motion and the doorbell: a row for each kind of event, with a box for each
  * sensor that shows whether the event counts. Rows keep their places and only come in at the end,
- * so that none moves under the pointer as events arrive.
+ * so that none moves under the pointer as events arrive. An event about the camera's own state, such
+ * as its processor load, comes in only when asked for, or when it counts.
  */
 export function EventChoices({ store, index, offered, seen }: {
   store: Store
@@ -64,8 +65,9 @@ export function EventChoices({ store, index, offered, seen }: {
   place(listed.filter(topic => counts(rules, 'motion', topic)), true)
   place(listed.filter(topic => counts(rules, 'doorbell', topic)), true)
   place(offered.map(normalizeTopic).filter(isDetection), true)
-  place([...seen].filter(([, event]) => event.news).map(([topic]) => topic), true)
+  place([...seen].filter(([topic, event]) => event.news && !isStatusTopic(topic)).map(([topic]) => topic), true)
   if (all) {
+    place(listed.filter(topic => !isStatusTopic(topic)), false)
     place(listed, false)
   }
   const rows = order.current.filter(topic => listed.includes(topic) && (all || kept.current.has(topic)))
@@ -99,6 +101,7 @@ export function EventChoices({ store, index, offered, seen }: {
     const news = seen.get(topic)?.news
     const state = news && stateFor({ topic }, news.event)
     const hint = hintFor(topic)
+    const wrong = isStatusTopic(topic) && KINDS.some(kind => counts(rules, kind, topic))
     return (
       <div key={topic} role="listitem" class={news ? 'cf-event-choice cf-event-choice-seen' : 'cf-event-choice'}>
         {/* A new one for each arrival, so that its light plays again. */}
@@ -106,7 +109,7 @@ export function EventChoices({ store, index, offered, seen }: {
         <div class="cf-event-choice-what">
           <span class="cf-event-choice-name" id={`${id}-${place}`}>{name}</span>
           {name !== topic && <span class="cf-mono cf-event-topic">{topic}</span>}
-          {hint && <span class="cf-row-hint">{hint}</span>}
+          {hint && <span class={wrong ? 'cf-row-hint cf-warning-line' : 'cf-row-hint'}>{hint}</span>}
         </div>
         <div class="cf-event-choice-when">
           {news ? t.lastSeen(timeText(news.event.at)) : t.notSeen}

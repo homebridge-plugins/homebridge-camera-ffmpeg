@@ -17,9 +17,12 @@ import type { MotionEndMode, ProvenStore } from './motionEnd.js'
 
 import { hidePasswords } from '../config/secrets.js'
 import { EventLoop } from '../onvif/eventLoop.js'
-import { isPress, judgeEvent } from '../onvif/match.js'
-import { autoRules, configuredRules } from '../onvif/topics.js'
-import { DEFAULT_HOLD_SECONDS, MotionEnd } from './motionEnd.js'
+import { eventOrigin, isPress, judgeEvent } from '../onvif/match.js'
+import { autoRules, configuredRules, isStatusTopic, normalizeTopic } from '../onvif/topics.js'
+import { DEFAULT_HOLD_SECONDS, DEFAULT_JOIN_SECONDS, MotionEnd } from './motionEnd.js'
+
+/** The most of an event the debug log shows; a camera can put anything in one. */
+const LOGGED_LENGTH = 1000
 
 /** The doorbell rings once for presses closer together than this, as a button can bounce. */
 const PRESS_GAP_MS = 5000
@@ -49,7 +52,7 @@ function section(value: unknown): Record<string, unknown> {
  */
 export function wantsOnvifEvents(camera: OnvifEventsCamera): boolean {
   const onvif = section(camera.onvif)
-  return onvif.events === true && typeof onvif.address === 'string' && onvif.address.trim() !== '' && (camera.motion === true || camera.doorbell === true)
+  return onvif.events === true && typeof onvif.address === 'string' && onvif.address.trim() !== '' && Boolean(camera.motion || camera.doorbell)
 }
 
 export interface OnvifEventSourceOptions {
@@ -60,6 +63,8 @@ export interface OnvifEventSourceOptions {
   log: EventSourceLog
   /** Told what the camera says of itself, each time the source signed in. */
   onDevice?: (device: OnvifDeviceInfo) => void
+  /** Told each change of state, for the settings page. */
+  onState?: (state: EventLoopState) => void
 }
 
 export class OnvifEventSource implements EventSource {
@@ -80,6 +85,7 @@ export class OnvifEventSource implements EventSource {
     const onvif = section(options.camera.onvif)
     const motion = section(onvif.motion)
     const hold = typeof motion.hold === 'number' && Number.isFinite(motion.hold) && motion.hold > 0 ? motion.hold : DEFAULT_HOLD_SECONDS
+    const join = typeof motion.join === 'number' && Number.isFinite(motion.join) && motion.join >= 0 ? motion.join : DEFAULT_JOIN_SECONDS
     const mode: MotionEndMode = motion.end === 'camera' || motion.end === 'timer' ? motion.end : 'auto'
     this.picked = {
       motion: configuredRules(motion.topics),
@@ -89,6 +95,7 @@ export class OnvifEventSource implements EventSource {
     this.motionEnd = new MotionEnd({
       mode,
       holdSeconds: hold,
+      joinSeconds: join,
       events: options.events,
       store: options.store,
       log: line => options.log.info(line, options.events.name),
@@ -120,7 +127,19 @@ export class OnvifEventSource implements EventSource {
   }
 
   start(): void {
+    this.warnAboutStatus()
     this.loop.start()
+  }
+
+  /** Says once which of the config's events are about the camera's own state, which no one meant to count. */
+  private warnAboutStatus(): void {
+    const { camera, events, log } = this.options
+    for (const kind of ['motion', 'doorbell'] as const) {
+      const topics = camera[kind] ? (this.picked[kind] ?? []).filter(rule => isStatusTopic(rule.topic)).map(rule => rule.topic) : []
+      if (topics.length > 0) {
+        log.warn(`onvif.${kind}.topics counts ${[...new Set(topics)].join(' and ')} as ${kind === 'motion' ? 'motion' : 'a press of the doorbell'}. That event says how the camera is doing, not what it sees, and some cameras send it every minute. Take it out on the settings page, under Motion & Doorbell.`, events.name)
+      }
+    }
   }
 
   async stop(): Promise<void> {
@@ -131,13 +150,14 @@ export class OnvifEventSource implements EventSource {
   private rulesFor(offered: ReadonlyArray<string>): { motion?: Array<OnvifTopicRule>, doorbell?: Array<OnvifTopicRule> } {
     const camera = this.options.camera
     return {
-      ...(camera.motion === true && { motion: this.picked.motion ?? autoRules('motion', offered) }),
-      ...(camera.doorbell === true && { doorbell: this.picked.doorbell ?? autoRules('doorbell', offered) }),
+      ...(camera.motion && { motion: this.picked.motion ?? autoRules('motion', offered) }),
+      ...(camera.doorbell && { doorbell: this.picked.doorbell ?? autoRules('doorbell', offered) }),
     }
   }
 
   private changed(state: EventLoopState, failure?: OnvifFailure): void {
     const { log, events } = this.options
+    this.options.onState?.(state)
     const password = section(this.options.camera.onvif).password
     const why = failure ? hidePasswords(typeof password === 'string' && password !== '' ? failure.message.split(password).join('••••••') : failure.message, '••••••') : ''
     switch (state) {
@@ -172,11 +192,15 @@ export class OnvifEventSource implements EventSource {
     const { events, log } = this.options
     for (const message of messages) {
       const verdict = judgeEvent(message, this.rules)
-      log.debug(`ONVIF event ${message.topic} ${message.operation ?? ''} ${message.data.map(item => `${item.name}=${item.value}`).join(' ')}`.trim(), events.name)
-      if (verdict.motion?.state === 'start' && !verdict.motion.initialized) {
-        this.motionEnd.start()
-      } else if (verdict.motion?.state === 'end') {
-        this.motionEnd.end(verdict.motion.initialized)
+      log.debug(`ONVIF event ${message.topic} ${message.operation ?? ''} ${message.data.map(item => `${item.name}=${item.value}`).join(' ')}`.trim().slice(0, LOGGED_LENGTH), events.name)
+      if (verdict.motion) {
+        const { state, stops, initialized } = verdict.motion
+        const event = { topic: normalizeTopic(message.topic), key: eventOrigin(message), stops }
+        if (state === 'start' && !initialized) {
+          this.motionEnd.start(event)
+        } else if (state === 'end') {
+          this.motionEnd.end(event, initialized)
+        }
       }
       if (verdict.doorbell && isPress(verdict.doorbell)) {
         const now = Date.now()

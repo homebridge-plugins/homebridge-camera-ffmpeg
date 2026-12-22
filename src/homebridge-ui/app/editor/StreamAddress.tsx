@@ -4,7 +4,7 @@ import type { UrlPart } from '../../../config/controls.js'
 import type { UrlSource } from '../../../config/sourceParser.js'
 import type { Held, Parsed } from './rows.js'
 
-import { useEffect, useId, useState } from 'preact/hooks'
+import { useEffect, useId, useRef, useState } from 'preact/hooks'
 
 import { isRtsp, partOf, PROTOCOLS, sameAddress, withPart, withScheme } from '../../../config/controls.js'
 import { hidePasswords } from '../../../config/secrets.js'
@@ -19,14 +19,17 @@ export type AddressMode = 'guided' | 'paste' | 'raw'
 
 const MASK = '\u2022\u2022\u2022\u2022\u2022\u2022'
 
-/** Why FFmpeg options cannot be shown as fields, in words; undefined when they can. */
-export function keptReason(text: string | undefined): string | undefined {
+/** Why FFmpeg options cannot be shown as fields, and what that means, in words; undefined when they can. */
+function keptNote(text: string | undefined): string | undefined {
   const parsed = parseSource(text)
   if (parsed.fields) {
-    return parsed.fields.kind === 'device' ? streamText.keptReasons.device : undefined
+    return parsed.fields.kind === 'device' ? streamText.keptAs(streamText.keptReasons.device) : undefined
   }
   const { kept } = parsed
-  return kept.code === 'unknownOption' ? streamText.keptReasons.unknownOption(kept.option) : streamText.keptReasons[kept.code]
+  if (kept.code === 'noInput') {
+    return streamText.keptNoInput
+  }
+  return streamText.keptAs(kept.code === 'unknownOption' ? streamText.keptReasons.unknownOption(kept.option) : streamText.keptReasons[kept.code])
 }
 const SPACE = /\s/
 export const TRICKY_PASSWORD = /[@/:?#%]/
@@ -64,6 +67,11 @@ export function checkPart(fields: UrlSource, part: UrlPart, text: string): Parse
   return back && sameAddress(back, next) ? { value: next } : { problem: streamText.notHeld }
 }
 
+/** Text a part of an address holds back; the host's holds the rest of an address that has no host yet. */
+export interface HeldPart extends Held {
+  address?: UrlSource
+}
+
 const GUIDED_PARTS: Array<{ part: UrlPart, span: string, secret?: boolean, numeric?: boolean }> = [
   { part: 'host', span: 'cf-span-3' },
   { part: 'port', span: 'cf-span-1-phone', numeric: true },
@@ -84,30 +92,31 @@ export function StreamAddress({ value, loaded, template, modes, held, hold, onAd
   /** The fields a new address starts from. */
   template: UrlSource
   modes: ReadonlyArray<AddressMode>
-  held: (part: string) => Held | undefined
-  hold: (part: string, held: Held | undefined) => void
+  held: (part: string) => HeldPart | undefined
+  hold: (part: string, held: HeldPart | undefined) => void
   onAddress: (fields: UrlSource) => void
   onText: (text: string | undefined) => void
   /** The address's name, for the list of problems. */
   label: string
 }): JSX.Element {
-  // Starting over: new fields while the FFmpeg options stay until the address is complete.
-  const [fresh, setFresh] = useState(false)
+  // A new address goes nowhere until it has a host. Until then its fields are kept with the host's
+  // problem, so they stay as long as that does; when starting over, so do the FFmpeg options.
+  const unfinished = held('host')?.address
   const [confirming, setConfirming] = useState(false)
-  const fields = value && !fresh ? asAddress(value) : undefined
-  const guidedPossible = !value || fresh || fields !== undefined
+  const fields = value && !unfinished ? asAddress(value) : undefined
+  const guidedPossible = !value || unfinished !== undefined || fields !== undefined
   const [mode, setMode] = useState<AddressMode>(guidedPossible ? 'guided' : 'raw')
   const { opener: startOver, safe: confirmCancel } = useQuestionFocus(confirming)
-  useEffect(() => {
-    if (fresh && asAddress(value) !== undefined) {
-      setFresh(false)
-    }
-  }, [value])
   const forgetFields = (): void => GUIDED_PARTS.forEach(({ part }) => hold(part, undefined))
+  const holdAddress = (address: UrlSource): void => hold('host', { text: '', problem: streamText.hostMissing, address })
+  // The fields of a new address while they do not show, when nothing else is there to come back to.
+  const aside = useRef<UrlSource | undefined>(undefined)
   const chooseMode = (next: AddressMode): void => {
-    if (fresh && next === 'raw') {
-      setFresh(false)
+    if (mode === 'guided') {
+      aside.current = value ? undefined : unfinished
       forgetFields()
+    } else if (next === 'guided' && !value && aside.current) {
+      holdAddress(aside.current)
     }
     setMode(next)
   }
@@ -119,11 +128,11 @@ export function StreamAddress({ value, loaded, template, modes, held, hold, onAd
       setMode('raw')
     }
   }, [guidedPossible])
-  const current = fields ?? template
+  const current = unfinished ?? fields ?? template
 
   const write = (next: UrlSource): void => {
     if (next.host === '') {
-      hold('host', { text: '', problem: streamText.hostMissing })
+      holdAddress(next)
       return
     }
     onAddress(next)
@@ -131,25 +140,28 @@ export function StreamAddress({ value, loaded, template, modes, held, hold, onAd
 
   let body: JSX.Element
   if (mode === 'raw') {
-    const reason = value && !guidedPossible ? keptReason(value) : undefined
+    const note = value && !guidedPossible ? keptNote(value) : undefined
     body = (
       <>
-        {reason && (
+        {note && (
           <div class="cf-kept" role="note">
             <Icon name="info" />
-            <span>{streamText.keptAs(reason)}</span>
+            <span>{note}</span>
           </div>
         )}
         <Field
           value={value ?? ''}
           format={text => text}
           parse={text => ({ value: text })}
-          write={text => onText(text === '' ? undefined : text)}
+          write={(text) => {
+            forgetFields()
+            onText(text === '' ? undefined : text)
+          }}
           held={held('raw')}
           hold={entry => hold('raw', entry)}
           options={{ multiline: true, mono: true, placeholder: streamText.rawPlaceholder, mask: text => hidePasswords(text, MASK), label: streamText.rawLabel }}
         />
-        {reason && !confirming && (
+        {note && !confirming && (
           <button type="button" class="cf-link cf-start-over" ref={startOver} onClick={() => setConfirming(true)}>{streamText.startOver}</button>
         )}
         {confirming && (
@@ -165,9 +177,8 @@ export function StreamAddress({ value, loaded, template, modes, held, hold, onAd
                 class="btn btn-primary cf-button"
                 onClick={() => {
                   setConfirming(false)
-                  setFresh(true)
                   setMode('guided')
-                  hold('host', { text: '', problem: streamText.hostMissing })
+                  holdAddress(template)
                 }}
               >
                 {streamText.startOver}
@@ -193,7 +204,8 @@ export function StreamAddress({ value, loaded, template, modes, held, hold, onAd
               return
             }
             setPasteProblem(undefined)
-            write(isRtsp(pasted.scheme) ? withTransport(pasted, transportOf(current) ?? 'tcp') : pasted)
+            forgetFields()
+            write(isRtsp(pasted.scheme) ? withTransport(pasted, transportOf(aside.current ?? current) ?? 'tcp') : pasted)
             setMode('guided')
           }}
         />
@@ -226,7 +238,7 @@ export function StreamAddress({ value, loaded, template, modes, held, hold, onAd
                   parse={text => checkPart(current, part, text)}
                   write={write}
                   held={held(part)}
-                  hold={entry => hold(part, entry)}
+                  hold={entry => hold(part, entry && part === 'host' && unfinished ? { ...entry, address: unfinished } : entry)}
                   options={{ id: `${id}-${part}`, secret, numeric, placeholder: part === 'port' ? PROTOCOLS[scheme.toLowerCase()] : undefined, autoComplete: secret ? 'new-password' : 'off', label: streamText.partLabel(label, name) }}
                 />
               </div>
@@ -251,7 +263,8 @@ export function StreamAddress({ value, loaded, template, modes, held, hold, onAd
     )
   }
 
-  const shown = mode === 'raw' ? undefined : fresh ? undefined : value ?? (current.host ? serializeSource(current) : undefined)
+  // Only what is in the config: a template's address is nowhere yet.
+  const shown = mode === 'raw' || unfinished ? undefined : value
   return (
     <div class="cf-address">
       <Segmented

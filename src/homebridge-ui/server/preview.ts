@@ -31,6 +31,7 @@ import { ProgressReader, StreamReportReader, stripLogPrefix } from '../../ffmpeg
 import { FfmpegRun } from '../../ffmpegRunner.js'
 import { redactCredentials } from '../../logger.js'
 import { PLATFORM_NAME } from '../../settings.js'
+import { CAMERA_STATUS_PATH, ONVIF_PATHS } from '../protocol.js'
 import { AccessUnitSplitter, base64Chunks, MatroskaSoundReader, Mp4FragmentSplitter, MultipartJpegSplitter } from './bitstream.js'
 import { classifyFailure } from './failures.js'
 
@@ -552,12 +553,13 @@ export class PreviewService {
 
 /**
  * plugin-ui-utils writes a line for every request it answers, and the Homebridge UI puts each in its
- * log: once a second while a preview runs. Those lines are left out; others stay.
+ * log: once a second while a preview runs, every five while the page listens to a camera's
+ * events, and every fifteen for how a camera is doing. Those lines are left out; others stay.
  */
-export function quietPreviewRequests(target: Pick<Console, 'log'> = console): void {
+export function quietRepeatedRequests(target: Pick<Console, 'log'> = console): void {
   const log = target.log.bind(target)
   target.log = (...args: Array<unknown>) => {
-    if (args[0] === 'Incoming Request:' && typeof args[1] === 'string' && args[1].startsWith('/preview/')) {
+    if (args[0] === 'Incoming Request:' && typeof args[1] === 'string' && (args[1].startsWith('/preview/') || args[1] === ONVIF_PATHS.listenBeat || args[1] === CAMERA_STATUS_PATH)) {
       return
     }
     log(...args)

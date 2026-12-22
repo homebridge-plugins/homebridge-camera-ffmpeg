@@ -4,10 +4,11 @@ import type { Camera } from '../../../config/controls.js'
 import type { CheckedStream, HomekitForm, StreamTier, TierStreamKey } from '../../../config/modernForm.js'
 import type { Host } from '../host.js'
 import type { Store } from '../store.js'
+import type { Place } from './rows.js'
 
 import { useEffect, useId, useRef, useState } from 'preact/hooks'
 
-import { cameraAt, CONTROLS, valueIn } from '../../../config/controls.js'
+import { cameraAt, CONTROLS, isOn, valueIn } from '../../../config/controls.js'
 import { homekitFormOf, modernPlan, plannedTiers, tierAdvice, tiersDiffer, tiersFromStreams } from '../../../config/modernForm.js'
 import { originalAt } from '../../../config/patch.js'
 import { talkbackRoute } from '../../../config/talkback.js'
@@ -15,7 +16,7 @@ import { softwareVideoFilters, writtenVideoFilters } from '../../../ffmpeg/video
 import { checkedStream, knownEncoders, loadRuntime, modernCameraShown, runningVersions } from '../facts.js'
 import { Icon } from '../icons.js'
 import { codecName, modernFormText as t } from '../strings.js'
-import { ChoiceCard, Need } from './rows.js'
+import { ChoiceCard, GoTo, Need } from './rows.js'
 
 /** The oldest Node.js HAP-NodeJS 2.4 runs the newer camera form on. */
 const NODE_NEEDED = [22, 20] as const
@@ -105,10 +106,11 @@ function StreamRow({ stream, found, made, onCheck }: { stream: TierStreamKey, fo
  * writes from what the preview found in the camera's streams; a camera whose streams are all H.264
  * is not offered it. Choosing a form other than the one loaded asks first.
  */
-export function ModernCameraChoice({ store, host, index, onCheckStream }: {
+export function ModernCameraChoice({ store, host, index, onGo, onCheckStream }: {
   store: Store
   host: Host
   index: number
+  onGo: (place: Place) => void
   /** Shows one of the camera's streams in the preview, as it is. */
   onCheckStream?: (stream: TierStreamKey) => void
 }): JSX.Element | null {
@@ -244,7 +246,7 @@ export function ModernCameraChoice({ store, host, index, onCheckStream }: {
         </ChoiceCard>
         <ChoiceCard name={`${id}-form`} checked={shown === 'modern'} title={t.modern} hint={t.modernHint} onSelect={() => choose('modern')}>
           {asking === 'modern' && question}
-          <Needs camera={camera} hevc={hevc} streams={streams} found={found} made={made} onCheckStream={onCheckStream} />
+          <Needs camera={camera} hevc={hevc} streams={streams} found={found} made={made} onGo={onGo} onCheckStream={onCheckStream} />
           {form === 'modern' && asking === undefined && (
             <Tiers
               camera={camera}
@@ -276,18 +278,19 @@ function videoFiltersOf(camera: unknown): { filters: string, inSnapshots: boolea
 }
 
 /** What the newer form needs, each checked where the page can see it, with the camera's streams. */
-function Needs({ camera, hevc, streams, found, made, onCheckStream }: {
+function Needs({ camera, hevc, streams, found, made, onGo, onCheckStream }: {
   camera: Camera
   hevc: boolean | undefined
   streams: Array<TierStreamKey>
   found: Partial<Record<TierStreamKey, CheckedStream>>
   made: ReturnType<typeof tiersFromStreams>
+  onGo: (place: Place) => void
   onCheckStream?: (stream: TierStreamKey) => void
 }): JSX.Element {
   const states = { met: t.met, notMet: t.notMet, unknown: t.unknown }
   const versions = runningVersions()
   const node = nodeIsRecent(versions.node)
-  const sound = valueIn(camera, ['videoConfig', 'audio']) === true
+  const sound = isOn(camera, ['videoConfig', 'audio'])
   const encoders = knownEncoders()
   const opus = !sound ? true : encoders === undefined ? undefined : encoders.includes('libopus')
   const sensor = valueIn(camera, ['motion']) === true || valueIn(camera, ['doorbell']) === true
@@ -311,7 +314,7 @@ function Needs({ camera, hevc, streams, found, made, onCheckStream }: {
       </Need>
       <Need met={opus} label={t.opus} hint={sound ? t.opusHint : t.noSound} missing={t.opusMissing} states={states} />
       <Need met={undefined} label={t.devices} hint={t.devicesHint} states={states} />
-      <Need met={sensor} label={t.trigger} missing={t.triggerMissing} states={states} />
+      <Need met={sensor} label={t.trigger} missing={t.triggerMissing} states={states}>{!sensor && <GoTo place="motion" onGo={onGo} />}</Need>
       {filters && <Need met={false} label={t.videoFilter} missing={(filters.inSnapshots ? t.videoFilterMissing : t.videoFilterNowhere)(filters.filters)} states={states} />}
     </ul>
   )

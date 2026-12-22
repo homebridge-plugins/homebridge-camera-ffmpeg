@@ -115,17 +115,26 @@ function owned<V>(control: Control<V>, scope: Scope = inCamera): Control<V> {
   }
 }
 
-/** A switch, off by default. */
-function flag(path: ConfigPath, defaultValue = false, scope: Scope = inCamera): Control<boolean> {
+/** A switch as most of the plugin reads it: any text that is not empty is on, also "false". */
+export function isOn(camera: unknown, path: ConfigPath): boolean {
+  return Boolean(valueIn(camera, path))
+}
+
+/**
+ * A switch, off by default, as the plugin reads it: on for anything but false, 0, nothing and empty
+ * text, or where the plugin is `strict` for true alone. Turned on it writes true, turned off no key.
+ */
+function flag(path: ConfigPath, scope: Scope = inCamera, strict = false): Control<boolean> {
+  const read = (camera: unknown): boolean => strict ? valueIn(camera, path) === true : isOn(camera, path)
   return owned({
     paths: [path],
-    read: (camera) => {
+    read,
+    write: (draft, index, value) => setValue(draft, [...scope(index), ...path], value || undefined),
+    usable: (camera) => {
       const value = valueIn(camera, path)
-      return typeof value === 'boolean' ? value : defaultValue
+      return value === null || typeof value !== 'object'
     },
-    write: (draft, index, value) => setValue(draft, [...scope(index), ...path], value === defaultValue ? undefined : value),
-    usable: camera => ['boolean', 'undefined'].includes(typeof valueIn(camera, path)),
-    others: camera => [!(valueIn(camera, path) ?? defaultValue)],
+    others: camera => [!read(camera)],
   }, scope)
 }
 
@@ -493,15 +502,13 @@ export type SoundFormat = 'aac' | 'opus'
 
 function soundFormat(): Control<SoundFormat> {
   const path: ConfigPath = ['videoConfig', 'acodec']
-  const formatOf = (camera: unknown): SoundFormat | undefined => {
-    const value = valueIn(camera, path)
-    return value === undefined || value === 'libfdk_aac' ? 'aac' : value === 'libopus' || value === 'opus' ? 'opus' : undefined
-  }
+  // As the plugin reads it: a format it does not know is AAC-ELD.
+  const formatOf = (camera: unknown): SoundFormat => ['libopus', 'opus'].includes(valueIn(camera, path) as string) ? 'opus' : 'aac'
   return owned<SoundFormat>({
     paths: [path],
-    read: camera => formatOf(camera)!,
+    read: formatOf,
     write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value === 'opus' ? 'libopus' : undefined),
-    usable: camera => formatOf(camera) !== undefined,
+    usable: () => true,
     others: camera => [formatOf(camera) === 'opus' ? 'aac' : 'opus'],
   })
 }
@@ -766,11 +773,11 @@ function tiers(): Control<Array<TierSettings> | undefined> {
 /** The keys of a camera the plugin reads, by section, as config.schema.json lists them. */
 const CAMERA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   '': new Set(['name', 'manufacturer', 'model', 'serialNumber', 'firmwareRevision', 'motion', 'doorbell', 'switches', 'motionTimeout', 'motionDoorbell', 'ffmpegMotionDetection', 'ffmpegMotionSensitivity', 'videoConfig', 'mqtt', 'onvif', 'template', 'homekitForm']),
-  'videoConfig': new Set(['source', 'subSource', 'stillImageSource', 'returnAudioTarget', 'talkback', 'maxStreams', 'maxWidth', 'maxHeight', 'maxFPS', 'maxBitrate', 'forceMax', 'vcodec', 'acodec', 'packetSize', 'videoFilter', 'encoderOptions', 'mapvideo', 'mapaudio', 'audio', 'debug', 'debugReturn', 'recording', 'prebuffer', 'tiers']),
+  'videoConfig': new Set(['source', 'subSource', 'stillImageSource', 'returnAudioTarget', 'talkback', 'maxStreams', 'maxWidth', 'maxHeight', 'maxFPS', 'maxBitrate', 'forceMax', 'vcodec', 'acodec', 'packetSize', 'videoFilter', 'encoderOptions', 'mapvideo', 'mapaudio', 'audio', 'debug', 'debugReturn', 'recording', 'prebuffer', 'recordingCopy', 'tiers']),
   'videoConfig.talkback': new Set(['type', 'host', 'port', 'username', 'password', 'channel', 'https']),
   'mqtt': new Set(Object.values(MQTT_KEYS).flat()),
   'onvif': new Set(['address', 'username', 'password', 'deviceId', 'profile', 'subProfile', 'ignoreSnapshot', 'events', 'motion', 'doorbell']),
-  'onvif.motion': new Set(['topics', 'end', 'hold']),
+  'onvif.motion': new Set(['topics', 'end', 'hold', 'join']),
   'onvif.doorbell': new Set(['topics']),
 }
 
@@ -836,26 +843,29 @@ export const CONTROLS = {
   'sound.speakerUsername': speakerSetting(text([...TALKBACK, 'username'], 'talker')),
   'sound.speakerPassword': speakerSetting(text([...TALKBACK, 'password'], 'talk-pass')),
   'sound.speakerChannel': speakerSetting(number([...TALKBACK, 'channel'], [2, 3], 1), ['hikvision']),
-  'sound.speakerHttps': speakerSetting(flag([...TALKBACK, 'https']), ['hikvision']),
+  'sound.speakerHttps': speakerSetting(flag([...TALKBACK, 'https'], inCamera, true), ['hikvision']),
   'motion.motion': flag(['motion']),
   'motion.doorbell': flag(['doorbell']),
   ...mqttControls(),
   'motion.analysis': flag(['ffmpegMotionDetection']),
   'motion.sensitivity': number(['ffmpegMotionSensitivity'], [0.05, 0.1], 0.03),
   'motion.switches': flag(['switches']),
-  'motion.timeout': number(['motionTimeout'], [0, 30], 1),
+  // No default here: 1 second and nothing differ for video analysis, which waits 15 seconds between two motions without it.
+  'motion.timeout': number(['motionTimeout'], [0, 30]),
   'motion.motionDoorbell': flag(['motionDoorbell']),
-  'motion.onvif.events': linkedOnly(flag(['onvif', 'events'])),
+  'motion.onvif.events': linkedOnly(flag(['onvif', 'events'], inCamera, true)),
   'motion.onvif.motionTopics': topicRules('motion'),
   'motion.onvif.doorbellTopics': topicRules('doorbell'),
   'motion.onvif.end': motionEnd(),
   'motion.onvif.hold': linkedOnly(number(['onvif', 'motion', 'hold'], [20, 60], 30)),
+  'motion.onvif.join': linkedOnly(number(['onvif', 'motion', 'join'], [0, 20], 10)),
   'recording.recording': flag(['videoConfig', 'recording']),
   'recording.prebuffer': flag(['videoConfig', 'prebuffer']),
+  'recording.recordingCopy': flag(['videoConfig', 'recordingCopy'], inCamera, true),
   'recording.homekitForm': homekitForm(),
   'recording.tiers': tiers(),
   'snapshots.still': sourceText('stillImageSource'),
-  'snapshots.ignoreOnvif': linkedOnly(flag(['onvif', 'ignoreSnapshot'])),
+  'snapshots.ignoreOnvif': linkedOnly(flag(['onvif', 'ignoreSnapshot'], inCamera, true)),
   'advanced.debug': flag(['videoConfig', 'debug']),
   'advanced.debugReturn': flag(['videoConfig', 'debugReturn']),
   'advanced.source': sourceText('source'),
@@ -887,13 +897,25 @@ function eventsOverHttp(): Control<boolean> {
   }, inBlock)
 }
 
-/** The plugin's name in the Homebridge log; empty text, or the default, writes no key. */
+/**
+ * Whether the plugin runs on a child bridge that has no name: Homebridge then takes the package's,
+ * which starts with an @, and HAP-NodeJS warns of it at each start.
+ */
+export function childBridgeUnnamed(block: unknown): boolean {
+  const bridge = valueIn(block, ['_bridge'])
+  return typeof bridge === 'object' && bridge !== null && !valueIn(block, ['_bridge', 'name']) && !valueIn(block, ['name'])
+}
+
+/**
+ * The plugin's name in the Homebridge log; empty text writes no key, nor does the default, unless
+ * it names a child bridge.
+ */
 function platformName(): Control<string> {
   const path: ConfigPath = ['name']
   const control = text(path, 'Cameras', inBlock)
   return owned({
     ...control,
-    write: (draft, _index, value) => setValue(draft, path, value === '' ? undefined : value, { defaultValue: NEW_BLOCK.name }),
+    write: (draft, _index, value) => setValue(draft, path, value === '' ? undefined : value, childBridgeUnnamed(draft.blocks[0]) ? {} : { defaultValue: NEW_BLOCK.name }),
   }, inBlock)
 }
 
@@ -904,11 +926,11 @@ function platformName(): Control<string> {
 export const PLUGIN_CONTROLS = {
   'settings.http': eventsOverHttp(),
   'settings.httpPort': number(['porthttp'], [8080, 18080], undefined, inBlock),
-  'settings.localhttp': flag(['localhttp'], false, inBlock),
+  'settings.localhttp': flag(['localhttp'], inBlock),
   'settings.token': text(['tokenhttp'], 'n3w-t0ken', inBlock),
   'settings.broker': text(['mqtt'], '192.0.2.5', inBlock),
   'settings.mqttPort': number(['portmqtt'], [1884, 8883], MQTT_PORT, inBlock),
-  'settings.mqttTls': flag(['tlsmqtt'], false, inBlock),
+  'settings.mqttTls': flag(['tlsmqtt'], inBlock),
   'settings.mqttUser': text(['usermqtt'], 'homebridge', inBlock),
   'settings.mqttPassword': text(['passmqtt'], 'n3w-pass', inBlock),
   'settings.videoProcessor': text(['videoProcessor'], '/usr/local/bin/ffmpeg', inBlock),

@@ -25,6 +25,7 @@ const VISITOR = 'tns1:RuleEngine/MyRuleDetector/Visitor'
 const INPUT = 'tns1:Device/Trigger/DigitalInput'
 const PEOPLE = 'tns1:RuleEngine/MyRuleDetector/PeopleDetect'
 const DARK = 'tns1:VideoSource/ImageTooDark/ImagingService'
+const LOAD = 'tns1:Monitoring/ProcessorUsage'
 
 function event(topic: string, data: Record<string, string>, at: number, operation: 'Changed' | 'Initialized' = 'Changed'): ArrivedEvent {
   return { topic, operation, source: [{ name: 'VideoSourceConfigurationToken', value: 'VideoSource_1' }], data: Object.entries(data).map(([name, value]) => ({ name, value })), at }
@@ -110,6 +111,14 @@ describe('the camera\'s own detection', () => {
     expect(onvifOf()).toMatchObject({ motion: { hold: 20, end: 'timer' } })
     await page.choose(page.field(t.motionEnds) as unknown as HTMLSelectElement, 'auto')
     expect(onvifOf().motion).toEqual({ hold: 20 })
+
+    await page.type(page.field(t.join), '0')
+    expect(onvifOf().motion).toEqual({ hold: 20, join: 0 })
+    await page.type(page.field(t.join), '10')
+    expect(onvifOf().motion).toEqual({ hold: 20 })
+    // The timer ignores the camera's stops, so there is nothing to wait after.
+    await page.choose(page.field(t.motionEnds) as unknown as HTMLSelectElement, 'timer')
+    expect(page.root.textContent).not.toContain(t.join)
   })
 
   it('listens, lists each event once with what it counts for, and logs what each would do', async () => {
@@ -152,7 +161,7 @@ describe('the camera\'s own detection', () => {
     expect(view().textContent).toContain(t.stopsSeen([8]))
     await page.click(page.button(t.useStops)!)
     expect(onvifOf()).toMatchObject({ motion: { end: 'camera' } })
-    expect(rows()[2]).toContain(t.would.motionOff)
+    expect(rows()[2]).toContain(t.would.motionOff(10))
     expect(view().textContent).toContain(t.usingStops)
 
     // The digital input as the doorbell button, in place of the usual event.
@@ -171,6 +180,37 @@ describe('the camera\'s own detection', () => {
     await page.click(page.button(t.done)!)
     expect(requests.at(-1)).toEqual([ONVIF_PATHS.listenStop, { ticket: tickets[0] }])
     expect(page.button(t.chooseEvents)).toBeDefined()
+  })
+
+  it('says which stop leaves motion on, and how long an event without a stop keeps it', async () => {
+    const LINE = 'tns1:RuleEngine/LineDetector/Crossed'
+    const topics = [CELL, PEOPLE, LINE].map(topic => ({ topic: topic.slice(5) }))
+    await open('Porch', {}, [{ platform: 'Camera-ffmpeg', cameras: [{ ...PORCH, onvif: { ...PORCH.onvif, motion: { end: 'camera', hold: 20, join: 0, topics } } }] }])
+    await listen()
+    await showLog()
+    const start = Date.now()
+    await send({ t: 'events', events: [
+      event(CELL, { IsMotion: 'true' }, start),
+      event(PEOPLE, { State: 'true' }, start + 1000),
+      event(CELL, { IsMotion: 'false' }, start + 5000),
+      event(PEOPLE, { State: 'false' }, start + 6000),
+      event(CELL, { IsMotion: 'true' }, start + 30_000),
+      event(LINE, { ObjectId: '7' }, start + 31_000),
+      event(CELL, { IsMotion: 'false' }, start + 32_000),
+      event(CELL, { IsMotion: 'true' }, start + 60_000),
+      event(CELL, { IsMotion: 'false' }, start + 61_000),
+    ] })
+    expect(rows().map(row => row.split(' | ')[2]).reverse()).toEqual([
+      t.would.motionOn,
+      t.would.motionOn,
+      t.would.motionGoesOn,
+      t.would.motionOff(0),
+      t.would.motionOn,
+      t.would.motionOnFor(20),
+      t.would.motionGoesOn,
+      t.would.motionOn,
+      t.would.motionOff(0),
+    ])
   })
 
   it('turns a sensor on when an event is ticked for it, and says so', async () => {
@@ -246,6 +286,29 @@ describe('the camera\'s own detection', () => {
     expect(page.button(t.showFewer)).toBeUndefined()
   })
 
+  it('does not offer the camera\'s own state as an event to count, however often it comes', async () => {
+    await open('Porch', { [ONVIF_PATHS.listen]: () => ({ ok: true, state: 'listening', topics: [LOAD, CELL, DARK].map(topic => topic.slice(5)) }) })
+    await listen()
+    await send({ t: 'events', events: [event(LOAD, { Value: '37' }, Date.now()), event(CELL, { IsMotion: 'true' }, Date.now())] })
+    expect(Object.keys(choices())).toEqual(['Cell motion detection'])
+    // Asked for, it comes last and says what it is.
+    await page.click(page.button(t.showMore(2))!)
+    expect(Object.keys(choices())).toEqual(['Cell motion detection', 'Image too dark', 'Processor load'])
+    expect(view().textContent).toContain(t.statusHint)
+    expect(view().querySelector('.cf-event-choice .cf-warning-line')).toBeNull()
+    await page.click(box(t.motion, 'Processor load'))
+    expect(view().querySelector('.cf-event-choice .cf-warning-line')?.textContent).toBe(t.statusHint)
+  })
+
+  it('warns on the tab about the camera\'s own state that counts, and takes it out', async () => {
+    const topics = [{ topic: 'VideoSource/MotionAlarm', item: 'State' }, { topic: 'tns1:Monitoring/ProcessorUsage' }]
+    await open('Porch', {}, [{ platform: 'Camera-ffmpeg', cameras: [{ ...PORCH, onvif: { ...PORCH.onvif, motion: { topics } } }] }])
+    expect(page.root.textContent).toContain(t.statusCounts('Processor load'))
+    await page.click(page.button(t.statusTakeOut)!)
+    expect(onvifOf().motion).toEqual({ topics: [topics[0]] })
+    expect(page.button(t.statusTakeOut)).toBeUndefined()
+  })
+
   it('lists and takes out rules written by hand', async () => {
     const byHand = [{ topic: 'MyRuleDetector', match: 'contains', source: 'VideoSource_1' }, { topic: 'tns1:Some/Other' }]
     await open('Porch', { [ONVIF_PATHS.listen]: () => ({ ok: true, state: 'listening', topics: [CELL, PEOPLE, VISITOR].map(topic => topic.slice(5)) }) }, [{ platform: 'Camera-ffmpeg', cameras: [{ ...PORCH, onvif: { ...PORCH.onvif, motion: { topics: byHand } } }] }])
@@ -309,5 +372,37 @@ describe('the camera\'s own detection', () => {
     expect(view().textContent).toContain(t.logEmpty)
     await settle(5000)
     expect(requests.filter(([path]) => path === ONVIF_PATHS.listenBeat)).toHaveLength(1)
+  })
+
+  it.each<[string, () => unknown, number]>([
+    ['the server no longer listens', () => ({ ok: true, listening: false }), 1],
+    ['the server is gone', () => ({ ok: false, error: { kind: 'unknown', message: 'gone' } }), 3],
+  ])('says that listening stopped when %s', async (_, beat, beats) => {
+    await open('Porch', { [ONVIF_PATHS.listenBeat]: beat })
+    await listen()
+    await settle(5000 * beats - 1)
+    expect(view().textContent).toContain(t.state.listening)
+    await settle(1)
+    expect(view().textContent).toContain(t.interrupted)
+    expect(view().textContent).toContain(t.state.stopped)
+    expect(page.button(t.listenAgain)).toBeDefined()
+    await settle(20_000)
+    expect(requests.filter(([path]) => path === ONVIF_PATHS.listenBeat)).toHaveLength(beats)
+  })
+
+  it('waits for a camera that takes long to connect, which the server does not listen to yet', async () => {
+    let connected: (answer: unknown) => void = () => {}
+    let listening = false
+    await open('Porch', {
+      [ONVIF_PATHS.listen]: async () => new Promise(resolve => (connected = resolve)),
+      [ONVIF_PATHS.listenBeat]: () => ({ ok: true, listening }),
+    })
+    await page.click(page.button(t.chooseEvents)!)
+    await settle(11_000)
+    expect(view().textContent).toContain(t.connecting)
+    listening = true
+    connected({ ok: true, state: 'listening', topics: [] })
+    await settle(11_000)
+    expect(view().textContent).toContain(t.state.listening)
   })
 })

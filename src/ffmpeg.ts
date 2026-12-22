@@ -7,6 +7,7 @@ import type { Logger } from './logger.js'
 import type { FfmpegProgress } from './settings.js'
 import type { StreamingDelegate } from './streamingDelegate.js'
 
+import { saysBroken } from './cameraStatus.js'
 import { FfmpegRun } from './ffmpegRunner.js'
 
 // Error lines from one live view FFmpeg that are logged without debug, when it fails.
@@ -70,6 +71,7 @@ export class FfmpegProcess {
     const startTime = Date.now()
     const stderr = new StderrLog(cameraName, log, debug, 'debug for this camera')
     let spawnFailed = false
+    let broken = false
     this.run = new FfmpegRun({
       path: videoProcessor,
       args: ffmpegArgs,
@@ -77,6 +79,10 @@ export class FfmpegProcess {
         if (callback) {
           callback()
           callback = undefined
+        }
+        if (!broken && saysBroken(line)) {
+          broken = true
+          delegate.onBrokenVideo?.()
         }
         stderr.line(line)
       },

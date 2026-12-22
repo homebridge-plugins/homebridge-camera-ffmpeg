@@ -54,7 +54,7 @@ const SECRET_NAME = /token|key|auth|secret|sess|sig|hash|cred/i
 // The camera's settings the page shares as they are: they say how the camera streams, and nothing
 // about whose it is.
 const CAMERA_KEYS = ['motion', 'doorbell', 'switches', 'motionTimeout', 'motionDoorbell', 'ffmpegMotionDetection', 'ffmpegMotionSensitivity'] as const
-const VIDEO_KEYS = ['maxStreams', 'maxWidth', 'maxHeight', 'maxFPS', 'maxBitrate', 'forceMax', 'vcodec', 'acodec', 'packetSize', 'videoFilter', 'encoderOptions', 'mapvideo', 'mapaudio', 'audio', 'recording', 'prebuffer'] as const
+const VIDEO_KEYS = ['maxStreams', 'maxWidth', 'maxHeight', 'maxFPS', 'maxBitrate', 'forceMax', 'vcodec', 'acodec', 'packetSize', 'videoFilter', 'encoderOptions', 'mapvideo', 'mapaudio', 'audio', 'recording', 'prebuffer', 'recordingCopy'] as const
 // Settings that name the camera, the person or the computer, or say nothing to someone else.
 const LEFT_CAMERA_KEYS = new Set(['name', 'manufacturer', 'model', 'serialNumber', 'firmwareRevision', 'mqtt', 'onvif', 'template', 'videoConfig'])
 const LEFT_VIDEO_KEYS = new Set(['debug', 'debugReturn'])

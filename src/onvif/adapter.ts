@@ -13,13 +13,17 @@ import type { CameraEventMessage, EventItem } from './match.js'
 
 import { isSenderNotAuthorizedFault, Onvif, OnvifAuthError, OnvifParseError, OnvifResponseError, OnvifSoapFaultError, OnvifTimeoutError, OnvifTransportError, Subscription } from 'onvif'
 
+import { guardAnswers, UNREADABLE_ANSWER } from './answerGuard.js'
 import { OnvifFailure } from './client.js'
 
 /** Each call's time limit unless the caller sets one. */
 const DEFAULT_TIMEOUT_MS = 8000
 
-/** The most of a camera's answer that is read; a few hundred kilobytes is already a lot. */
-const MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+/**
+ * The most of a camera's answer that is read. The longest is a recorder's list of profiles: 64
+ * channels of 3 streams at up to 6 KB each are a little over 1 MB.
+ */
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
 function deviceUrl(address: string): URL {
   let url: URL
@@ -77,6 +81,9 @@ function failure(error: unknown, url: URL, call: string): OnvifFailure {
   }
   if (error instanceof OnvifTransportError) {
     const code = tidy((error as { code?: unknown }).code)
+    if (code === UNREADABLE_ANSWER) {
+      return new OnvifFailure('not-onvif', `${at} answered, but not as an ONVIF device.`)
+    }
     return code === 'ETIMEDOUT'
       ? new OnvifFailure('timeout', `The camera did not answer at ${at}.`)
       : new OnvifFailure('unreachable', `Nothing answered at ${at}${code ? ` (${code})` : ''}.`)
@@ -166,7 +173,7 @@ function topicPaths(node: unknown, path: Array<string> = []): Array<string> {
 }
 
 function newOnvif(url: URL, target: OnvifTarget, wsSecurity: boolean): Onvif {
-  return new Onvif({
+  const onvif = new Onvif({
     hostname: url.hostname.replace(/^\[|\]$/g, ''),
     port: url.port ? Number(url.port) : url.protocol === 'https:' ? 443 : 80,
     path: `${url.pathname}${url.search}`,
@@ -180,6 +187,13 @@ function newOnvif(url: URL, target: OnvifTarget, wsSecurity: boolean): Onvif {
     useWSSecurity: wsSecurity,
     autoConnect: false,
   })
+  // The package keeps one agent for the events and one for the rest, until it is closed.
+  for (const agent of [onvif.agent, onvif.events.agent]) {
+    if (typeof agent === 'object') {
+      guardAnswers(agent)
+    }
+  }
+  return onvif
 }
 
 /**
@@ -225,6 +239,27 @@ function eventMessage(notification: NotificationMessage): CameraEventMessage | u
   const time = message?.utcTime instanceof Date && Number.isFinite(message.utcTime.getTime()) && message.utcTime.getUTCFullYear() > 1970 ? message.utcTime.toISOString() : undefined
   const operation = ['Initialized', 'Changed', 'Deleted'].includes(String(message?.propertyOperation)) ? message!.propertyOperation as CameraEventMessage['operation'] : undefined
   return { topic, ...(time && { time }), ...(operation && { operation }), source: items(message?.source), data: items(message?.data) }
+}
+
+/**
+ * The address of a pull point at the camera the plugin signed in to, with the port and path it
+ * gave. A camera behind NAT names a host that cannot be reached; and the signed-in requests go
+ * to no other device, whatever the answer says.
+ */
+function atCamera(given: unknown, camera: URL): string {
+  let address: URL
+  try {
+    address = new URL(text(given).trim())
+  } catch {
+    throw new OnvifFailure('refused', 'The camera gave no address for its events.')
+  }
+  if (address.protocol !== 'http:' && address.protocol !== 'https:') {
+    throw new OnvifFailure('refused', 'The camera gave no web address for its events.')
+  }
+  address.hostname = camera.hostname
+  address.username = ''
+  address.password = ''
+  return address.href
 }
 
 class AdapterSubscription implements OnvifSubscription {
@@ -346,6 +381,8 @@ class AdapterConnection implements OnvifConnection {
     }
     try {
       const created = await this.onvif.events.createPullPointSubscription({ initialTerminationTime: lifetimeMs })
+      const reference = created.subscriptionReference as { address?: unknown } | undefined
+      created.subscriptionReference = { ...reference, address: atCamera(reference?.address, this.url) } as typeof created.subscriptionReference
       return new AdapterSubscription(this.onvif, this.url, created, between(created.currentTime, created.terminationTime) ?? lifetimeMs)
     } catch (error) {
       throw failure(error, this.url, 'an event subscription')

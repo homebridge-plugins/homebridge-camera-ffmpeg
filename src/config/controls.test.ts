@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 
 import { parseEncoders } from '../ffmpeg/probe.js'
-import { blockOf, CONTROLS, hevcEncoders, PLUGIN_CONTROLS, speakerOf, unknownSettings, useBuiltInTalkback } from './controls.js'
+import { blockOf, childBridgeUnnamed, CONTROLS, hevcEncoders, PLUGIN_CONTROLS, speakerOf, unknownSettings, useBuiltInTalkback } from './controls.js'
 import { controlCameras as cameras, controlBlocks } from './controls.test.helper.js'
 import { changes } from './diff.js'
 import { cameraList, exportConfig, loadConfig, NEW_BLOCK } from './patch.js'
@@ -118,6 +118,15 @@ describe('the plugin\'s own settings, over the block of every shared config and 
     expect(PLUGIN_CONTROLS['settings.localhttp'].write(draft, 0, false)).toBe(draft)
     expect(PLUGIN_CONTROLS['settings.name'].write(draft, 0, 'Camera FFmpeg')).toBe(draft)
     expect(blockOf(PLUGIN_CONTROLS['settings.http'].write(draft, 0, true))).toEqual({ platform: 'Camera-ffmpeg', cameras: [], porthttp: 8080 })
+  })
+
+  it('writes the default name for a child bridge that has none, as Homebridge would take the package\'s', () => {
+    const block = { platform: 'Camera-ffmpeg', cameras: [], _bridge: { username: '0E:11:22:33:44:55' } }
+    expect(childBridgeUnnamed(block)).toBe(true)
+    expect(blockOf(PLUGIN_CONTROLS['settings.name'].write(loadConfig([block]), 0, 'Camera FFmpeg'))).toEqual({ ...block, name: 'Camera FFmpeg' })
+    for (const named of [{ ...block, name: 'Cameras' }, { ...block, _bridge: { name: 'Cameras' } }, { platform: 'Camera-ffmpeg', cameras: [] }]) {
+      expect(childBridgeUnnamed(named)).toBe(false)
+    }
   })
 
   it('leaves the block of a fresh install unwritten when the change is undone', () => {
@@ -235,7 +244,7 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
   { tab: 'Motion & Doorbell', control: 'Doorbell', keys: ['doorbell'], by: ['motion.doorbell'] },
   { tab: 'Motion & Doorbell', control: 'The camera\'s own detection (ONVIF)', keys: ['onvif.events'], by: ['motion.onvif.events'] },
   { tab: 'Motion & Doorbell', control: 'Choose Events…: Motion and Doorbell on each event, Use the Usual Events', keys: ['onvif.motion.topics', 'onvif.doorbell.topics', 'motion', 'doorbell'], by: ['motion.onvif.motionTopics', 'motion.onvif.doorbellTopics', 'motion.motion', 'motion.doorbell'] },
-  { tab: 'Motion & Doorbell', control: 'Motion ends, Use the Camera\'s Stop Events, seconds after the last motion event', keys: ['onvif.motion.end', 'onvif.motion.hold'], by: ['motion.onvif.end', 'motion.onvif.hold'] },
+  { tab: 'Motion & Doorbell', control: 'Motion ends, Use the Camera\'s Stop Events, seconds after the last motion event and after the stop event', keys: ['onvif.motion.end', 'onvif.motion.hold', 'onvif.motion.join'], by: ['motion.onvif.end', 'motion.onvif.hold', 'motion.onvif.join'] },
   { tab: 'Motion & Doorbell', control: 'Reset what the plugin found about stop events', keys: [], none: 'writes no key; takes back the running plugin\'s finding in its storage folder' },
   {
     tab: 'Motion & Doorbell',
@@ -252,6 +261,7 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
   { tab: 'Motion & Doorbell', control: 'Send Test Motion, Ring Test Doorbell', keys: [], none: 'send an event to the running plugin as the saved config allows; write no key' },
   { tab: 'Recording', control: 'Record with HomeKit Secure Video', keys: ['videoConfig.recording'], by: ['recording.recording'] },
   { tab: 'Recording', control: 'Start clips a few seconds before the event', keys: ['videoConfig.prebuffer'], by: ['recording.prebuffer'] },
+  { tab: 'Recording', control: 'Record the camera\'s own video', keys: ['videoConfig.recordingCopy'], by: ['recording.recordingCopy'] },
   { tab: 'Recording', control: 'HomeKit camera type', keys: ['homekitForm'], by: ['recording.homekitForm'] },
   { tab: 'Recording', control: 'Use the checked streams (HomeKit camera type, Modern)', keys: ['videoConfig.tiers'], by: ['recording.tiers'] },
   { tab: 'Snapshots', control: 'Where still pictures come from', keys: ['videoConfig.stillImageSource'], by: ['snapshots.still'] },
@@ -308,7 +318,7 @@ describe('the control map', () => {
     const left = MAP.filter(row => 'none' in row && row.keys.length > 0).map(row => row.control)
     // Controls with keys that no entry writes yet, each for a later milestone.
     expect(left).toEqual([])
-    expect(covered).toBe(68)
+    expect(covered).toBe(69)
   })
 })
 

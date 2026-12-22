@@ -80,6 +80,7 @@ describe('which cameras listen', () => {
     ['the classic form\'s block', { motion: true, onvif: { events: false } }, false],
     ['events on without an address', { motion: true, onvif: { events: true } }, false],
     ['events off', { motion: true, onvif: { address: 'http://192.0.2.1/onvif/device_service' } }, false],
+    ['motion written as text', { motion: 'true' as unknown as boolean, onvif: { address: 'http://192.0.2.1/onvif/device_service', events: true } }, true],
     ['neither motion nor doorbell', { onvif: { address: 'http://192.0.2.1/onvif/device_service', events: true } }, false],
     ['no onvif block', { motion: true }, false],
   ])('%s', (_what, camera, wanted) => {
@@ -90,7 +91,7 @@ describe('which cameras listen', () => {
 describe('the ONVIF event source', () => {
   it('reports motion and presses, ends motion with the camera when told to, and lets the camera go on stop', async () => {
     const device = await fake([CELL, VISITOR])
-    const { source, motion, rings, lines } = run({ name: 'Porch', motion: true, doorbell: true, onvif: linked(device, { motion: { end: 'camera' } }) })
+    const { source, motion, rings, lines } = run({ name: 'Porch', motion: true, doorbell: true, onvif: linked(device, { motion: { end: 'camera', join: 0 } }) })
     await vi.waitFor(() => expect(device.pullPoints()).toBe(1))
     await vi.waitFor(() => expect(lines).toContain('info Listening to the camera\'s ONVIF events.'))
 
@@ -152,6 +153,15 @@ describe('the ONVIF event source', () => {
     await vi.waitFor(() => expect(motion).toEqual([true]))
   })
 
+  it('takes motion for a sensor switched on with text, as the sensor exists', async () => {
+    const device = await fake([CELL])
+    const { source, motion } = run({ name: 'Porch', motion: 'true' as unknown as boolean, onvif: linked(device, { motion: { end: 'camera', join: 0 } }) })
+    await vi.waitFor(() => expect(device.pullPoints()).toBe(1))
+    device.emit({ topic: CELL, data: { IsMotion: 'true' } })
+    await vi.waitFor(() => expect(motion).toEqual([true]))
+    await source.stop()
+  })
+
   it('takes no event for a sensor whose list is empty', async () => {
     const device = await fake([CELL])
     const { motion, lines } = run({ name: 'Porch', motion: true, onvif: linked(device, { motion: { topics: [] } }) })
@@ -160,6 +170,17 @@ describe('the ONVIF event source', () => {
     device.emit({ topic: CELL, data: { IsMotion: 'true' } })
     await vi.waitFor(() => expect(news(lines)).toHaveLength(1))
     expect(motion).toEqual([])
+  })
+
+  it('warns once about an event of the camera\'s own state that counts as motion, and still counts it', async () => {
+    const device = await fake([ALARM])
+    const { motion, lines } = run({ name: 'Porch', motion: true, onvif: linked(device, { motion: { topics: [{ topic: ALARM }, { topic: 'tns1:Monitoring/ProcessorUsage' }] }, doorbell: { topics: [{ topic: 'Monitoring/ProcessorUsage' }] } }) })
+    await vi.waitFor(() => expect(device.pullPoints()).toBe(1))
+    device.emit({ topic: 'Monitoring/ProcessorUsage', data: { Value: '37' } })
+    device.emit({ topic: 'Monitoring/ProcessorUsage', data: { Value: '41' } })
+    await vi.waitFor(() => expect(motion).toEqual([true, true]))
+    // The doorbell is off, so its list says nothing.
+    expect(lines.filter(line => line.startsWith('warn'))).toEqual([expect.stringMatching(/^warn onvif\.motion\.topics counts Monitoring\/ProcessorUsage as motion\. /)])
   })
 
   it('says once that the camera refused the password, without the password', async () => {

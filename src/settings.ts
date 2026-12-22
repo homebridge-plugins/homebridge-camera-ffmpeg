@@ -156,6 +156,8 @@ export interface VideoConfig {
   debug?: boolean
   debugReturn?: boolean
   recording?: boolean
+  /** Records the camera's own H.264 without converting it, where it fits what HomeKit asks for. */
+  recordingCopy?: boolean
   prebuffer?: boolean
   /** The tiers a camera in HomeKit's newer form offers, written by the settings page from its probe. */
   tiers?: Array<TierSettings>

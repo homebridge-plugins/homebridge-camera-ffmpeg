@@ -12,7 +12,7 @@ import { inputStream, inputStreams, knownEncoders, loadRuntime } from '../facts.
 import { Icon } from '../icons.js'
 import { videoTabText as t } from '../strings.js'
 import { inModernForm } from './ModernCamera.js'
-import { ChoiceCard, Collapsible, SettingRow, SwitchRow, TextField, textValue, wholeNumber } from './rows.js'
+import { ChoiceCard, Collapsible, isHeld, letGo, SettingRow, SwitchRow, TextField, textValue, wholeNumber } from './rows.js'
 
 const SIZES: Array<[string, PictureSize]> = [['1920x1080', { width: 1920, height: 1080 }], ['1280x720', { width: 1280, height: 720 }], ['640x360', { width: 640, height: 360 }]]
 const FRAME_RATES = [30, 25, 20, 15, 10]
@@ -69,19 +69,21 @@ export function VideoTab({ store, host, index }: { store: Store, host: Host, ind
   const gpuOn = gpu.usable(camera) && gpu.read(camera)
 
   const size = CONTROLS['video.size'].read(camera)
-  const [customSize, setCustomSize] = useState(false)
+  const [customSize, setCustomSize] = useState(isHeld(store, index, 'video.width', 'video.height'))
   const sizeShown = customSize ? 'custom' : sizeChoice(size)
   const fps = CONTROLS['video.fps'].read(camera)
-  const [customFps, setCustomFps] = useState(false)
+  const [customFps, setCustomFps] = useState(isHeld(store, index, 'video.fps'))
   const fpsShown = customFps ? 'custom' : fpsChoice(fps)
   const bitrate = CONTROLS['video.bitrate'].read(camera)
-  const [limitOn, setLimitOn] = useState(false)
+  const [limitOn, setLimitOn] = useState(isHeld(store, index, 'video.bitrate'))
   const noLimit = bitrate === undefined && !limitOn
   const turn = CONTROLS['video.turn']
   const tracks = inputStreams(source, 'video')
   const mapvideo = CONTROLS['video.mapvideo'].read(camera)
   const number = (value: number | undefined): string => value === undefined ? '' : String(value)
   const limitsHint = passthrough ? <span class="cf-row-hint">{t.limitsOff}</span> : undefined
+  // Passed-through video takes no filter; the newer form's tiers have a note of their own.
+  const turnNotLive = passthrough && !inModernForm(camera) && turn.usable(camera) && turn.read(camera) !== 'none'
 
   return (
     <div class="cf-rows">
@@ -108,7 +110,10 @@ export function VideoTab({ store, host, index }: { store: Store, host: Host, ind
                 title={t.copy}
                 hint={codec === 'hevc' ? <span class={passthrough ? 'cf-bad-text' : undefined}>{t.copyHevc}</span> : t.copyHint}
                 badge={codec === 'h264' ? t.recommended : undefined}
-                onSelect={() => edit(encoder, 'copy')}
+                onSelect={() => {
+                  letGo(store, index, 'video.width', 'video.height', 'video.fps', 'video.bitrate')
+                  edit(encoder, 'copy')
+                }}
               />
               <ChoiceCard name={`${id}-encoder`} checked={!passthrough && !hardware} title={t.software} onSelect={() => edit(encoder, 'libx264')} />
               <ChoiceCard
@@ -151,6 +156,7 @@ export function VideoTab({ store, host, index }: { store: Store, host: Host, ind
             const choice = event.currentTarget.value
             setCustomSize(choice === 'custom')
             if (choice !== 'custom') {
+              letGo(store, index, 'video.width', 'video.height')
               edit(CONTROLS['video.size'], choice === 'asked' ? {} : choice === 'same' ? { width: 0, height: 0 } : SIZES.find(([key]) => key === choice)![1])
             }
           }}
@@ -189,6 +195,7 @@ export function VideoTab({ store, host, index }: { store: Store, host: Host, ind
             const choice = event.currentTarget.value
             setCustomFps(choice === 'custom')
             if (choice !== 'custom') {
+              letGo(store, index, 'video.fps')
               edit(CONTROLS['video.fps'], choice === 'asked' ? undefined : choice === 'same' ? 0 : Number(choice))
             }
           }}
@@ -239,7 +246,7 @@ export function VideoTab({ store, host, index }: { store: Store, host: Host, ind
                 const on = event.currentTarget.checked
                 setLimitOn(!on)
                 if (on) {
-                  store.setPending(index, 'video.bitrate', undefined)
+                  letGo(store, index, 'video.bitrate')
                   edit(CONTROLS['video.bitrate'], undefined)
                 }
               }}
@@ -248,7 +255,7 @@ export function VideoTab({ store, host, index }: { store: Store, host: Host, ind
           </div>
         </div>
       </SettingRow>
-      <SwitchRow label={t.forceMax} hint={t.forceMaxHint} checked={CONTROLS['video.forceMax'].read(camera)} disabled={!CONTROLS['video.forceMax'].usable(camera)} onChange={on => edit(CONTROLS['video.forceMax'], on)} />
+      <SwitchRow label={t.forceMax} hint={passthrough ? t.limitsOff : t.forceMaxHint} checked={CONTROLS['video.forceMax'].read(camera)} disabled={passthrough || !CONTROLS['video.forceMax'].usable(camera)} onChange={on => edit(CONTROLS['video.forceMax'], on)} />
       <SettingRow label={t.maxStreams} htmlFor={`${id}-streams`}>
         <TextField
           store={store}
@@ -276,8 +283,23 @@ export function VideoTab({ store, host, index }: { store: Store, host: Host, ind
                 <span class="cf-muted">{t.customHint}</span>
               </div>
             )}
+        {turnNotLive && (
+          <div class="cf-info-line cf-warning-line" role="status">
+            <span>{t.turnNotLive}</span>
+            <button
+              type="button"
+              class="btn btn-control cf-button cf-small-button"
+              onClick={() => {
+                edit(encoder, 'libx264')
+                document.getElementById(`${id}-turn`)?.focus()
+              }}
+            >
+              {t.convertInstead}
+            </button>
+          </div>
+        )}
       </SettingRow>
-      <Collapsible title={t.more}>
+      <Collapsible title={t.more} held={isHeld(store, index, 'video.packetSize')}>
         <SettingRow label={t.encoderOptions} htmlFor={`${id}-encoder-options`}>
           <TextField
             store={store}

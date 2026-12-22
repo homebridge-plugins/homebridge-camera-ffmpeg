@@ -647,6 +647,20 @@ video.cf-preview-canvas {
   border: 0;
 }
 
+/* Only a phone folds them. */
+.cf-preview-fold {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 14.4px;
+  text-align: left;
+}
+
 .cf-radio {
   display: flex;
   align-items: center;
@@ -1392,7 +1406,7 @@ video.cf-preview-canvas {
   color: inherit;
 }
 
-.cf-info-line > span:first-child {
+.cf-info-line:has(> .cf-result) > span:first-child {
   flex-shrink: 0;
 }
 
@@ -1587,6 +1601,39 @@ video.cf-preview-canvas {
 
 .cf-need .cf-row-hint {
   display: block;
+}
+
+.cf-status {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+
+.cf-status > div {
+  display: grid;
+  grid-template-columns: minmax(110px, 160px) 1fr;
+  gap: 12px;
+}
+
+.cf-status dt {
+  font-weight: 500;
+}
+
+.cf-status dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.cf-status dd > .cf-small-button {
+  margin-top: 6px;
+}
+
+@media (max-width: 575.98px) {
+  .cf-status > div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
 }
 
 .cf-note-line {
@@ -2307,9 +2354,58 @@ video.cf-preview-canvas {
   flex: 1;
 }
 
+/* What another setting needs, and the button to it. */
+.cf-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.cf-goto {
+  align-self: flex-start;
+}
+
+.cf-need-text > .cf-goto {
+  display: block;
+  margin-top: 6px;
+}
+
 .cf-small-button {
   padding: 2px 10px;
   font-size: 13px;
+}
+
+/* What in a camera's settings needs a look, under its name. */
+.cf-check-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--cf-muted);
+}
+
+.cf-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 8px 0 0;
+  padding: 12px 16px;
+  list-style: none;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.cf-check-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.cf-state-quiet + .cf-state-notes {
+  margin-left: 10px;
 }
 
 .cf-banner-problems {
@@ -2807,6 +2903,16 @@ video.cf-preview-canvas {
 
   .cf-row-switch .cf-row-label > label {
     display: block;
+  }
+
+  /* The camera's settings have to show below the picture: what else the preview has is folded. */
+  .cf-preview-fold {
+    display: flex;
+  }
+
+  .cf-preview-folded > .cf-preview-options,
+  .cf-preview-folded > .cf-snapshot {
+    display: none;
   }
 
   .cf-preview-options {

@@ -48,7 +48,8 @@ async function library(entry: string): Promise<Library> {
 }
 
 const hap24 = (): Promise<Library> => library(require.resolve('@homebridge/hap-nodejs'))
-const homebridgeHap = (): Promise<Library> => library(createRequire(require.resolve('homebridge')).resolve('@homebridge/hap-nodejs'))
+/** The HAP-NodeJS of Homebridge 2.5, before the newer form. */
+const hap23 = (): Promise<Library> => library(require.resolve('hap-nodejs-2.3'))
 
 const MAIN = { stream: 'source', codec: 'hevc', width: 1920, height: 1080, fps: 20, bitrate: 1800 }
 const SMALL = { stream: 'subSource', codec: 'hevc', width: 640, height: 360, fps: 15, bitrate: 180 }
@@ -242,7 +243,7 @@ describe('a camera that asks for HomeKit\'s newer form', () => {
   })
 
   it('stays in the standard form with the HAP-NodeJS Homebridge 2.5 brings, saying why', async () => {
-    const { hap } = await homebridgeHap()
+    const { hap } = await hap23()
     const { accessory, log } = setUp(hap, camera())
     expect(serviceNames(hap, accessory)).toContain(LEGACY)
     expect(log.warn).toHaveBeenCalledWith(expect.stringMatching(/^\[Porch\] homekitForm is modern, but the HAP-NodeJS of this Homebridge, 2\.\d+\.\d+, has no newer camera form \(it lacks CameraSensorIntent, CameraVideoQuality, onCameraProblem, CameraController\.latestKeyframe\)\. It needs Homebridge 2\.6 or later\. The camera stays in the standard form\.$/))

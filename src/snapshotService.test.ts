@@ -18,7 +18,7 @@ import { redactCredentials } from './logger.js'
 import { SnapshotDownloadError } from './snapshotDownload.js'
 import { takeJpegs } from './snapshotFeeder.js'
 import { JPEG, startSnapshotCamera } from './snapshotServer.test.helper.js'
-import { CAMERA_SNAPSHOT_WAIT, FETCHED_SNAPSHOT_KEEP, RUNNING_VIDEO_MAX_AGE, SIZES_PER_PICTURE, SNAPSHOT_FFMPEG_LIMIT, SnapshotAbandoned, SnapshotService } from './snapshotService.js'
+import { CAMERA_SNAPSHOT_LIMIT, CAMERA_SNAPSHOT_WAIT, FETCHED_SNAPSHOT_KEEP, RUNNING_VIDEO_MAX_AGE, SIZES_PER_PICTURE, SNAPSHOT_FFMPEG_LIMIT, SnapshotAbandoned, SnapshotService } from './snapshotService.js'
 
 // Stands in for FFmpeg: a snapshot fetched from the camera, a keyframe decoded from the prebuffer,
 // or a resize, each answering with what it is and the filter it was given; or a snapshot feed,
@@ -595,6 +595,20 @@ describe('the snapshot feed', () => {
     expect(feeds()).toHaveLength(1)
   })
 
+  it('starts again when a camera closes the connection to its video after one picture', async () => {
+    const snapshots = service()
+    await ask(snapshots)
+    await wait(15000)
+    await ask(snapshots)
+    const feed = feeds()[0]!
+    expect(feed.args).toContain('rtsp://camera/stream')
+    feed.stdout.end(jpeg('the first picture'))
+    await new Promise(resolve => setImmediate(resolve))
+    feed.emit('close', 0, null)
+    await wait(10000)
+    expect(feeds()).toHaveLength(2)
+  })
+
   it('does not run while the camera\'s own snapshot or the prebuffer answers', async () => {
     const camera = await startSnapshotCamera()
     try {
@@ -657,7 +671,7 @@ describe('the camera\'s own snapshot', () => {
     await camera.close()
   })
 
-  function service(videoConfig: VideoConfig = {}, cameraWait?: number, onvif?: unknown): SnapshotService {
+  function service(videoConfig: VideoConfig = {}, cameraWait?: number, onvif?: unknown, cameraLimit?: number): SnapshotService {
     const snapshots = new SnapshotService({
       log,
       cameraName: 'Cam',
@@ -665,6 +679,7 @@ describe('the camera\'s own snapshot', () => {
       videoProcessor: 'ffmpeg',
       keyframe: () => keyframe,
       cameraWait,
+      cameraLimit,
       onvif,
     })
     services.push(snapshots)
@@ -683,6 +698,30 @@ describe('the camera\'s own snapshot', () => {
     expect(spawned).toHaveLength(0)
     // HomeKit's several sizes at once share one download.
     expect(downloads()).toBe(1)
+  })
+
+  it('tells where each one the Home app asked for came from, and when none came', async () => {
+    const told = async (snapshots: SnapshotService, request: Partial<SnapshotRequest> = {}): Promise<Array<string | undefined>> => {
+      const kinds: Array<string | undefined> = []
+      snapshots.onAnswer = kind => void kinds.push(kind)
+      await ask(snapshots, { reason: PERIODIC, ...request }).catch(() => {})
+      return kinds
+    }
+    expect(await told(service())).toEqual(['address'])
+    expect(await told(service({ stillImageSource: '-i /tmp/still.jpg' }))).toEqual(['still'])
+    expect(await told(service({ stillImageSource: undefined }))).toEqual(['video'])
+    keyframe = { ...fresh, time: Date.now() }
+    expect(await told(service({ stillImageSource: undefined }))).toEqual(['running'])
+    const posted = service()
+    posted.useSnapshot(JPEG)
+    expect(await told(posted)).toEqual(['posted'])
+    // The Homebridge UI's tiles are not the Home app's, and one whose asker left did not fail.
+    expect(await told(service(), { reason: undefined })).toEqual([])
+    keyframe = undefined
+    vi.spyOn(SnapshotService.prototype as any, 'fromOthers').mockRejectedValueOnce(new Error('Failed to fetch snapshot.')).mockRejectedValueOnce(new SnapshotAbandoned())
+    expect(await told(service({ stillImageSource: undefined }))).toEqual([undefined])
+    expect(await told(service({ stillImageSource: undefined }))).toEqual([])
+    vi.restoreAllMocks()
   })
 
   it('goes through one FFmpeg for videoFilter, with the filter and the size, reading the picture on stdin', async () => {
@@ -713,16 +752,42 @@ describe('the camera\'s own snapshot', () => {
     expect(spawned.filter(process => kind(process.args) === 'fetch')[0]!.args).toContain('rtsp://camera/stream')
   })
 
-  it('races the others when it is slow, and takes the first picture', async () => {
+  it('gives way to a picture that is at hand when it is slow, and else is waited for, without a connection to the video', async () => {
     answer = 'slow'
     keyframe = { ...fresh, time: Date.now() }
     const snapshots = service({}, 50)
     expect((await ask(snapshots)).toString()).toBe(`keyframe ${scale}`)
-    // Without a picture at hand, the camera's comes before the fetch from the video.
+    spawned.splice(0)
     keyframe = undefined
-    fetchTime = 2000
-    await new Promise(resolve => setTimeout(resolve, CAMERA_SNAPSHOT_KEEP + 100))
-    expect(await ask(snapshots)).toEqual(JPEG)
+    for (let request = 0; request < 4; request++) {
+      // As if the last download were longer ago than it is kept.
+      Object.assign(snapshots.camera, { pending: undefined })
+      expect(await ask(snapshots)).toEqual(JPEG)
+    }
+    // However often it is slow, it stays the camera's snapshot, and nothing else is asked.
+    expect(spawned).toHaveLength(0)
+    expect(snapshots.camera.available()).toBe(true)
+    expect(log.info).not.toHaveBeenCalled()
+  })
+
+  it('has the video asked as well once it takes too long, and goes to it when it fails late', async () => {
+    answer = 'slow'
+    const snapshots = service({}, 20, undefined, 60)
+    expect((await ask(snapshots)).toString()).toBe(`resize ${scale}`)
+    expect(spawned.filter(process => kind(process.args) === 'fetch')).toHaveLength(1)
+
+    spawned.splice(0)
+    camera.respond = (request, response) => {
+      if (request.url !== '/snap.jpg') {
+        return false
+      }
+      setTimeout(() => {
+        response.writeHead(500)
+        response.end()
+      }, 100)
+    }
+    expect((await ask(service({}, 20))).toString()).toBe(`resize ${scale}`)
+    expect(spawned.filter(process => kind(process.args) === 'fetch')).toHaveLength(1)
   })
 
   it('is left alone after 3 failures in a row, tried once after a minute, then after twice as long, with one line each way', async () => {
@@ -758,22 +823,38 @@ describe('the camera\'s own snapshot', () => {
     expect(log.info).toHaveBeenLastCalledWith('The camera\'s own snapshot works again.', 'Cam')
   })
 
-  it('counts a slow answer against it, though its picture is used', async () => {
+  it('has failed once for each download that another picture answered in place of, however it ends', async () => {
     vi.useFakeTimers()
+    let fails = false
     const own = new CameraSnapshot({
       log,
       cameraName: 'Cam',
       address: 'http://192.0.2.1/snap.jpg',
-      download: () => new Promise(resolve => setTimeout(resolve, 200, { image: JPEG, type: 'image/jpeg', address: 'http://192.0.2.1/snap.jpg' })),
+      download: () => new Promise((resolve, reject) => setTimeout(() => fails ? reject(new Error('Too late.')) : resolve({ image: JPEG, type: 'image/jpeg', address: 'http://192.0.2.1/snap.jpg' }), 200)),
     })
-    for (let request = 0; request < 3; request++) {
-      const { image } = own.take(100)
-      await vi.advanceTimersByTimeAsync(200)
-      expect(await image).toEqual(JPEG)
-      await vi.advanceTimersByTimeAsync(CAMERA_SNAPSHOT_KEEP)
+    const once = async (replaced: boolean): Promise<void> => {
+      const { image, replaced: tell } = own.take()
+      image.catch(() => {})
+      await vi.advanceTimersByTimeAsync(150)
+      if (replaced) {
+        // Two requests share it.
+        tell()
+        own.take().replaced()
+      }
+      await vi.advanceTimersByTimeAsync(50 + CAMERA_SNAPSHOT_KEEP)
     }
+    await once(true)
+    await once(true)
+    // One that is only slow is the camera's picture, and it works.
+    await once(false)
+    await once(true)
+    fails = true
+    await once(true)
+    expect(own.available()).toBe(true)
+    await once(true)
     expect(own.available()).toBe(false)
-    expect(log.info).toHaveBeenLastCalledWith('The camera\'s own snapshot failed 3 times in a row (last: it took 0.2 seconds). Taking snapshots from the video for now, and trying the camera\'s again in 1 minute.', 'Cam')
+    expect(log.info).toHaveBeenCalledTimes(1)
+    expect(log.info).toHaveBeenLastCalledWith('The camera\'s own snapshot failed 3 times in a row (last: no picture after 0.1 seconds). Taking snapshots from the video for now, and trying the camera\'s again in 1 minute.', 'Cam')
   })
 
   it('starts no feed for the Homebridge UI while it works, and the feed of the video while it is left alone', async () => {
@@ -792,6 +873,28 @@ describe('the camera\'s own snapshot', () => {
     }
     expect(feeds().length).toBeGreaterThan(0)
     expect(feeds()[0]!.args).toContain('rtsp://camera/small')
+  })
+
+  it('starts the feed for the Homebridge UI when it takes longer than the UI waits, and only then', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    let takes = 4000
+    const own = async (): Promise<any> => await new Promise(resolve => setTimeout(resolve, takes, { image: JPEG, type: 'image/jpeg' }))
+    const poll = async (snapshots: SnapshotService, request: Partial<SnapshotRequest> = {}): Promise<void> => {
+      const asked = ask(snapshots, request)
+      await vi.advanceTimersByTimeAsync(takes)
+      expect(await asked).toEqual(JPEG)
+      await vi.advanceTimersByTimeAsync(15000)
+    }
+    const snapshots = service()
+    Object.assign(snapshots.camera, { download: own })
+    await poll(snapshots)
+    await poll(snapshots)
+    takes = 6000
+    await poll(snapshots, { reason: PERIODIC })
+    expect(feeds()).toHaveLength(0)
+    await poll(snapshots)
+    expect(feeds()).toHaveLength(1)
+    expect(spawned).toHaveLength(1)
   })
 
   it('is not used once it answers with something that is not a JPEG: FFmpeg fetches the address, as before', async () => {
@@ -875,11 +978,28 @@ describe('the camera\'s own snapshot', () => {
       throw new SnapshotDownloadError('downgrade', 'The camera asked for a Basic sign-in for its snapshot where it asked for Digest before.')
     }
     const configured = new CameraSnapshot({ log, cameraName: 'Cam', address: 'http://admin:S3ntinel@192.0.2.5/snap.jpg', download: downgrade })
-    await expect(configured.take(1000).image).rejects.toThrow('Digest before')
+    await expect(configured.take().image).rejects.toThrow('Digest before')
     // A failure like any other: neither FFmpeg, which would answer Basic, nor the end of the address.
     expect(configured.handedToFfmpeg).toBe(false)
     expect(configured.available()).toBe(true)
     expect(log.debug).toHaveBeenCalledWith('The camera\'s own snapshot failed (The camera asked for a Basic sign-in for its snapshot where it asked for Digest before).', 'Cam', undefined)
+  })
+
+  it('does not use an ONVIF address that sends the request on to another host, nor hand FFmpeg one that sends it to this computer', async () => {
+    const download = vi.fn(async (): Promise<never> => {
+      throw new SnapshotDownloadError('refused-redirect', 'The snapshot address sent the request on to another host; it is not followed there.')
+    })
+    const onvif = { address: 'http://192.0.2.5/onvif/device_service', username: 'admin', password: 'S3ntinel' }
+    const fromOnvif = new CameraSnapshot({ log, cameraName: 'Cam', onvif, download })
+    expect(await fromOnvif.tryOnvif('http://192.0.2.5/snap.jpg')).toEqual({ result: 'not-snapshot' })
+    expect(download).toHaveBeenCalledWith('http://192.0.2.5/snap.jpg', expect.objectContaining({ sameHost: true }))
+    expect(log.info).toHaveBeenCalledWith('The snapshot address the camera gives through ONVIF sends the request on to another host: snapshots come from the video.', 'Cam')
+    // FFmpeg would follow it.
+    const configured = new CameraSnapshot({ log, cameraName: 'Cam', address: 'http://192.0.2.5/snap.jpg', form: 'ffmpeg', download })
+    await expect(configured.take().image).rejects.toThrow('not followed')
+    expect(download).toHaveBeenLastCalledWith('http://192.0.2.5/snap.jpg', expect.objectContaining({ sameHost: false }))
+    expect(configured.handedToFfmpeg).toBe(false)
+    expect(configured.available()).toBe(true)
   })
 
   it('does not hand FFmpeg the camera\'s ONVIF password for an address whose certificate Node did not trust', async () => {
@@ -888,13 +1008,13 @@ describe('the camera\'s own snapshot', () => {
     }
     const onvif = { address: 'http://192.0.2.5/onvif/device_service', username: 'admin', password: 'S3ntinel' }
     const signedByOnvif = new CameraSnapshot({ log, cameraName: 'Cam', address: 'https://192.0.2.5/snap.jpg', onvif, download: untrusted })
-    await expect(signedByOnvif.take(1000).image).rejects.toThrow('certificate')
+    await expect(signedByOnvif.take().image).rejects.toThrow('certificate')
     expect(signedByOnvif.handedToFfmpeg).toBe(false)
     expect(signedByOnvif.available()).toBe(false)
     expect(log.info).toHaveBeenCalledWith('Still Image Source has a certificate Node.js does not trust (self-signed certificate): snapshots come from the video, as the camera\'s ONVIF password is not sent to a host whose certificate could not be checked. With the user name and password in the address, FFmpeg fetches it.', 'Cam')
     // Its own user name and password, or none: FFmpeg fetches it, as before.
     const own = new CameraSnapshot({ log, cameraName: 'Cam', address: 'https://admin:S3ntinel@192.0.2.5/snap.jpg', onvif, download: untrusted })
-    await expect(own.take(1000).image).rejects.toThrow('certificate')
+    await expect(own.take().image).rejects.toThrow('certificate')
     expect(own.handedToFfmpeg).toBe(true)
   })
 
@@ -908,11 +1028,11 @@ describe('the camera\'s own snapshot', () => {
       throw new SnapshotDownloadError('certificate', 'The camera\'s certificate could not be verified (self-signed certificate).', { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' })
     })
     const snapshot = new CameraSnapshot({ log, cameraName: 'Cam', address: 'https://admin:S3ntinel@192.0.2.5/snap.jpg', download: download as any })
-    expect(await snapshot.take(1000).image).toEqual(JPEG)
+    expect(await snapshot.take().image).toEqual(JPEG)
     trusted = false
     for (let index = 0; index < 3; index++) {
       vi.advanceTimersByTime(CAMERA_SNAPSHOT_KEEP)
-      await expect(snapshot.take(1000).image).rejects.toThrow('certificate')
+      await expect(snapshot.take().image).rejects.toThrow('certificate')
     }
     expect(snapshot.handedToFfmpeg).toBe(false)
     // Three in a row: the address waits, as for any failure.
@@ -924,16 +1044,16 @@ describe('the camera\'s own snapshot', () => {
     vi.advanceTimersByTime(CAMERA_SNAPSHOT_BACKOFF)
     trusted = true
     expect(snapshot.available()).toBe(true)
-    expect(await snapshot.take(1000).image).toEqual(JPEG)
+    expect(await snapshot.take().image).toEqual(JPEG)
     trusted = false
     vi.advanceTimersByTime(CAMERA_SNAPSHOT_KEEP)
-    await expect(snapshot.take(1000).image).rejects.toThrow('certificate')
+    await expect(snapshot.take().image).rejects.toThrow('certificate')
     expect(log.warn).toHaveBeenCalledTimes(2)
     expect(snapshot.handedToFfmpeg).toBe(false)
 
     // One never trusted since start-up, as a camera with its own certificate, goes to FFmpeg as before.
     const selfSigned = new CameraSnapshot({ log, cameraName: 'Cam', address: 'https://admin:S3ntinel@192.0.2.5/snap.jpg', download: download as any })
-    await expect(selfSigned.take(1000).image).rejects.toThrow('certificate')
+    await expect(selfSigned.take().image).rejects.toThrow('certificate')
     expect(selfSigned.handedToFfmpeg).toBe(true)
   })
 
@@ -949,10 +1069,51 @@ describe('the camera\'s own snapshot', () => {
     const snapshot = new CameraSnapshot({ log, cameraName: 'Cam', onvif, download: download as any })
     expect(await snapshot.tryOnvif('https://192.0.2.5/snap.jpg')).toEqual({ result: 'used' })
     trusted = false
-    await expect(snapshot.take(1000).image).rejects.toThrow('certificate')
+    await expect(snapshot.take().image).rejects.toThrow('certificate')
     expect(snapshot.origin).toBe('onvif')
     expect(snapshot.available()).toBe(true)
     expect(log.warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('stays the camera\'s snapshot once it gave one, whatever it answers later, and is used again after a wait', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    let body: Buffer | string | undefined
+    camera.respond = (request, response) => {
+      if (request.url !== '/snap.jpg' || body === undefined) {
+        return false
+      }
+      response.writeHead(200, { 'Content-Type': typeof body === 'string' ? 'text/html' : 'image/jpeg' })
+      response.end(body)
+    }
+    for (const stillImageSource of [`${camera.base}/snap.jpg`, `-i ${camera.base}/snap.jpg`]) {
+      body = undefined
+      vi.mocked(log.info).mockClear()
+      const snapshots = service({ stillImageSource })
+      expect(await ask(snapshots)).toEqual(JPEG)
+      const later = async (answered: Buffer | string | undefined, wait = CAMERA_SNAPSHOT_KEEP): Promise<string> => {
+        body = answered
+        // As if the last download were longer ago than it is kept.
+        Object.assign(snapshots.camera, { pending: undefined })
+        vi.setSystemTime(Date.now() + wait)
+        return (await ask(snapshots)).toString()
+      }
+      // A picture cut off, and the page of a camera that restarts: from the video, this once.
+      expect(await later(JPEG.subarray(0, JPEG.length - 2))).toBe(`resize ${scale}`)
+      expect(await later('<html>Starting</html>')).toBe(`resize ${scale}`)
+      expect(snapshots.camera.handedToFfmpeg).toBe(false)
+      expect(snapshots.camera.available()).toBe(true)
+      expect(await later(undefined)).toBe(JPEG.toString())
+      expect(log.info).not.toHaveBeenCalled()
+      // Three in a row, and it waits as after any failure.
+      for (let time = 0; time < 3; time++) {
+        await later('<html>Starting</html>')
+      }
+      expect(snapshots.camera.available()).toBe(false)
+      expect(snapshots.camera.handedToFfmpeg).toBe(false)
+      expect(snapshots.fetchInput()).toBe('-i rtsp://camera/stream')
+      expect(await later(undefined, CAMERA_SNAPSHOT_BACKOFF)).toBe(JPEG.toString())
+      expect(log.info).toHaveBeenLastCalledWith('The camera\'s own snapshot works again.', 'Cam')
+    }
   })
 
   describe('in FFmpeg\'s form', () => {
@@ -1056,8 +1217,8 @@ describe('the camera\'s own snapshot', () => {
     expect(handsToFfmpeg(failure('auth'), 'plain', own)).toBe(false)
   })
 
-  it('waits CAMERA_SNAPSHOT_WAIT for the camera by default', () => {
-    expect(CAMERA_SNAPSHOT_WAIT).toBe(3000)
+  it('waits 3 seconds for the camera by default, and 8 before it asks the video', () => {
+    expect([CAMERA_SNAPSHOT_WAIT, CAMERA_SNAPSHOT_LIMIT]).toEqual([3000, 8000])
   })
 })
 
@@ -1160,6 +1321,40 @@ describe('the FFmpegs a camera\'s snapshots start', () => {
     // One already gone is not started at all.
     spawned.splice(0)
     await expect(shared.handleRequest({ width: 640, height: 360 } as SnapshotRequest, { signal: AbortSignal.abort() })).rejects.toBeInstanceOf(SnapshotAbandoned)
+    expect(spawned).toHaveLength(0)
+  })
+
+  it('fetch anew for a request that comes while a fetch everyone left is being stopped', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    fetchTime = 10_000
+    const snapshots = service()
+    const gone = new AbortController()
+    const leaving = snapshots.handleRequest({ width: 640, height: 360, reason: PERIODIC } as SnapshotRequest, { signal: gone.signal })
+    await vi.advanceTimersByTimeAsync(0)
+    gone.abort()
+    // FFmpeg has not ended yet.
+    const next = snapshots.handleRequest({ width: 640, height: 360, reason: PERIODIC } as SnapshotRequest)
+    await expect(leaving).rejects.toBeInstanceOf(SnapshotAbandoned)
+    await vi.advanceTimersByTimeAsync(fetchTime)
+    expect((await next).toString()).toMatch(/^resize scale=/)
+    expect(spawned.filter(process => kind(process.args) === 'fetch')).toHaveLength(2)
+  })
+
+  it('do not fetch from the video for a request whose asker left while the camera\'s own snapshot failed', async () => {
+    const gone = new AbortController()
+    camera.respond = (request, response) => {
+      if (request.url !== '/snap.jpg') {
+        return false
+      }
+      gone.abort()
+      setTimeout(() => {
+        response.writeHead(500)
+        response.end()
+      }, 20)
+    }
+    const snapshots = service({ stillImageSource: `${camera.base}/snap.jpg` })
+    await expect(snapshots.handleRequest({ width: 640, height: 360 } as SnapshotRequest, { signal: gone.signal })).rejects.toBeInstanceOf(SnapshotAbandoned)
+    await new Promise(resolve => setTimeout(resolve, 60))
     expect(spawned).toHaveLength(0)
   })
 
