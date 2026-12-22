@@ -147,6 +147,16 @@ describe('the ONVIF event source', () => {
     await vi.waitFor(() => expect(motion).toEqual([true]))
   })
 
+  it('takes no event for a sensor whose list is empty', async () => {
+    const device = await fake([CELL])
+    const { motion, lines } = run({ name: 'Porch', motion: true, onvif: linked(device, { motion: { topics: [] } }) })
+    await vi.waitFor(() => expect(device.pullPoints()).toBe(1))
+
+    device.emit({ topic: CELL, data: { IsMotion: 'true' } })
+    await vi.waitFor(() => expect(lines.filter(line => line.startsWith('debug ONVIF event tns1'))).toHaveLength(1))
+    expect(motion).toEqual([])
+  })
+
   it('says once that the camera refused the password, without the password', async () => {
     const device = await fake([CELL])
     const { lines } = run({ name: 'Porch', motion: true, onvif: linked(device, { password: 'wrong-Secret' }) })

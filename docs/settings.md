@@ -156,10 +156,9 @@ A preview never changes the tiers. When the streams checked differ from them, **
 - **TEST SOUND**, on the Sound tab: starts the preview and shows the sound level.
 - **PLAY TEST TONE**, on the Sound tab: plays a voice through the camera speaker or the speaker output, saved or not. It says "Mic check, 1, 2, 3" and "Testing, testing, 1, 2, 3" in turn, so that you can tell a second press from the first.
 - **SEND TEST MOTION** and **RING TEST DOORBELL**, on the Motion & Doorbell tab: send the event to the running plugin, through its HTTP server on this computer or its MQTT broker.
-- **SEND TO HOMEKIT**, in Choose Events…: sends the chosen trigger's event to the running plugin in the same way.
 - **TEST CONNECTION**, under MQTT in Plugin Settings: connects to the broker once with the settings on the page, saved or not.
 
-SEND TEST MOTION, RING TEST DOORBELL and SEND TO HOMEKIT test the running plugin, so they use the saved config: turn on **Events over HTTP** or set an MQTT broker in Plugin Settings, save, and restart Homebridge first. A camera added since Homebridge started needs the same.
+SEND TEST MOTION and RING TEST DOORBELL test the running plugin, so they use the saved config: turn on **Events over HTTP** or set an MQTT broker in Plugin Settings, save, and restart Homebridge first. A camera added since Homebridge started needs the same.
 
 ### Plugin Settings
 

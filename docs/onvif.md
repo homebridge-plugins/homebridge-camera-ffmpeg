@@ -63,19 +63,22 @@ By default the plugin uses the camera's usual events: for motion, the motion ala
 
 #### Choose Events
 
-**CHOOSE EVENTS…** listens to the camera and shows what it sends, live. Walk in front of the camera, or press its doorbell button, and watch what arrives.
+**CHOOSE EVENTS…** listens to the camera and lists its events, with a **Motion** and a **Doorbell** box on each. Tick what each event should do.
 
-![Choose Events, with motion and doorbell events from a camera]({{ site.baseurl }}/assets/settings-events.png)
+![Choose Events, with a camera's events and what each one does]({{ site.baseurl }}/assets/settings-events.png)
 
-- **Triggers** at the top shows the motion and doorbell triggers, when each was last seen, and **SEND TO HOMEKIT**, which sends the event to the running plugin.
-- Each event shows its time, its name and topic, its data and where it came from, and what it **Would trigger** with the current settings.
-- **Use as** on an event makes it the **Motion trigger** or the **Doorbell trigger**. **REMOVE** takes a trigger away, and **USE THE USUAL EVENTS** goes back to the camera's usual events.
-- **All**, **Motion**, **Doorbell** and **Other** filter the list; **Hide repeats** hides events that say the same again. **ASK FOR CURRENT STATES** asks the camera for the state of each event, where it supports that.
-- **PAUSE**, **CLEAR** and **DONE**. Listening stops after 5 minutes; **LISTEN AGAIN** starts it again.
+- To find the right event, walk in front of the camera, or press its doorbell button: the event that arrives lights up, and shows when it was last seen and whether it is on or off.
+- The camera's usual events are ticked already. Tick others to add them, or untick the ones that should not count. To count only people as motion, tick **Motion** on the person event and untick it on the others.
+- Ticking **Motion** or **Doorbell** turns that sensor on when it was off.
+- **Show more events** lists the rest of what the camera says it can send, such as a dark picture.
+- **What counts now** names the events for each sensor. **Automatic** means the camera's usual events; after you change them, **USE THE USUAL EVENTS** goes back to those. With nothing ticked, the camera's events never trigger that sensor.
+- When the camera reports when motion stops, the page says so and offers **USE THE CAMERA'S STOP EVENTS**; see [below](#when-motion-ends).
+- **Event log** holds every event as it came, with its data and what it **Would trigger**. **All**, **Motion**, **Doorbell** and **Other** filter it; **Hide repeats** hides events that say the same again; **PAUSE** holds it still and **CLEAR** empties it. **ASK FOR CURRENT STATES** asks the camera for the state of each event, where it supports that.
+- Listening stops after 5 minutes; **LISTEN AGAIN** starts it again. **DONE** goes back to the tab.
 
 Some cameras allow very few listeners at a time. For those the page asks first: "This camera allows one event listener at a time. Listening here may interrupt the plugin's own events for about a minute." **LISTEN ANYWAY** or **CANCEL**.
 
-The triggers you pick are saved with the camera when you select SAVE, as rules in `onvif.motion.topics` and `onvif.doorbell.topics`. See the [Config Reference]({{ site.baseurl }}/configuration/#onvif-parameters).
+The events you tick are saved with the camera when you select SAVE, as rules in `onvif.motion.topics` and `onvif.doorbell.topics`. See the [Config Reference]({{ site.baseurl }}/configuration/#onvif-parameters).
 
 #### When Motion Ends
 
@@ -119,10 +122,10 @@ Talking back over ONVIF has not yet been tested on a camera; please report how i
 **Motion never turns on.**
 
 - Check that motion detection is on in the camera's own settings. Choose Events says "Still nothing after 30 seconds" when nothing arrives.
-- Open Choose Events, walk in front of the camera, and pick the event that arrives as the Motion trigger.
+- Open Choose Events, walk in front of the camera, and tick **Motion** on the event that lights up.
 - The log says "The camera offers no ONVIF events, so its own motion detection and doorbell are not used." for a camera without ONVIF events. Use MQTT, HTTP or video analysis for it.
 
-**The doorbell does not ring.** Open Choose Events, press the button, and pick the event that arrives as the Doorbell trigger. A doorbell button wired to the camera often arrives as a digital input.
+**The doorbell does not ring.** Open Choose Events, press the button, and tick **Doorbell** on the event that lights up. A doorbell button wired to the camera often arrives as a digital input.
 
 **Motion stays on too long, or ends too soon.** Choose how motion ends under Motion ends, or change the seconds after the last motion event.
 

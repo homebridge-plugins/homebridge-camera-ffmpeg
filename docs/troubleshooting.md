@@ -87,7 +87,7 @@ A notice that you are seeing a compatibility view is not an error: the browser c
 
 #### When a test button fails
 
-SEND TEST MOTION, RING TEST DOORBELL and SEND TO HOMEKIT reach the running plugin with the saved config:
+SEND TEST MOTION and RING TEST DOORBELL reach the running plugin with the saved config:
 
 - "Turn on Events over HTTP in Plugin Settings, save and restart to test from here." The plugin has neither its HTTP server nor an MQTT broker the page can use.
 - "Save and restart Homebridge first. The running plugin does not know this camera yet." The camera is new, or was renamed, since Homebridge started.

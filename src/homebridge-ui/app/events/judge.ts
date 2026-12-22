@@ -9,7 +9,7 @@ import type { OnvifTopicRule, TopicKind } from '../../../onvif/topics.js'
 import type { ArrivedEvent } from '../../protocol.js'
 
 import { CONTROLS, valueIn } from '../../../config/controls.js'
-import { isPress, judgeEvent } from '../../../onvif/match.js'
+import { isPress, judgeEvent, stateFor, topicMatches } from '../../../onvif/match.js'
 import { autoRules, configuredRules, KNOWN_TOPICS, knownTopic, normalizeTopic } from '../../../onvif/topics.js'
 import { onvifEventsText as t } from '../strings.js'
 
@@ -105,24 +105,68 @@ export function stopTimes(events: ReadonlyArray<ArrivedEvent>, rules: CameraRule
   return times
 }
 
-/** The last time each rule matched, by kind and place. */
-export function lastSeen(events: ReadonlyArray<ArrivedEvent>, rules: CameraRules): Map<string, number> {
-  const seen = new Map<string, number>()
-  for (const event of events) {
-    const verdict = verdictOf(event, rules)
-    if (verdict.motion) {
-      seen.set(`motion ${verdict.motion.rule}`, event.at)
-    }
-    if (verdict.doorbell) {
-      seen.set(`doorbell ${verdict.doorbell.rule}`, event.at)
-    }
-  }
-  return seen
+export type SensorKind = 'motion' | 'doorbell'
+
+/** Whether an event counts for motion or the doorbell, as the camera is in the draft. */
+export function counts(rules: CameraRules, kind: SensorKind, topic: string): boolean {
+  return rules[kind]?.some(rule => topicMatches(rule, topic)) ?? false
 }
 
-/** A rule for the config from an event: its whole topic, and the item its state was read from. */
-export function ruleFrom(event: CameraEventMessage, item?: string): OnvifTopicRule {
-  return { topic: normalizeTopic(event.topic), ...(item && { item }) }
+/**
+ * The kinds of event the page can list, as topics without prefixes: what the camera offers, what
+ * came, and what the config names although the camera does neither, so that it can be taken out.
+ */
+export function listedTopics(rules: CameraRules, offered: ReadonlyArray<string>, seen: Iterable<string>): Array<string> {
+  const topics = new Set([...offered, ...seen].map(normalizeTopic).filter(topic => topic !== ''))
+  for (const [list, auto] of [[rules.motion, rules.autoMotion], [rules.doorbell, rules.autoDoorbell]] as const) {
+    for (const rule of auto ? [] : list ?? []) {
+      if (![...topics].some(topic => topicMatches(rule, topic))) {
+        topics.add(rule.topic)
+      }
+    }
+  }
+  return [...topics]
+}
+
+/** Whether a topic is something the camera detects, rather than a fault of the picture or the camera. */
+export function isDetection(topic: string): boolean {
+  const known = knownTopic(topic)
+  return known !== undefined && (known.kind !== 'other' || (/^(?:RuleEngine|Device\/Trigger)\//.test(known.topic) && !known.topic.includes('Tamper')))
+}
+
+/** A rule for the config that takes one topic: its whole path, and the item that says on or off. */
+function ruleFor(topic: string, event: CameraEventMessage | undefined): OnvifTopicRule {
+  const item = event ? stateFor({ topic }, event).item : knownTopic(topic)?.item
+  return { topic, ...(item && { item }) }
+}
+
+/** What the list knows when an event is picked or taken out. */
+export interface ListedEvents {
+  rules: CameraRules
+  /** The rules as the config has them; undefined for the built-in ones. */
+  picked: ReadonlyArray<OnvifTopicRule> | undefined
+  listed: ReadonlyArray<string>
+  /** The last event of each topic. */
+  latest: ReadonlyMap<string, CameraEventMessage>
+}
+
+/**
+ * The rules after an event is picked or taken out for motion or the doorbell, which say what the
+ * list shows: in place of the built-in rules, each event that counted gets a rule of its own, and
+ * so does each event that a rule for a part of a topic took, when one of them is taken out.
+ */
+export function rulesWith(kind: SensorKind, topic: string, on: boolean, { rules, picked, listed, latest }: ListedEvents): Array<OnvifTopicRule> {
+  const start = picked ?? listed.filter(other => counts(rules, kind, other)).map(other => ruleFor(other, latest.get(other)))
+  if (on) {
+    return start.some(rule => topicMatches(rule, topic)) ? [...start] : [...start, ruleFor(topic, latest.get(topic))]
+  }
+  return start.flatMap((rule) => {
+    if (!topicMatches(rule, topic)) {
+      return [rule]
+    }
+    const others = rule.match === 'contains' ? listed.filter(other => other !== topic && topicMatches(rule, other)) : []
+    return others.map(other => ({ ...ruleFor(other, latest.get(other)), ...(rule.item && { item: rule.item }), ...(rule.source && { source: rule.source }) }))
+  })
 }
 
 /** Whether two events say the same: one topic, source and data. */

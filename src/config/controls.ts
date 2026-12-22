@@ -683,7 +683,10 @@ function isRule(value: unknown): boolean {
     && (value.match === undefined || value.match === 'exact' || value.match === 'contains')
 }
 
-/** The topics of motion or the doorbell, written whole; none means the built-in rules. */
+/**
+ * The topics of motion or the doorbell, written whole. Without the key the plugin uses its built-in
+ * rules; an empty list means that no event counts.
+ */
 function topicRules(kind: 'motion' | 'doorbell'): Control<TopicRules> {
   const path: ConfigPath = ['onvif', kind, 'topics']
   return linkedOnly(owned<TopicRules>({
@@ -692,14 +695,14 @@ function topicRules(kind: 'motion' | 'doorbell'): Control<TopicRules> {
       const value = valueIn(camera, path)
       return Array.isArray(value) ? value as Array<OnvifTopicRule> : undefined
     },
-    write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value === undefined || value.length === 0 ? undefined : value),
+    write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value),
     usable: (camera) => {
       const value = valueIn(camera, path)
       return value === undefined || (Array.isArray(value) && value.every(isRule))
     },
     others: camera => valueIn(camera, path) === undefined
-      ? [[{ topic: kind === 'motion' ? 'VideoSource/MotionAlarm' : 'Device/Trigger/DigitalInput', item: kind === 'motion' ? 'State' : 'LogicalState' }]]
-      : [undefined, [{ topic: 'RuleEngine/MyRuleDetector/PeopleDetect' }]],
+      ? [[{ topic: kind === 'motion' ? 'VideoSource/MotionAlarm' : 'Device/Trigger/DigitalInput', item: kind === 'motion' ? 'State' : 'LogicalState' }], []]
+      : [undefined, [{ topic: 'RuleEngine/MyRuleDetector/PeopleDetect' }], []],
   }))
 }
 

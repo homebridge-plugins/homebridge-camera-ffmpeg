@@ -387,10 +387,10 @@ The `onvif` block of a camera links it to the camera's ONVIF service. The settin
 - `subProfile`: The ONVIF profile of the stream in `subSource`.
 - `ignoreSnapshot`: Leaves out the picture address the camera gives through ONVIF. Without `stillImageSource`, the plugin asks the camera for the picture address of `profile` (or of its main stream) at start-up, in the background, and takes snapshots from it, as from a plain `stillImageSource` URL, once a JPEG came from it, signed in with `username` and `password`; until then, and when the camera gives none, snapshots come from the video. Turn this on for a camera whose picture there is wrong, such as old or too small. (Default: `false`)
 - `events`: Triggers the motion sensor and the doorbell from the camera's ONVIF events. Needs `motion` or `doorbell`. (Default: `false`)
-- `motion.topics`: The events that mean motion, as a list of rules. Leave it out to use the camera's usual motion events.
+- `motion.topics`: The events that mean motion, as a list of rules. Leave it out to use the camera's usual motion events; an empty list takes none.
 - `motion.end`: When motion ends: `auto`, `camera` or `timer`. See [when motion ends]({{ site.baseurl }}/onvif/#when-motion-ends). (Default: `auto`)
 - `motion.hold`: The seconds motion stays on after the last motion event, when that sets the end. (Default: `30`)
-- `doorbell.topics`: The events that mean the doorbell was pressed, as a list of rules. Leave it out to use the camera's usual doorbell events.
+- `doorbell.topics`: The events that mean the doorbell was pressed, as a list of rules. Leave it out to use the camera's usual doorbell events; an empty list takes none.
 
 Each rule in `motion.topics` and `doorbell.topics` has:
 
