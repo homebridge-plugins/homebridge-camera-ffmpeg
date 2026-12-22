@@ -187,6 +187,24 @@ describe('the camera\'s own detection', () => {
     expect(summary()).toEqual([`Cell motion detection${t.useUsual}${t.turnedOn.motion}`, t.sensorOff.doorbell])
   })
 
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['with no key for the sensor', {}, {}],
+    ['with the sensor set off', { doorbell: false }, {}],
+    ['with a rule of its own', {}, { doorbell: { topics: [{ topic: 'Some/Other' }] } }],
+  ])('leaves a camera as it was when the tick that turned a sensor on is taken back, %s', async (_name, sensor, rules) => {
+    const camera: Record<string, unknown> = { ...PORCH, ...sensor, onvif: { ...PORCH.onvif, ...rules } }
+    if (!('doorbell' in sensor)) {
+      delete camera.doorbell
+    }
+    await open('Porch', {}, [{ platform: 'Camera-ffmpeg', cameras: [camera] }])
+    await listen()
+    await page.click(box(t.doorbell, 'Digital input'))
+    expect(page.camera().doorbell).toBe(true)
+    await page.click(box(t.doorbell, 'Digital input'))
+    expect(page.camera()).toEqual(camera)
+    expect(summary()[1]).toBe(t.sensorOff.doorbell)
+  })
+
   it('counts no event once the last one is unticked, until the usual ones are asked for', async () => {
     await open('Porch')
     await listen()

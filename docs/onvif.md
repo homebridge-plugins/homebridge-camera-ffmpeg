@@ -69,7 +69,7 @@ By default the plugin uses the camera's usual events: for motion, the motion ala
 
 - To find the right event, walk in front of the camera, or press its doorbell button: the event that arrives lights up, and shows when it was last seen and whether it is on or off.
 - The camera's usual events are ticked already. Tick others to add them, or untick the ones that should not count. To count only people as motion, tick **Motion** on the person event and untick it on the others.
-- Ticking **Motion** or **Doorbell** turns that sensor on when it was off.
+- Ticking **Motion** or **Doorbell** turns that sensor on when it was off. Taking the tick back turns it off again.
 - **Show more events** lists the rest of what the camera says it can send, such as a dark picture.
 - **What counts now** names the events for each sensor. **Automatic** means the camera's usual events; after you change them, **USE THE USUAL EVENTS** goes back to those. With nothing ticked, the camera's events never trigger that sensor.
 - When the camera reports when motion stops, the page says so and offers **USE THE CAMERA'S STOP EVENTS**; see [below](#when-motion-ends).

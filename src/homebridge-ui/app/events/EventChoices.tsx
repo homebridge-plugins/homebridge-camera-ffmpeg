@@ -1,5 +1,6 @@
 import type { JSX } from 'preact'
 
+import type { TopicRules } from '../../../config/controls.js'
 import type { ArrivedEvent } from '../../protocol.js'
 import type { Store } from '../store.js'
 import type { SensorKind } from './judge.js'
@@ -41,7 +42,8 @@ export function EventChoices({ store, index, offered, seen }: {
 }): JSX.Element {
   const id = useId()
   const [all, setAll] = useState(false)
-  const [turnedOn, setTurnedOn] = useState<Partial<Record<SensorKind, boolean>>>({})
+  // The sensors that a tick here turned on, with the rules they had before.
+  const [turnedOn, setTurnedOn] = useState<Partial<Record<SensorKind, { before: TopicRules }>>>({})
   const order = useRef<Array<string>>([])
   const kept = useRef(new Set<string>())
   const camera = cameraAt(store.draft.value, index)
@@ -73,14 +75,22 @@ export function EventChoices({ store, index, offered, seen }: {
   const usable = (kind: SensorKind): boolean => CONTROLS[TOPICS[kind]].usable(camera) && (sensorOn(kind) || CONTROLS[SENSORS[kind]].usable(camera))
   const tick = (kind: SensorKind, topic: string, on: boolean): void => {
     const latest = new Map([...seen].map(([path, event]) => [path, event.last]))
-    const next = rulesWith(kind, topic, on, { rules, picked: CONTROLS[TOPICS[kind]].read(camera), listed, latest })
-    const off = !sensorOn(kind)
-    store.edit((draft) => {
-      const picked = CONTROLS[TOPICS[kind]].write(draft, index, next)
-      return off ? CONTROLS[SENSORS[kind]].write(picked, index, true) : picked
+    const picked = CONTROLS[TOPICS[kind]].read(camera)
+    const next = rulesWith(kind, topic, on, { rules, picked, listed, latest })
+    const write = (value: TopicRules, sensor?: boolean): void => store.edit((draft) => {
+      const written = CONTROLS[TOPICS[kind]].write(draft, index, value)
+      return sensor === undefined ? written : CONTROLS[SENSORS[kind]].write(written, index, sensor)
     })
-    if (off) {
-      setTurnedOn(kinds => ({ ...kinds, [kind]: true }))
+    const turned = turnedOn[kind]
+    if (!sensorOn(kind)) {
+      write(next, true)
+      setTurnedOn(kinds => ({ ...kinds, [kind]: { before: picked } }))
+    } else if (turned && !on && JSON.stringify(next) === JSON.stringify(turned.before ?? [])) {
+      // Ticked by mistake: the sensor goes off again, and the camera is as it was.
+      write(turned.before, false)
+      setTurnedOn(kinds => ({ ...kinds, [kind]: undefined }))
+    } else {
+      write(next)
     }
   }
 
