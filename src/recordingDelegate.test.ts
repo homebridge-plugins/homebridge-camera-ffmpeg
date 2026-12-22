@@ -459,13 +459,14 @@ describe('a recording that gets nothing from the camera', () => {
   let log: Record<'info' | 'error' | 'warn' | 'debug', ReturnType<typeof vi.fn>>
   let shutdown: () => void
   let delegate: RecordingDelegate
+  let told: Array<string>
 
   /**
    * Stands in for FFmpeg: notes when each run starts and ends, and does what the script says for
    * it: `refuse`, as a camera that takes no connection; `record`, which goes on until it is stopped
    * and then takes 300 ms to leave the camera; `finish`, a recording that ends on its own.
    */
-  function ffmpeg(...runs: Array<'refuse' | 'record' | 'finish' | 'header'>): string {
+  function ffmpeg(...runs: Array<'refuse' | 'record' | 'finish' | 'header' | 'broken'>): string {
     const path = join(dir, 'ffmpeg')
     writeFileSync(path, `#!${execPath}
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
@@ -483,6 +484,9 @@ if (run === 'refuse') {
   process.stderr.write('Error opening input files: Connection refused\\n')
   leave(1)
 } else {
+  if (run === 'broken') {
+    process.stderr.write('[h264 @ 0x1] error while decoding MB 5 20, bytestream -5\\n[h264 @ 0x1] concealing 40 DC, 40 AC, 40 MV errors in P frame\\n')
+  }
   const data = readFileSync(${JSON.stringify(recording)})
   process.stdout.write(run === 'header' ? data.subarray(0, data.indexOf('moof', 0, 'latin1') - 4) : data)
   if (run === 'record') {
@@ -503,6 +507,7 @@ if (run === 'refuse') {
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'camera-ffmpeg-recording-'))
+    told = []
     log = { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() }
   })
 
@@ -514,6 +519,8 @@ if (run === 'refuse') {
   async function create(path: string, videoConfig: Partial<VideoConfig> = {}): Promise<void> {
     const api = { on: (_event: string, listener: () => void) => (shutdown = listener) } as unknown as API
     delegate = new RecordingDelegate(log as unknown as Logger, 'TestCamera', { source: '-i rtsp://camera', audio: true, ...videoConfig }, api, {} as HAP, path)
+    delegate.onRecording = outcome => void told.push(outcome)
+    delegate.onBrokenVideo = () => void told.push('broken')
     await delegate.updateRecordingConfiguration(configuration)
   }
 
@@ -533,6 +540,7 @@ if (run === 'refuse') {
     expect(Buffer.concat(packets.map(packet => packet.data))).toEqual(readFileSync(recording).subarray(0, Buffer.concat(packets.map(packet => packet.data)).length))
     const [first, second] = runs()
     expect(second!.start - first!.end!).toBeGreaterThanOrEqual(1000)
+    expect(told).toEqual(['recorded'])
     expect(log.info).toHaveBeenCalledWith('HKSV: The recording got no video from the camera. Trying once more.', 'TestCamera')
   })
 
@@ -541,6 +549,7 @@ if (run === 'refuse') {
     expect((await collect(1)).map(packet => packet.isLast)).toEqual([true])
     expect(runs()).toHaveLength(2)
     expect(log.error).toHaveBeenCalledWith('HKSV: The recording got no video from the camera a second time, so it is empty.', 'TestCamera')
+    expect(told).toEqual(['empty'])
   })
 
   it('does not ask again once anything was sent, nor after HomeKit closed it or Homebridge shut down', async () => {
@@ -558,6 +567,12 @@ if (run === 'refuse') {
       await asked
       expect(runs()).toHaveLength(1)
     }
+  })
+
+  it('tells once that the video of a recording arrived broken', async () => {
+    await create(ffmpeg('broken'))
+    await collect(1)
+    expect(told.sort()).toEqual(['broken', 'recorded'])
   })
 
   it('lets the FFmpeg of the recording before it leave the camera first', async () => {

@@ -6,6 +6,7 @@
  *
  * Types and constants only: both sides import this file.
  */
+import type { CameraStatus } from '../cameraStatusTypes.js'
 import type { TalkbackSettings, TalkbackType } from '../config/talkback.js'
 import type { Progress, StreamReport } from '../ffmpeg/probeTypes.js'
 import type { DiscoveredDevice, OnvifFailureKind, OnvifSession, OnvifStep } from '../onvif/client.js'
@@ -53,6 +54,13 @@ export const PREVIEW_PATHS = {
   extend: '/preview/extend',
   stop: '/preview/stop',
 } as const
+
+/** How each camera is doing, as the running plugin last wrote it; no `status` when that is not known. */
+export const CAMERA_STATUS_PATH = '/cameraStatus'
+
+export interface CameraStatusAnswer {
+  status?: { startedAt: string, cameras: Record<string, CameraStatus> }
+}
 
 /** Test Snapshot: the camera's snapshot, taken as the plugin takes it for HomeKit. */
 export const SNAPSHOT_TEST_PATH = '/snapshot/test'

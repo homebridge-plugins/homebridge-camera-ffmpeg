@@ -700,6 +700,30 @@ describe('the camera\'s own snapshot', () => {
     expect(downloads()).toBe(1)
   })
 
+  it('tells where each one the Home app asked for came from, and when none came', async () => {
+    const told = async (snapshots: SnapshotService, request: Partial<SnapshotRequest> = {}): Promise<Array<string | undefined>> => {
+      const kinds: Array<string | undefined> = []
+      snapshots.onAnswer = kind => void kinds.push(kind)
+      await ask(snapshots, { reason: PERIODIC, ...request }).catch(() => {})
+      return kinds
+    }
+    expect(await told(service())).toEqual(['address'])
+    expect(await told(service({ stillImageSource: '-i /tmp/still.jpg' }))).toEqual(['still'])
+    expect(await told(service({ stillImageSource: undefined }))).toEqual(['video'])
+    keyframe = { ...fresh, time: Date.now() }
+    expect(await told(service({ stillImageSource: undefined }))).toEqual(['running'])
+    const posted = service()
+    posted.useSnapshot(JPEG)
+    expect(await told(posted)).toEqual(['posted'])
+    // The Homebridge UI's tiles are not the Home app's, and one whose asker left did not fail.
+    expect(await told(service(), { reason: undefined })).toEqual([])
+    keyframe = undefined
+    vi.spyOn(SnapshotService.prototype as any, 'fromOthers').mockRejectedValueOnce(new Error('Failed to fetch snapshot.')).mockRejectedValueOnce(new SnapshotAbandoned())
+    expect(await told(service({ stillImageSource: undefined }))).toEqual([undefined])
+    expect(await told(service({ stillImageSource: undefined }))).toEqual([])
+    vi.restoreAllMocks()
+  })
+
   it('goes through one FFmpeg for videoFilter, with the filter and the size, reading the picture on stdin', async () => {
     const snapshots = service({ videoFilter: 'hflip' })
     expect((await ask(snapshots)).toString()).toBe(`resize hflip,${scale}`)

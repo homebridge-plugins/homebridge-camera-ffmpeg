@@ -9,8 +9,9 @@ import { killAllFfmpeg } from '../ffmpegRunner.js'
 import { onvifClient } from '../onvif/adapter.js'
 import { searchNetwork } from '../onvif/discovery.js'
 import { ffmpegPathString, getVersion, PLUGIN_NAME } from '../settings.js'
-import { FFMPEG_INFO_PATH, MQTT_TEST_PATH, ONVIF_EVENT, ONVIF_PATHS, PREVIEW_EVENT, PREVIEW_PATHS, SNAPSHOT_TEST_PATH, TEST_TONE_PATH, TRIGGER_TEST_PATH } from './protocol.js'
+import { CAMERA_STATUS_PATH, FFMPEG_INFO_PATH, MQTT_TEST_PATH, ONVIF_EVENT, ONVIF_PATHS, PREVIEW_EVENT, PREVIEW_PATHS, SNAPSHOT_TEST_PATH, TEST_TONE_PATH, TRIGGER_TEST_PATH } from './protocol.js'
 import { cachedAccessories } from './server/cachedAccessories.js'
+import { cameraStatusAnswer } from './server/cameraStatus.js'
 import { FfmpegInfoService } from './server/ffmpegInfo.js'
 import { testMqtt } from './server/mqttTest.js'
 import { OnvifService } from './server/onvif.js'
@@ -61,6 +62,7 @@ class PluginUiServer extends HomebridgePluginUiServer {
     super()
     quietPreviewRequests()
     this.onRequest('/runtime', () => runtimeAnswer(this.homebridgeStoragePath, getVersion()))
+    this.onRequest(CAMERA_STATUS_PATH, () => cameraStatusAnswer(this.homebridgeStoragePath))
     this.onRequest('/cachedAccessories', () => cachedAccessories(this.homebridgeStoragePath, PLUGIN_NAME))
     this.onRequest(PREVIEW_PATHS.start, body => this.previews.start(body))
     this.onRequest(PREVIEW_PATHS.ack, body => this.previews.ack(body))

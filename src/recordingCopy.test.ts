@@ -81,8 +81,8 @@ describe('recordings with recordingCopy', () => {
     mediaContainerConfiguration: { fragmentLength: 4000 },
   } as unknown as CameraRecordingConfiguration
 
-  /** A delegate whose FFmpeg gives the camera's own video as `camera`, and a converted one as the recording. */
-  function create(camera: Buffer, videoConfig: Partial<VideoConfig> = {}) {
+  /** A delegate whose FFmpeg gives the camera's own video as `camera`, and a converted one as `converted`. */
+  function create(camera: Buffer, videoConfig: Partial<VideoConfig> = {}, converted = recording) {
     const log = { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() }
     const delegate = new RecordingDelegate(log as unknown as Logger, 'Cam', { source: '-i rtsp://camera', audio: true, recordingCopy: true, ...videoConfig }, { on: vi.fn() } as unknown as API, {} as HAP, 'ffmpeg')
     const runs: Array<Array<string>> = []
@@ -91,7 +91,7 @@ describe('recordings with recordingCopy', () => {
       runs.push(output)
       return {
         run: { process: { pid: 1 }, running: true, stopping: false, stop: vi.fn(), kill: vi.fn() },
-        generator: parseFragmentedMP4(Readable.from([output.includes('copy') ? camera : recording], { objectMode: false })),
+        generator: parseFragmentedMP4(Readable.from([output.includes('copy') ? camera : converted], { objectMode: false })),
       }
     })
     const record = async (config = configuration): Promise<Buffer> => {
@@ -169,6 +169,20 @@ describe('recordings with recordingCopy', () => {
       }
       expect(how()).toEqual(['copy', 'convert', 'copy', 'convert', 'convert'])
       expect(log.info).toHaveBeenCalledWith(expect.stringContaining('FFmpeg could not record the camera\'s own video twice in a row'), 'Cam')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('ask a camera at most three times: its own video did not fit, and it then gave nothing twice', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const { record, how, log } = create(asH265, {}, Buffer.alloc(0))
+      const recorded = record()
+      await vi.runAllTimersAsync()
+      expect(await recorded).toEqual(Buffer.alloc(0))
+      expect(how()).toEqual(['copy', 'convert', 'convert'])
+      expect(log.error).toHaveBeenCalledTimes(1)
     } finally {
       vi.useRealTimers()
     }

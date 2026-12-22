@@ -22,6 +22,7 @@ import { fileProvenStore } from './automation/motionEnd.js'
 import { OnvifEventSource, wantsOnvifEvents } from './automation/onvifEventSource.js'
 import { cameraLink, defaultDetails, DETAIL_KEYS, detailsFromOnvif, firmwareRevision, sameDetails, settingsDetails, shownDetails } from './cameraDetails.js'
 import { fileDetailsStore, memoryDetailsStore } from './cameraDetailsStore.js'
+import { CameraStatusKeeper } from './cameraStatus.js'
 import { homekitFormOf, modernPlan } from './config/modernForm.js'
 import { talkbackRoute } from './config/talkback.js'
 import { checkCameras } from './config/validate.js'
@@ -192,6 +193,8 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
   private readonly api: API
   private readonly config: FfmpegPlatformConfig
   private readonly cameraConfigs: Map<string, CameraConfig> = new Map()
+  /** How each camera is doing, for the settings page. */
+  private readonly status: CameraStatusKeeper
   private readonly cachedAccessories: Array<PlatformAccessory> = []
   /** Cached accessories whose camera is set up once FFmpeg has said what it can do. */
   private readonly waitingForFfmpeg: Array<{ accessory: PlatformAccessory, cameraConfig: CameraConfig }> = []
@@ -225,6 +228,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     this.log = new Logger(log)
     this.api = api
     this.config = config as FfmpegPlatformConfig
+    this.status = new CameraStatusKeeper(this.api.user?.storagePath?.(), error => this.log.debug(`Could not write the cameras' status: ${error.message}`))
 
     const checked = checkCameras(Array.isArray(this.config.cameras) ? this.config.cameras : [])
     this.config.cameras?.forEach((cameraConfig: CameraConfig, index: number) => {
@@ -284,6 +288,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       for (const timer of [...this.motionTimers.values(), ...this.doorbellTimers.values()]) {
         clearTimeout(timer)
       }
+      this.status.stop()
     })
   }
 
@@ -434,6 +439,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     const modern = homekitFormOf(cameraConfig) === 'modern' ? this.modernCamera(accessory, cameraConfig, motionSensor) : undefined
     if (modern) {
       this.delegates.set(accessory.UUID, modern)
+      modern.snapshots.onAnswer = this.status.camera(cameraConfig.name!).snapshot
       this.publishStreaming(modern, cameraConfig)
     } else {
       const delegate = new StreamingDelegate(this.log, cameraConfig, this.api, this.api.hap, accessory, this.config.videoProcessor, motionSensor)
@@ -442,6 +448,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       this.delegates.set(accessory.UUID, delegate)
 
       this.publishStreaming(delegate, cameraConfig)
+      this.reportStatus(delegate, cameraConfig)
 
       // The prebuffer runs while recording is on in the Home app.
       delegate.recordingDelegate?.startPreBufferIfRecording()
@@ -624,6 +631,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       const doorbellTrigger = accessory.getServiceById(this.api.hap.Service.Switch, 'DoorbellTrigger')
       if (active) {
         doorbell.updateCharacteristic(this.api.hap.Characteristic.ProgrammableSwitchEvent, this.api.hap.Characteristic.ProgrammableSwitchEvent.SINGLE_PRESS)
+        this.status.camera(this.cameraConfigs.get(accessory.UUID)?.name ?? accessory.displayName).doorbell()
         if (doorbellTrigger) {
           doorbellTrigger.updateCharacteristic(this.api.hap.Characteristic.On, true)
           let timeoutConfig = this.cameraConfigs.get(accessory.UUID)?.motionTimeout
@@ -690,8 +698,11 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
         if (motionTrigger) {
           motionTrigger.updateCharacteristic(this.api.hap.Characteristic.On, true)
         }
-        if (!timeout && !held && config?.motionDoorbell) {
-          this.doorbellHandler(accessory, true)
+        if (!timeout && !held) {
+          this.status.camera(config?.name ?? accessory.displayName).motion()
+          if (config?.motionDoorbell) {
+            this.doorbellHandler(accessory, true)
+          }
         }
         if (hold) {
           this.heldMotion.add(accessory.UUID)
@@ -894,6 +905,17 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     }
   }
 
+  /** Has the camera's snapshots, live view and recordings tell the settings page how they go. */
+  private reportStatus(delegate: StreamingDelegate, cameraConfig: CameraConfig): void {
+    const status = this.status.camera(cameraConfig.name!)
+    delegate.snapshots.onAnswer = status.snapshot
+    delegate.onBrokenVideo = status.broken
+    if (delegate.recordingDelegate) {
+      delegate.recordingDelegate.onRecording = status.recording
+      delegate.recordingDelegate.onBrokenVideo = status.broken
+    }
+  }
+
   /**
    * Publishes ON to the camera's streaming topic while it sends video to HomeKit, and OFF after.
    */
@@ -1093,6 +1115,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     })
 
     this.writeRuntimeFacts()
+    this.status.start()
   }
 
   /**
@@ -1136,7 +1159,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       const store = listening.length > 0 ? this.provenStore() : undefined
       for (const { accessory, cameraConfig } of listening) {
         const onDevice = wantsOnvifDetails(cameraConfig) ? (device: Parameters<typeof detailsFromOnvif>[0]) => this.heardDetails(accessory, cameraConfig, device) : undefined
-        const source = new OnvifEventSource({ camera: cameraConfig, events: this.cameraEvents(accessory), client: onvifClient, store: store!, log: this.log, onDevice })
+        const source = new OnvifEventSource({ camera: cameraConfig, events: this.cameraEvents(accessory), client: onvifClient, store: store!, log: this.log, onDevice, onState: this.status.camera(cameraConfig.name!).events })
         this.eventSources.push(source)
         signIns.set(accessory.UUID, source.signedIn)
         source.start()

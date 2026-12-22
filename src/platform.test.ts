@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 
 import { Buffer } from 'node:buffer'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { createServer as netServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -800,6 +800,45 @@ describe('the cameras\' details in the Home app', () => {
     expect(onvifConnect).toHaveBeenCalledTimes(1)
     expect(shown.size).toBe(0)
     shutdown()
+  })
+})
+
+describe('the cameras\' status for the settings page', () => {
+  it('tells of motion, the doorbell and events, and holds no password', async () => {
+    const storage = mkdtempSync(join(tmpdir(), 'camera-ffmpeg-status-'))
+    onTestFinished(() => rmSync(storage, { recursive: true, force: true }))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => void vi.useRealTimers())
+    const camera = {
+      name: 'Front Door',
+      motion: true,
+      motionDoorbell: true,
+      videoConfig: { source: '-i rtsp://admin:S3ntinel@192.0.2.40/live' },
+      onvif: { address: 'http://192.0.2.40/onvif/device_service', username: 'admin', password: 'S3ntinel', events: true },
+    }
+    const api: any = {
+      on: vi.fn(),
+      user: { storagePath: () => storage },
+      hap: {
+        uuid: { generate: () => 'uuid-1' },
+        Service: { MotionSensor, Doorbell, Switch },
+        Characteristic: { MotionDetected: 'MotionDetected', On: 'On', ProgrammableSwitchEvent },
+      },
+    }
+    const platform = new FfmpegPlatform({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as any, { platform: 'Camera-ffmpeg', cameras: [camera] } as any, api)
+    ;(platform as any).cachedAccessories.push(accessory)
+    platform.didFinishLaunching()
+    platform.cameraEvents(accessory as any).reportMotion(true, { hold: true })
+    platform.cameraEvents(accessory as any).reportMotion(true, { hold: true })
+    await vi.waitFor(() => expect((platform as any).status.cameras['Front Door'].events?.state).toBe('lost'))
+    await vi.advanceTimersByTimeAsync(1000)
+    const file = join(storage, 'camera-ffmpeg', 'status.json')
+    await vi.waitFor(() => expect(existsSync(file)).toBe(true))
+    const text = readFileSync(file, 'utf8')
+    expect(JSON.parse(text).cameras).toEqual({ 'Front Door': { motion: expect.any(String), doorbell: expect.any(String), events: { state: 'lost', since: expect.any(String), losses: 1 } } })
+    expect(text).not.toMatch(/S3ntinel|admin|192\.0/)
+    api.on.mock.calls.find(([event]: [string]) => event === 'shutdown')[1]()
+    expect(existsSync(file)).toBe(false)
   })
 })
 

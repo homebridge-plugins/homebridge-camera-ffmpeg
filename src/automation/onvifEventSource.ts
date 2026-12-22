@@ -63,6 +63,8 @@ export interface OnvifEventSourceOptions {
   log: EventSourceLog
   /** Told what the camera says of itself, each time the source signed in. */
   onDevice?: (device: OnvifDeviceInfo) => void
+  /** Told each change of state, for the settings page. */
+  onState?: (state: EventLoopState) => void
 }
 
 export class OnvifEventSource implements EventSource {
@@ -155,6 +157,7 @@ export class OnvifEventSource implements EventSource {
 
   private changed(state: EventLoopState, failure?: OnvifFailure): void {
     const { log, events } = this.options
+    this.options.onState?.(state)
     const password = section(this.options.camera.onvif).password
     const why = failure ? hidePasswords(typeof password === 'string' && password !== '' ? failure.message.split(password).join('••••••') : failure.message, '••••••') : ''
     switch (state) {

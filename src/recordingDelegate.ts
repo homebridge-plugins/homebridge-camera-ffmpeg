@@ -12,6 +12,7 @@ import { Buffer } from 'node:buffer'
 
 import { APIEvent, AudioRecordingCodecType, H264Level, H264Profile } from 'homebridge'
 
+import { saysBroken } from './cameraStatus.js'
 import { knownCapabilities, maxFrameRateOption } from './ffmpeg/capabilities.js'
 import { FfmpegRun } from './ffmpegRunner.js'
 import { PreBuffer } from './prebuffer.js'
@@ -293,6 +294,10 @@ export class RecordingDelegate implements CameraRecordingDelegate {
   private activeFFmpegProcesses = new Map<number, FfmpegRun>()
   /** Called when a recording starts or ends. */
   onRecordingChange?: () => void
+  /** Told of each recording: once it gives video, or when it stayed empty. */
+  onRecording?: (outcome: 'recorded' | 'empty') => void
+  /** Told once for each recording whose video arrives broken. */
+  onBrokenVideo?: () => void
 
   /** Whether a recording is running. */
   get recording(): boolean {
@@ -472,6 +477,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       outcome = yield* this.record(configuration, streamId, copy, signal)
       if (outcome === 'nothing' && !over()) {
         this.log.error('HKSV: The recording got no video from the camera a second time, so it is empty.', this.cameraName)
+        this.onRecording?.('empty')
       }
     }
     if (copy) {
@@ -641,6 +647,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
               sentInit = Date.now()
             }
             initSegment = fragment
+            this.onRecording?.('recorded')
             this.log.debug(`HKSV: Sending initialization segment, size: ${fragment.length}`, this.cameraName)
             yield fragment
           }
@@ -757,6 +764,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       // Terminate any previous process quickly
       this.process?.kill()
 
+      let broken = false
       const run = new FfmpegRun({
         path: ffmpegPath,
         args,
@@ -765,6 +773,10 @@ export class RecordingDelegate implements CameraRecordingDelegate {
         onStderrLine: (line: string) => {
           if (line.includes('error') || line.includes('Error')) {
             this.log.error(`FFmpeg: ${line.trim()}`, this.cameraName)
+          }
+          if (!broken && saysBroken(line)) {
+            broken = true
+            this.onBrokenVideo?.()
           }
         },
       })
