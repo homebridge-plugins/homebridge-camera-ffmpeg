@@ -77,7 +77,7 @@ In the preview, What HomeKit gets shows the converted H.264, unless the camera i
 
 - **Name**: the name the Home app shows. Renaming a camera gives it a new identity in HomeKit, so it has to be added to the Home app again.
 - **Stream address**: **Guided** fields (protocol, host, port, path, user name, password, and **Connect over**), **Paste a URL**, or **FFmpeg options**. An address the fields cannot show stays as FFmpeg options, with the reason, and is saved unchanged; **Start over with guided setup** replaces it.
-- **This camera also has a smaller stream**: the small stream's address, for video motion analysis.
+- **This camera also has a smaller stream**: the small stream's address, for video motion analysis. Nothing is written until its path is entered; for a camera linked to ONVIF, **USE THE CAMERA'S SMALL STREAM** fills the address in.
 - **Shown in the Home app**: manufacturer, model, serial number and firmware version. Empty fields show what a camera linked to ONVIF reports, which the Home app follows, or else the plugin's defaults; a value typed here stays. **USE THE CAMERA'S DETAILS** empties the fields the camera reports. See [ONVIF]({{ site.baseurl }}/onvif/#the-cameras-details-in-the-home-app).
 - The ONVIF panel: **LINK TO ONVIF…**, the camera's profiles, **REFRESH FROM CAMERA** and **UNLINK**. See [ONVIF]({{ site.baseurl }}/onvif/#linking-a-camera).
 - **Set up from**: the camera model the camera was added from, when it was.

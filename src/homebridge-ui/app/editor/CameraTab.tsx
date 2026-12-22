@@ -4,7 +4,7 @@ import type { SourceKey } from '../../../config/controls.js'
 import type { Host } from '../host.js'
 import type { Store } from '../store.js'
 
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect } from 'preact/hooks'
 
 import { cameraAt, CONTROLS, extraInputOptions, loadedFields, valueIn, writeAddress, writeSourceText } from '../../../config/controls.js'
 import { originalAt } from '../../../config/patch.js'
@@ -14,8 +14,8 @@ import { loadRuntime, reportedDetails } from '../facts.js'
 import { Icon } from '../icons.js'
 import { pendingKey } from '../store.js'
 import { modelText, cameraTabText as t } from '../strings.js'
-import { OnvifPanel, UseCameraDetails } from './OnvifPanel.js'
-import { Collapsible, letGo, SettingRow, SwitchRow, TextField } from './rows.js'
+import { OnvifPanel, UseCameraDetails, UseCameraSmallStream } from './OnvifPanel.js'
+import { Collapsible, isHeld, letGo, SettingRow, SwitchRow, TextField } from './rows.js'
 import { asAddress, blankAddress, partLabel, StreamAddress } from './StreamAddress.js'
 
 /** The stream address of one key of a camera, bound to the draft. */
@@ -73,8 +73,10 @@ export function CameraTab({ store, host, index }: { store: Store, host: Host, in
   const { fields } = parseSource(valueIn(camera, ['videoConfig', 'source']))
   const extra = fields ? extraInputOptions(fields) : []
   const reported = reportedDetails(valueIn(camera, ['onvif']))
-  const hasSmall = valueIn(camera, ['videoConfig', 'subSource']) !== undefined
-  const [smallOn, setSmallOn] = useState(hasSmall)
+  const small = valueIn(camera, ['videoConfig', 'subSource'])
+  const hasSmall = small !== undefined
+  // On, but with no address to write yet: another tab may need it, so the switch stays on meanwhile.
+  const smallOn = hasSmall || store.remembered(index, 'camera.small.on') === true
   const template = CONTROLS['camera.template'].read(camera)
 
   return (
@@ -109,14 +111,15 @@ export function CameraTab({ store, host, index }: { store: Store, host: Host, in
       <SwitchRow
         label={t.smallStream}
         hint={t.smallStreamHint}
-        checked={smallOn || hasSmall}
+        checked={smallOn}
         onChange={(on) => {
-          setSmallOn(on)
+          store.remember(index, 'camera.small.on', on || undefined)
           if (!on) {
             letGo(store, index, 'camera.small.')
+            store.remember(index, 'camera.small.address', small)
           }
-          const loaded = valueIn(original, ['videoConfig', 'subSource'])
-          store.edit(next => writeSourceText(next, index, 'subSource', on && typeof loaded === 'string' ? loaded : undefined))
+          const before = store.remembered(index, 'camera.small.address') ?? valueIn(original, ['videoConfig', 'subSource'])
+          store.edit(next => writeSourceText(next, index, 'subSource', on && typeof before === 'string' ? before : undefined))
         }}
       >
         <CameraAddress
@@ -131,6 +134,8 @@ export function CameraTab({ store, host, index }: { store: Store, host: Host, in
             return main ? { ...main, rest: '' } : blankAddress()
           }}
         />
+        {!hasSmall && <UseCameraSmallStream store={store} host={host} index={index} />}
+        {!hasSmall && !isHeld(store, index, 'camera.small.host') && <div class="cf-info-line" role="status">{t.smallStreamPath}</div>}
       </SwitchRow>
       <OnvifPanel store={store} host={host} index={index} />
       <Collapsible title={t.homeApp}>

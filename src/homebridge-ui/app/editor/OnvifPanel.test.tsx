@@ -262,6 +262,28 @@ describe('the ONVIF panel', () => {
     expect(page.root.querySelector('.cf-actions [role="status"]')!.textContent).toBe(t.snapshotSignIn)
   })
 
+  it('offers a linked camera\'s small stream for the smaller stream it has none of yet', async () => {
+    const camera = { ...LINKED, videoConfig: { source: LINKED.videoConfig.source }, onvif: { ...LINKED.onvif, subProfile: undefined } }
+    await open('Front Door', {}, [{ platform: 'Camera-ffmpeg', cameras: [JSON.parse(JSON.stringify(camera)), PLAIN] }])
+    expect(page.button(t.useSmallStream)).toBeUndefined()
+    await page.click(page.field(cameraTabText.smallStream))
+    await page.click(page.button(t.useSmallStream)!)
+    await settle()
+    expect(requests.at(-1)![1]).toMatchObject({ profiles: ['Profile_2'] })
+    expect(page.videoConfig().subSource).toBe('-rtsp_transport tcp -i rtsp://admin:old-pw@192.168.1.21:554/sub')
+    expect(page.camera().onvif).toMatchObject({ profile: 'Profile_1', subProfile: 'Profile_2' })
+    expect(page.button(t.useSmallStream)).toBeUndefined()
+    await page.close()
+
+    // One profile only: there is no smaller stream to offer.
+    await open('Front Door', { [ONVIF_PATHS.connect]: () => ({ ok: true, session: { ...SESSION, profiles: SESSION.profiles.slice(0, 1) }, eventTopics: [] }) }, [{ platform: 'Camera-ffmpeg', cameras: [JSON.parse(JSON.stringify(camera))] }])
+    await page.click(page.field(cameraTabText.smallStream))
+    await page.click(page.button(t.useSmallStream)!)
+    await settle()
+    expect(panel().parentElement!.textContent).toContain(t.noSmallStream)
+    expect(page.store.changed.value).toBe(false)
+  })
+
   it('writes no snapshot address its readers could take for another host than the camera\'s', async () => {
     await open('Front Door', {
       [ONVIF_PATHS.addresses]: (asked: any) => ({ ok: true, streams: Object.fromEntries(asked.profiles.map((token: string) => [token, STREAMS[token as keyof typeof STREAMS]])), snapshot: 'http://192.168.1.21\\@evil.invalid/picture' }),

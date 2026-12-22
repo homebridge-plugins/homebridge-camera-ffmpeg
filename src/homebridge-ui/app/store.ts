@@ -73,9 +73,16 @@ export interface Store {
   /** Notes text a field holds that cannot go into the config, or clears it with undefined. */
   setPending: (index: number, field: string, entry: PendingField | undefined) => void
   /**
+   * What the page remembers of a camera, while it is open, that the config does not say: the value
+   * a choice took out of it, to put back later, or a switch that has nothing to write yet.
+   */
+  remembered: (index: number, field: string) => unknown
+  /** Remembers something of a camera, or forgets it with undefined. */
+  remember: (index: number, field: string, value: unknown) => void
+  /**
    * Applies a change that adds, removes, moves or reverts cameras. `removed` is the place of a
-   * camera that goes, `added` that of one that comes back, so that text pending in the others stays
-   * with them; `cleared` is a camera whose pending text goes.
+   * camera that goes, `added` that of one that comes back, so that text pending in the others and
+   * what is remembered of them stay with them; `cleared` is a camera whose own go.
    */
   editCameras: (change: (draft: ConfigDraft) => ConfigDraft, moved?: { removed?: number, added?: number, cleared?: number }) => void
   /** Puts the draft back to the config as loaded. */
@@ -100,6 +107,29 @@ function asSaved(blocks: unknown): string {
   return JSON.stringify(blocks) ?? ''
 }
 
+/** What is kept by `pendingKey()`, at the cameras' places after some were added or removed. */
+function shiftKeys<T>(kept: ReadonlyMap<string, T>, moved: { removed?: number, added?: number, cleared?: number }): Map<string, T> {
+  const shifted = new Map<string, T>()
+  for (const [key, entry] of kept) {
+    let index = Number(key.slice(0, key.indexOf('/')))
+    const field = key.slice(key.indexOf('/') + 1)
+    if (index === moved.cleared) {
+      continue
+    }
+    if (moved.removed !== undefined) {
+      if (index === moved.removed) {
+        continue
+      }
+      index -= index > moved.removed ? 1 : 0
+    }
+    if (moved.added !== undefined && index >= moved.added) {
+      index += 1
+    }
+    shifted.set(pendingKey(index, field), entry)
+  }
+  return shifted
+}
+
 function topKeys(blocks: unknown): Array<string> {
   const block = Array.isArray(blocks) ? blocks[0] : undefined
   return typeof block === 'object' && block !== null ? Object.keys(block) : []
@@ -110,6 +140,7 @@ export function createStore(host: Host, storage: Storage | undefined = sessionSt
   const offer = signal<Offer | undefined>(undefined)
   const draft = signal(loadConfig([]))
   const pending = signal<ReadonlyMap<string, PendingField>>(new Map())
+  const memory = signal<ReadonlyMap<string, unknown>>(new Map())
   const bridgedNames = signal<Array<string>>([])
   const classicFormOpen = signal(false)
 
@@ -180,6 +211,7 @@ export function createStore(host: Host, storage: Storage | undefined = sessionSt
       batch(() => {
         draft.value = adopted.draft
         pending.value = new Map()
+        memory.value = new Map()
         offer.value = undefined
       })
     }
@@ -354,31 +386,24 @@ export function createStore(host: Host, storage: Storage | undefined = sessionSt
       pending.value = next
       changedNow()
     },
+    remembered: (index, field) => memory.value.get(pendingKey(index, field)),
+    remember: (index, field, value) => {
+      const next = new Map(memory.value)
+      if (value === undefined) {
+        next.delete(pendingKey(index, field))
+      } else {
+        next.set(pendingKey(index, field), value)
+      }
+      memory.value = next
+    },
     editCameras: (change, moved = {}) => {
       const next = change(draft.value)
       if (next === draft.value) {
         return
       }
       batch(() => {
-        const shifted = new Map<string, PendingField>()
-        for (const [key, entry] of pending.value) {
-          let index = Number(key.slice(0, key.indexOf('/')))
-          const field = key.slice(key.indexOf('/') + 1)
-          if (index === moved.cleared) {
-            continue
-          }
-          if (moved.removed !== undefined) {
-            if (index === moved.removed) {
-              continue
-            }
-            index -= index > moved.removed ? 1 : 0
-          }
-          if (moved.added !== undefined && index >= moved.added) {
-            index += 1
-          }
-          shifted.set(pendingKey(index, field), entry)
-        }
-        pending.value = shifted
+        pending.value = shiftKeys(pending.value, moved)
+        memory.value = shiftKeys(memory.value, moved)
         draft.value = next
       })
       changedNow()
@@ -387,6 +412,7 @@ export function createStore(host: Host, storage: Storage | undefined = sessionSt
       batch(() => {
         draft.value = loadConfig(draft.value.original)
         pending.value = new Map()
+        memory.value = new Map()
       })
       changedNow()
     },

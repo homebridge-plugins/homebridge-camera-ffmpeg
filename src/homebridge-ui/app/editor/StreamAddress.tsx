@@ -260,7 +260,8 @@ export function StreamAddress({ value, loaded, template, modes, held, hold, onAd
     )
   }
 
-  const shown = mode === 'raw' || unfinished ? undefined : value ?? (current.host ? serializeSource(current) : undefined)
+  // Only what is in the config: a template's address is nowhere yet.
+  const shown = mode === 'raw' || unfinished ? undefined : value
   return (
     <div class="cf-address">
       <Segmented

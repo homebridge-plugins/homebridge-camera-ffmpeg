@@ -16,7 +16,7 @@ import { originalAt } from '../../../config/patch.js'
 import { hidePasswords } from '../../../config/secrets.js'
 import { parseSource } from '../../../config/sourceParser.js'
 import { stillAddress } from '../../../ffmpeg/stillAddress.js'
-import { atReachedHost, linkOf, pickMain, pickSmall, pinnedSnapshotAddress, profileOfSource, readsStream, refreshedSource, snapshotSource, suggestedName, withNewPassword } from '../../../onvif/streams.js'
+import { atReachedHost, linkOf, pickMain, pickSmall, pinnedSnapshotAddress, profileOfSource, readsStream, refreshedSource, snapshotSource, streamSource, suggestedName, withNewPassword } from '../../../onvif/streams.js'
 import { ONVIF_PATHS } from '../../protocol.js'
 import { rememberDetails, reportedDetails } from '../facts.js'
 import { Icon } from '../icons.js'
@@ -524,6 +524,50 @@ export function UseCameraDetails({ store, host, index }: { store: Store, host: H
       <button type="button" class="btn btn-control cf-button" disabled={reading} onClick={() => void fill()}>{reading ? t.reading : t.useCameraDetails}</button>
       {failure && <span class="cf-info-line cf-warning-line" role="alert">{failure}</span>}
       {done && !failure && <span class="cf-info-line cf-good-line" role="status">{t.followsCamera}</span>}
+    </div>
+  )
+}
+
+/** Use the Camera's Small Stream, for a linked camera without one: the address of its small profile. */
+export function UseCameraSmallStream({ store, host, index }: { store: Store, host: Host, index: number }): JSX.Element | null {
+  const link = linkOf(cameraAt(store.draft.value, index))
+  const [reading, setReading] = useState(false)
+  const [note, setNote] = useState<string>()
+  const mounted = useMounted()
+  if (!link) {
+    return null
+  }
+  const use = async (): Promise<void> => {
+    setReading(true)
+    setNote(undefined)
+    let profile: string | undefined
+    const answer = await readCamera(host, link, (session) => {
+      const known = session.profiles.find(profile => profile.video && profile.token === link.subProfile)?.token
+      profile = known ?? pickSmall(session.profiles, link.profile ?? pickMain(session.profiles))
+      return { profiles: profile ? [profile] : [] }
+    })
+    if (!mounted.current) {
+      return
+    }
+    setReading(false)
+    if (!answer.ok) {
+      setNote(problemText(answer.error, hostOf(link.address)))
+      return
+    }
+    const token = profile
+    const uri = token && answer.streams[token]
+    const reached = uri ? atReachedHost(uri, link.address)?.uri : undefined
+    if (!token || !reached) {
+      setNote(uri ? onvifAddText.unusableStream : t.noSmallStream)
+      return
+    }
+    letGo(store, index, 'camera.small.')
+    store.edit(next => CONTROLS['camera.onvif.subProfile'].write(CONTROLS['advanced.subSource'].write(next, index, streamSource(reached, link.username, link.password)), index, token))
+  }
+  return (
+    <div class="cf-actions">
+      <button type="button" class="btn btn-control cf-button" disabled={reading} onClick={() => void use()}>{reading ? t.reading : t.useSmallStream}</button>
+      {note && <span class="cf-info-line" role="status">{note}</span>}
     </div>
   )
 }

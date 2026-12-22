@@ -187,6 +187,29 @@ describe('the Camera tab', () => {
     expect(source(0, 'subSource')).toBe('-rtsp_transport tcp -i rtsp://admin:hunter2@192.168.1.21:554/stream2')
     await act(() => smallSwitch().click())
     expect(JSON.stringify(store.draft.value.blocks)).toBe(JSON.stringify(CONFIG))
+    // Turned on again, it has the address that was typed.
+    await act(() => smallSwitch().click())
+    expect(source(0, 'subSource')).toBe('-rtsp_transport tcp -i rtsp://admin:hunter2@192.168.1.21:554/stream2')
+  })
+
+  it('says what a smaller stream still needs, and keeps the switch on while another tab shows', async () => {
+    await open('Front Door')
+    const tab = async (name: string): Promise<void> => act(() => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find(tab => tab.textContent === name)!.click())
+    const smallSwitch = (): HTMLInputElement => root.querySelector<HTMLInputElement>('input[role="switch"]')!
+    const results = (): number => root.querySelectorAll('.cf-result').length
+    expect(results()).toBe(1)
+    await act(() => smallSwitch().click())
+    expect(root.textContent).toContain(cameraTabText.smallStreamPath)
+    // No line of what FFmpeg will be given, for an address that is not in the config.
+    expect(results()).toBe(1)
+    expect(store.changed.value).toBe(false)
+
+    await tab('Motion & Doorbell')
+    await tab('Camera')
+    expect(smallSwitch().checked).toBe(true)
+    await type(field(`${cameraTabText.smallStreamAddress}: ${streamText.path}`), '/stream2')
+    expect(root.textContent).not.toContain(cameraTabText.smallStreamPath)
+    expect(results()).toBe(2)
   })
 })
 

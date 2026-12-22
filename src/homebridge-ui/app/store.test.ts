@@ -114,10 +114,13 @@ describe('the draft', () => {
   it('keeps pending text with its camera when another camera goes', async () => {
     await open()
     store.setPending(1, 'name', { text: ' ', problem: 'x', label: 'Name' })
+    store.remember(1, 'camera.small.on', true)
     store.editCameras(draft => removeCamera(draft, 0), { removed: 0 })
     expect([...store.pending.value.keys()]).toEqual(['0/name'])
+    expect(store.remembered(0, 'camera.small.on')).toBe(true)
     store.editCameras(draft => removeCamera(draft, 0), { removed: 0 })
     expect(store.pending.value.size).toBe(0)
+    expect(store.remembered(0, 'camera.small.on')).toBeUndefined()
   })
 
   it('takes a key off the Homebridge UI again after it was added and removed', async () => {
