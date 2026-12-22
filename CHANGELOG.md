@@ -64,6 +64,7 @@ All notable changes to this project will be documented in this file. This projec
 * a message in the log stays on one line, without control characters, so that what a camera sends, such as the names of its events, cannot write lines of its own; and `camera-details.json` leaves out a user name and password typed into the camera's ONVIF address
 * FFmpeg motion detection starts again when it gets no picture from the camera for 30 seconds, longer for a camera whose keyframes are far apart, and the log says so: a camera that stopped sending without closing the connection ended it with no line in the log
 * a recording that starts just after the last one no longer comes out empty: some cameras refuse a new connection while the old one is still closing, and the plugin killed the last recording's FFmpeg before it could say goodbye to the camera. It now gets up to a second to leave, and a recording that still gets no video asks the camera once more, a second later
+* a camera whose video keeps arriving with parts missing, as over a network that loses packets, gets one line in the log after the third such recording or live view when its RTSP stream comes over UDP: it says to choose TCP, which sends lost packets again
 
 ### Documentation
 

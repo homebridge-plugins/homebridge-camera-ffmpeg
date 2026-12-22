@@ -24,6 +24,7 @@ import { cameraLink, defaultDetails, DETAIL_KEYS, detailsFromOnvif, firmwareRevi
 import { fileDetailsStore, memoryDetailsStore } from './cameraDetailsStore.js'
 import { CameraStatusKeeper } from './cameraStatus.js'
 import { homekitFormOf, modernPlan } from './config/modernForm.js'
+import { BROKEN_RUNS, tcpMayHelp } from './config/sourceParser.js'
 import { talkbackRoute } from './config/talkback.js'
 import { checkCameras } from './config/validate.js'
 import { capabilitiesNotice, ffmpegCapabilities, knownCapabilities } from './ffmpeg/capabilities.js'
@@ -909,10 +910,17 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
   private reportStatus(delegate: StreamingDelegate, cameraConfig: CameraConfig): void {
     const status = this.status.camera(cameraConfig.name!)
     delegate.snapshots.onAnswer = status.snapshot
-    delegate.onBrokenVideo = status.broken
+    let runs = 0
+    const broken = (): void => {
+      status.broken()
+      if (++runs === BROKEN_RUNS && tcpMayHelp(cameraConfig.videoConfig?.source)) {
+        this.log.warn(`The camera's video has arrived with parts missing ${BROKEN_RUNS} times, as when the network loses packets. TCP sends those again: choose it for this camera on the settings page, under Video, or put -rtsp_transport tcp before -i in its source.`, cameraConfig.name)
+      }
+    }
+    delegate.onBrokenVideo = broken
     if (delegate.recordingDelegate) {
       delegate.recordingDelegate.onRecording = status.recording
-      delegate.recordingDelegate.onBrokenVideo = status.broken
+      delegate.recordingDelegate.onBrokenVideo = broken
     }
   }
 

@@ -804,6 +804,23 @@ describe('the cameras\' details in the Home app', () => {
 })
 
 describe('the cameras\' status for the settings page', () => {
+  it('suggests TCP once, for a camera on UDP whose video arrives broken three times', () => {
+    for (const [source, suggested] of [['-i rtsp://192.0.2.40/live', true], ['-rtsp_transport tcp -i rtsp://192.0.2.40/live', false]] as const) {
+      const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }
+      const camera = { name: 'Front Door', videoConfig: { source } }
+      const platform = new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras: [camera] } as any, { on: vi.fn(), hap: { uuid: { generate: () => 'uuid-1' } } } as any)
+      const delegate: any = { snapshots: {}, recordingDelegate: {} }
+      ;(platform as any).reportStatus(delegate, camera)
+      delegate.onBrokenVideo()
+      delegate.recordingDelegate.onBrokenVideo()
+      expect(log.warn).not.toHaveBeenCalled()
+      delegate.recordingDelegate.onBrokenVideo()
+      delegate.onBrokenVideo()
+      expect(log.warn.mock.calls.filter(([line]) => line.includes('-rtsp_transport tcp'))).toHaveLength(suggested ? 1 : 0)
+      expect((platform as any).status.cameras['Front Door'].broken.runs).toBe(4)
+    }
+  })
+
   it('tells of motion, the doorbell and events, and holds no password', async () => {
     const storage = mkdtempSync(join(tmpdir(), 'camera-ffmpeg-status-'))
     onTestFinished(() => rmSync(storage, { recursive: true, force: true }))
