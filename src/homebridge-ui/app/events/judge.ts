@@ -10,7 +10,7 @@ import type { ArrivedEvent } from '../../protocol.js'
 
 import { CONTROLS, valueIn } from '../../../config/controls.js'
 import { isPress, judgeEvent, stateFor, topicMatches } from '../../../onvif/match.js'
-import { autoRules, configuredRules, KNOWN_TOPICS, knownTopic, normalizeTopic } from '../../../onvif/topics.js'
+import { autoRules, configuredRules, isStatusTopic, KNOWN_TOPICS, knownTopic, normalizeTopic } from '../../../onvif/topics.js'
 import { onvifEventsText as t } from '../strings.js'
 
 export interface CameraRules {
@@ -131,7 +131,7 @@ export function listedTopics(rules: CameraRules, offered: ReadonlyArray<string>,
 /** Whether a topic is something the camera detects, rather than a fault of the picture or the camera. */
 export function isDetection(topic: string): boolean {
   const known = knownTopic(topic)
-  return known !== undefined && (known.kind !== 'other' || (/^(?:RuleEngine|Device\/Trigger)\//.test(known.topic) && !known.topic.includes('Tamper')))
+  return known !== undefined && !isStatusTopic(topic) && (known.kind !== 'other' || (/^(?:RuleEngine|Device\/Trigger)\//.test(known.topic) && !known.topic.includes('Tamper')))
 }
 
 /** A rule for the config that takes one topic: its whole path, and the item that says on or off. */

@@ -25,6 +25,7 @@ const VISITOR = 'tns1:RuleEngine/MyRuleDetector/Visitor'
 const INPUT = 'tns1:Device/Trigger/DigitalInput'
 const PEOPLE = 'tns1:RuleEngine/MyRuleDetector/PeopleDetect'
 const DARK = 'tns1:VideoSource/ImageTooDark/ImagingService'
+const LOAD = 'tns1:Monitoring/ProcessorUsage'
 
 function event(topic: string, data: Record<string, string>, at: number, operation: 'Changed' | 'Initialized' = 'Changed'): ArrivedEvent {
   return { topic, operation, source: [{ name: 'VideoSourceConfigurationToken', value: 'VideoSource_1' }], data: Object.entries(data).map(([name, value]) => ({ name, value })), at }
@@ -244,6 +245,29 @@ describe('the camera\'s own detection', () => {
     await page.click(box(t.motion, 'Image too dark'))
     expect(Object.keys(choices())).toHaveLength(4)
     expect(page.button(t.showFewer)).toBeUndefined()
+  })
+
+  it('does not offer the camera\'s own state as an event to count, however often it comes', async () => {
+    await open('Porch', { [ONVIF_PATHS.listen]: () => ({ ok: true, state: 'listening', topics: [LOAD, CELL, DARK].map(topic => topic.slice(5)) }) })
+    await listen()
+    await send({ t: 'events', events: [event(LOAD, { Value: '37' }, Date.now()), event(CELL, { IsMotion: 'true' }, Date.now())] })
+    expect(Object.keys(choices())).toEqual(['Cell motion detection'])
+    // Asked for, it comes last and says what it is.
+    await page.click(page.button(t.showMore(2))!)
+    expect(Object.keys(choices())).toEqual(['Cell motion detection', 'Image too dark', 'Processor load'])
+    expect(view().textContent).toContain(t.statusHint)
+    expect(view().querySelector('.cf-event-choice .cf-warning-line')).toBeNull()
+    await page.click(box(t.motion, 'Processor load'))
+    expect(view().querySelector('.cf-event-choice .cf-warning-line')?.textContent).toBe(t.statusHint)
+  })
+
+  it('warns on the tab about the camera\'s own state that counts, and takes it out', async () => {
+    const topics = [{ topic: 'VideoSource/MotionAlarm', item: 'State' }, { topic: 'tns1:Monitoring/ProcessorUsage' }]
+    await open('Porch', {}, [{ platform: 'Camera-ffmpeg', cameras: [{ ...PORCH, onvif: { ...PORCH.onvif, motion: { topics } } }] }])
+    expect(page.root.textContent).toContain(t.statusCounts('Processor load'))
+    await page.click(page.button(t.statusTakeOut)!)
+    expect(onvifOf().motion).toEqual({ topics: [topics[0]] })
+    expect(page.button(t.statusTakeOut)).toBeUndefined()
   })
 
   it('lists and takes out rules written by hand', async () => {

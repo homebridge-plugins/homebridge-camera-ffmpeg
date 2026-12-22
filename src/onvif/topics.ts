@@ -53,7 +53,16 @@ export const KNOWN_TOPICS: ReadonlyArray<KnownTopic> = [
   { topic: 'VideoSource/ImageTooDark', kind: 'other', item: 'State' },
   { topic: 'VideoSource/ImageTooBright', kind: 'other', item: 'State' },
   { topic: 'VideoSource/ImageTooBlurry', kind: 'other', item: 'State' },
+  { topic: 'Monitoring/ProcessorUsage', kind: 'other' },
+  { topic: 'Monitoring/OperatingTime', kind: 'other' },
+  { topic: 'Device/HardwareFailure', kind: 'other' },
 ]
+
+/**
+ * The branches of ONVIF's topics that say how a device is doing, such as its processor load, its
+ * storage or a changed setting: nothing the camera saw or heard. Some cameras send one every minute.
+ */
+const STATUS_BRANCHES = ['Monitoring', 'Device/HardwareFailure', 'Device/OperationMode', 'Device/Trigger/Relay', 'Configuration', 'Media', 'Receiver', 'RecordingConfig', 'RecordingHistory', 'AdvancedSecurity', 'UserAlarm']
 
 /**
  * A topic as the plugin writes and compares it: without the namespace prefix of each part, which
@@ -75,6 +84,12 @@ export function normalizeTopic(topic: string): string {
 export function knownTopic(topic: string): KnownTopic | undefined {
   const path = normalizeTopic(topic)
   return KNOWN_TOPICS.find(known => path === known.topic || path.startsWith(`${known.topic}/`))
+}
+
+/** Whether a topic says how the camera is doing rather than what it sees: no motion, and no press. */
+export function isStatusTopic(topic: string): boolean {
+  const path = normalizeTopic(topic)
+  return STATUS_BRANCHES.some(branch => path === branch || path.startsWith(`${branch}/`))
 }
 
 /** Parts of the topics that mean motion, the more reliable first. */

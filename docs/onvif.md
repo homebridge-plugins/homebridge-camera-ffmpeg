@@ -70,7 +70,7 @@ By default the plugin uses the camera's usual events: for motion, the motion ala
 - To find the right event, walk in front of the camera, or press its doorbell button: the event that arrives lights up, and shows when it was last seen and whether it is on or off.
 - The camera's usual events are ticked already. Tick others to add them, or untick the ones that should not count. To count only people as motion, tick **Motion** on the person event and untick it on the others.
 - Ticking **Motion** or **Doorbell** turns that sensor on when it was off. Taking the tick back turns it off again.
-- **Show more events** lists the rest of what the camera says it can send, such as a dark picture.
+- **Show more events** lists the rest of what the camera says it can send, such as a dark picture. Events about the camera's own state, such as its processor load or a hardware fault, are only there: some cameras send them every minute, so one that counts as motion would start a recording every minute.
 - **What counts now** names the events for each sensor. **Automatic** means the camera's usual events; after you change them, **USE THE USUAL EVENTS** goes back to those. With nothing ticked, the camera's events never trigger that sensor.
 - When the camera reports when motion stops, the page says so and offers **USE THE CAMERA'S STOP EVENTS**; see [below](#when-motion-ends).
 - **Event log** holds every event as it came, with its data and what it **Would trigger**. **All**, **Motion**, **Doorbell** and **Other** filter it; **Hide repeats** hides events that say the same again; **PAUSE** holds it still and **CLEAR** empties it. **ASK FOR CURRENT STATES** asks the camera for the state of each event, where it supports that.
@@ -124,6 +124,8 @@ Talking back over ONVIF has not yet been tested on a camera; please report how i
 - Check that motion detection is on in the camera's own settings. Choose Events says "Still nothing after 30 seconds" when nothing arrives.
 - Open Choose Events, walk in front of the camera, and tick **Motion** on the event that lights up.
 - The log says "The camera offers no ONVIF events, so its own motion detection and doorbell are not used." for a camera without ONVIF events. Use MQTT, HTTP or video analysis for it.
+
+**Motion comes every minute, day and night.** An event about the camera's own state may count as motion, such as `Monitoring/ProcessorUsage`. The Motion & Doorbell tab says so, with **STOP COUNTING IT**, and the log names it when Homebridge starts.
 
 **The doorbell does not ring.** Open Choose Events, press the button, and tick **Doorbell** on the event that lights up. A doorbell button wired to the camera often arrives as a digital input.
 

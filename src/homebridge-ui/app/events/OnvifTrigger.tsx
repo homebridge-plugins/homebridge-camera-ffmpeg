@@ -1,12 +1,13 @@
 import type { JSX } from 'preact'
 
-import type { Control, MotionEndChoice } from '../../../config/controls.js'
+import type { Control, MotionEndChoice, TopicRules } from '../../../config/controls.js'
 import type { Host } from '../host.js'
 import type { Store } from '../store.js'
 
 import { useEffect, useId, useState } from 'preact/hooks'
 
 import { cameraAt, CONTROLS, isLinked, MOTION_ENDS, valueIn } from '../../../config/controls.js'
+import { isStatusTopic } from '../../../onvif/topics.js'
 import { ONVIF_PATHS } from '../../protocol.js'
 import { TextField, wholeNumber } from '../editor/rows.js'
 import { ask } from '../onvifRequests.js'
@@ -53,6 +54,19 @@ export function OnvifTrigger({ store, host, index, onChoose }: { store: Store, h
     return <div class="cf-row-hint">{t.needsLink}</div>
   }
   const edit = <V,>(control: Control<V>, value: V): void => store.edit(next => control.write(next, index, value))
+  /** The events about the camera's own state that count for a sensor, and a way to take them out. */
+  const statusWarning = (control: Control<TopicRules>): JSX.Element | undefined => {
+    const rules = control.read(camera)
+    const wrong = control.usable(camera) ? rules?.filter(rule => isStatusTopic(rule.topic)) ?? [] : []
+    return wrong.length === 0
+      ? undefined
+      : (
+          <div class="cf-info-line cf-warning-line">
+            <span>{t.statusCounts([...new Set(wrong.map(rule => topicName(rule.topic)))].join(', '))}</span>
+            <button type="button" class="btn btn-control cf-button cf-small-button" onClick={() => edit(control, rules!.filter(rule => !wrong.includes(rule)))}>{t.statusTakeOut}</button>
+          </div>
+        )
+  }
 
   return (
     <div class="cf-onvif-trigger">
@@ -73,13 +87,19 @@ export function OnvifTrigger({ store, host, index, onChoose }: { store: Store, h
             {motion && (
               <>
                 <dt>{t.motionTrigger}</dt>
-                <dd>{triggerSummary(CONTROLS['motion.onvif.motionTopics'].read(camera))}</dd>
+                <dd>
+                  {triggerSummary(CONTROLS['motion.onvif.motionTopics'].read(camera))}
+                  {statusWarning(CONTROLS['motion.onvif.motionTopics'])}
+                </dd>
               </>
             )}
             {doorbell && (
               <>
                 <dt>{t.doorbellTrigger}</dt>
-                <dd>{triggerSummary(CONTROLS['motion.onvif.doorbellTopics'].read(camera))}</dd>
+                <dd>
+                  {triggerSummary(CONTROLS['motion.onvif.doorbellTopics'].read(camera))}
+                  {statusWarning(CONTROLS['motion.onvif.doorbellTopics'])}
+                </dd>
               </>
             )}
           </dl>

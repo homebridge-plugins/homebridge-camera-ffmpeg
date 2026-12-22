@@ -4,7 +4,7 @@ import type { OnvifTopicRule } from './topics.js'
 import { describe, expect, it } from 'vitest'
 
 import { isPress, judgeEvent, matchRules, stateFor, topicMatches } from './match.js'
-import { autoRules, configuredRules, knownTopic, normalizeTopic } from './topics.js'
+import { autoRules, configuredRules, isStatusTopic, knownTopic, normalizeTopic } from './topics.js'
 
 function event(topic: string, data: Record<string, string> = {}, extra: Partial<CameraEventMessage> = {}): CameraEventMessage {
   return {
@@ -32,6 +32,21 @@ describe('topics', () => {
     expect(knownTopic('tns1:RuleEngine/CellMotionDetector/Motion')).toMatchObject({ kind: 'motion', item: 'IsMotion' })
     expect(knownTopic('tns1:VideoSource/GlobalSceneChange/ImagingService')).toMatchObject({ kind: 'other', item: 'State' })
     expect(knownTopic('tns1:RuleEngine/CellMotionDetectorX')).toBeUndefined()
+  })
+
+  it.each([
+    ['tns1:Monitoring/ProcessorUsage', true],
+    ['tns1:Monitoring/OperatingTime/LastReset', true],
+    ['tns1:Device/HardwareFailure/StorageFailure', true],
+    ['tns1:Device/Trigger/Relay', true],
+    ['tns1:Device/Trigger/DigitalInput', false],
+    ['tns1:VideoSource/MotionAlarm', false],
+    ['tns1:VideoSource/ImageTooDark/ImagingService', false],
+    ['tns1:RuleEngine/LineDetector/Crossed', false],
+    ['tns1:MonitoringX/Motion', false],
+    ['tnsxyz:Vendor/Something', false],
+  ])('tells the camera\'s own state from what it sees: %s', (topic, status) => {
+    expect(isStatusTopic(topic)).toBe(status)
   })
 
   it('reads the rules of the config, with prefixes and all, and drops what is not a rule', () => {

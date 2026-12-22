@@ -426,6 +426,9 @@ export const zhTW: Translation = {
     useStops: '使用攝影機的停止事件',
     usingStops: '動作會在攝影機表示已停止時結束。',
     digitalInputHint: '通常是接在攝影機上的門鈴按鈕。',
+    statusHint: '這是攝影機本身的狀況，不是它看到的事物。有些攝影機每分鐘都會傳送，請不要勾選。',
+    statusCounts: names => `「${names}」是攝影機本身的狀況，不代表鏡頭前有事情發生，而且可能每分鐘都會傳來。`,
+    statusTakeOut: '不再採用',
     peopleHint: '若只想把人當作動作，請在這裡勾選「動作」，並取消其他事件的勾選。',
     topicNames: {
       'VideoSource/MotionAlarm': '動作警報',
@@ -448,6 +451,9 @@ export const zhTW: Translation = {
       'VideoSource/ImageTooDark': '畫面太暗',
       'VideoSource/ImageTooBright': '畫面太亮',
       'VideoSource/ImageTooBlurry': '畫面太模糊',
+      'Monitoring/ProcessorUsage': '處理器負載',
+      'Monitoring/OperatingTime': '運作時間',
+      'Device/HardwareFailure': '硬體故障',
     },
   },
 

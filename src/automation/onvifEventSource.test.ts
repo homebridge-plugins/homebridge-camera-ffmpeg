@@ -162,6 +162,17 @@ describe('the ONVIF event source', () => {
     expect(motion).toEqual([])
   })
 
+  it('warns once about an event of the camera\'s own state that counts as motion, and still counts it', async () => {
+    const device = await fake([ALARM])
+    const { motion, lines } = run({ name: 'Porch', motion: true, onvif: linked(device, { motion: { topics: [{ topic: ALARM }, { topic: 'tns1:Monitoring/ProcessorUsage' }] }, doorbell: { topics: [{ topic: 'Monitoring/ProcessorUsage' }] } }) })
+    await vi.waitFor(() => expect(device.pullPoints()).toBe(1))
+    device.emit({ topic: 'Monitoring/ProcessorUsage', data: { Value: '37' } })
+    device.emit({ topic: 'Monitoring/ProcessorUsage', data: { Value: '41' } })
+    await vi.waitFor(() => expect(motion).toEqual([true, true]))
+    // The doorbell is off, so its list says nothing.
+    expect(lines.filter(line => line.startsWith('warn'))).toEqual([expect.stringMatching(/^warn onvif\.motion\.topics counts Monitoring\/ProcessorUsage as motion\. /)])
+  })
+
   it('says once that the camera refused the password, without the password', async () => {
     const device = await fake([CELL])
     const { lines } = run({ name: 'Porch', motion: true, onvif: linked(device, { password: 'wrong-Secret' }) })

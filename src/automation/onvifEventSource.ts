@@ -18,7 +18,7 @@ import type { MotionEndMode, ProvenStore } from './motionEnd.js'
 import { hidePasswords } from '../config/secrets.js'
 import { EventLoop } from '../onvif/eventLoop.js'
 import { isPress, judgeEvent } from '../onvif/match.js'
-import { autoRules, configuredRules } from '../onvif/topics.js'
+import { autoRules, configuredRules, isStatusTopic } from '../onvif/topics.js'
 import { DEFAULT_HOLD_SECONDS, MotionEnd } from './motionEnd.js'
 
 /** The doorbell rings once for presses closer together than this, as a button can bounce. */
@@ -120,7 +120,19 @@ export class OnvifEventSource implements EventSource {
   }
 
   start(): void {
+    this.warnAboutStatus()
     this.loop.start()
+  }
+
+  /** Says once which of the config's events are about the camera's own state, which no one meant to count. */
+  private warnAboutStatus(): void {
+    const { camera, events, log } = this.options
+    for (const kind of ['motion', 'doorbell'] as const) {
+      const topics = camera[kind] === true ? (this.picked[kind] ?? []).filter(rule => isStatusTopic(rule.topic)).map(rule => rule.topic) : []
+      if (topics.length > 0) {
+        log.warn(`onvif.${kind}.topics counts ${[...new Set(topics)].join(' and ')} as ${kind === 'motion' ? 'motion' : 'a press of the doorbell'}. That event says how the camera is doing, not what it sees, and some cameras send it every minute. Take it out on the settings page, under Motion & Doorbell.`, events.name)
+      }
+    }
   }
 
   async stop(): Promise<void> {

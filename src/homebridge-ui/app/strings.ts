@@ -465,6 +465,9 @@ export const onvifEventsText = {
   usingStops: 'Motion ends when the camera says it has stopped.',
   // Under the event they are about.
   digitalInputHint: 'Often a doorbell button wired to the camera.',
+  statusHint: 'How the camera is doing, not something it saw. Some cameras send it every minute, so leave it unticked.',
+  statusCounts: (names: string) => `${names} says how the camera is doing, not that something happened in front of it, and may come every minute.`,
+  statusTakeOut: 'Stop Counting It',
   peopleHint: 'To count only people as motion, tick Motion here and untick it on the others.',
   topicNames: {
     'VideoSource/MotionAlarm': 'Motion alarm',
@@ -487,6 +490,9 @@ export const onvifEventsText = {
     'VideoSource/ImageTooDark': 'Image too dark',
     'VideoSource/ImageTooBright': 'Image too bright',
     'VideoSource/ImageTooBlurry': 'Image too blurry',
+    'Monitoring/ProcessorUsage': 'Processor load',
+    'Monitoring/OperatingTime': 'Operating time',
+    'Device/HardwareFailure': 'Hardware fault',
   } as Record<string, string>,
 } as const
 
