@@ -843,7 +843,8 @@ export const CONTROLS = {
   'motion.analysis': flag(['ffmpegMotionDetection']),
   'motion.sensitivity': number(['ffmpegMotionSensitivity'], [0.05, 0.1], 0.03),
   'motion.switches': flag(['switches']),
-  'motion.timeout': number(['motionTimeout'], [0, 30], 1),
+  // No default here: 1 second and nothing differ for video analysis, which waits 15 seconds between two motions without it.
+  'motion.timeout': number(['motionTimeout'], [0, 30]),
   'motion.motionDoorbell': flag(['motionDoorbell']),
   'motion.onvif.events': linkedOnly(flag(['onvif', 'events'])),
   'motion.onvif.motionTopics': topicRules('motion'),

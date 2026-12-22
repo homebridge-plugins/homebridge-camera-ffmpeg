@@ -202,13 +202,14 @@ export function MotionTab({ store, host, index }: { store: Store, host: Host, in
               onChange={(event) => {
                 letGo(store, index, 'motion.timeout')
                 if (event.currentTarget.checked) {
-                  store.remember(index, 'motion.timeout', timeout.read(camera))
+                  store.remember(index, 'motion.timeout', { seconds: timeout.read(camera) })
                   edit(timeout, 0)
                   return
                 }
                 const original = originalAt(store.draft.value, ['cameras', index])
                 const loaded = original === undefined ? undefined : timeout.read(original as Record<string, unknown>)
-                edit(timeout, store.remembered(index, 'motion.timeout') as number | undefined ?? (loaded || undefined))
+                const before = store.remembered(index, 'motion.timeout') as { seconds?: number } | undefined
+                edit(timeout, before ? before.seconds : loaded || undefined)
               }}
             />
             <label class="form-check-label" for={`${id}-never`}>{t.never}</label>

@@ -325,7 +325,7 @@ export const zhTW: Translation = {
     switchesSwitch: '加入動作與門鈴開關',
     switchesHint: '讓自動化操作或使用者手動觸發動作與門鈴。',
     clearAfter: '動作清除時間',
-    clearAfterHint: '適用於 MQTT、HTTP 與開關。',
+    clearAfterHint: '適用於 MQTT、HTTP、開關與視訊分析。視訊分析在再次回報動作前也會等待這段時間；留空時為 15 秒。「永不」只適用於 MQTT 與 HTTP：選擇後，開關與視訊分析仍會在 1 秒後清除動作。',
     seconds: '秒',
     never: '永不',
     timeoutProblem: '請輸入 1 以上的整數秒數。',

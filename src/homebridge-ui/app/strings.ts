@@ -362,7 +362,7 @@ export const motionTabText = {
   switchesSwitch: 'Add switches for motion and the doorbell',
   switchesHint: 'Lets automations and people trigger motion and the doorbell by hand.',
   clearAfter: 'Clear motion after',
-  clearAfterHint: 'Applies to MQTT, HTTP and switches.',
+  clearAfterHint: 'Applies to MQTT, HTTP, switches and video analysis. Video analysis also waits this long before it reports motion again, or 15 seconds while this is empty. Never is for MQTT and HTTP only: with it, switches and video analysis clear motion after 1 second.',
   seconds: 'seconds',
   never: 'Never',
   timeoutProblem: 'Enter a whole number of seconds from 1 up.',

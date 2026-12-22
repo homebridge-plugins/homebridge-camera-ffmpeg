@@ -52,10 +52,28 @@ describe('the Motion & Doorbell tab', () => {
     await page.click(page.field(t.never))
     await page.click(page.field(t.never))
     expect(page.camera().motionTimeout).toBe(20)
+    await page.type(page.root.querySelector<HTMLInputElement>('input[id$="-timeout"]')!, '')
+    await page.click(page.field(t.never))
+    await page.click(page.field(t.never))
+    expect(page.camera()).not.toHaveProperty('motionTimeout')
     // Never as loaded: there is no time to bring back, so the plugin's own applies.
     await page.open('Garage')
     await page.click(page.field(t.never))
     expect(page.camera(1)).not.toHaveProperty('motionTimeout')
+  })
+
+  it('writes the 1 second the user types, which is not the same as nothing for video analysis', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [CAMERA] }])
+    await page.open('Front Door')
+    await page.tab('Motion & Doorbell')
+    const seconds = (): HTMLInputElement => page.root.querySelector<HTMLInputElement>('input[id$="-timeout"]')!
+    expect(seconds().value).toBe('')
+    expect(seconds().placeholder).toBe('1')
+    await page.type(seconds(), '1')
+    expect(page.camera().motionTimeout).toBe(1)
+    await page.type(seconds(), '')
+    expect(page.camera()).not.toHaveProperty('motionTimeout')
+    expect(page.root.textContent).toContain(t.clearAfterHint)
   })
 
   it('asks for the smaller stream before video analysis', async () => {
