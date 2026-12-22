@@ -27,6 +27,7 @@ All notable changes to this project will be documented in this file. This projec
 * When several of a camera's ONVIF events count as motion, a stop event ends only what it is about, the start of the same event from the same source, and motion ends when the last of them has stopped; the first stop ended it all, on a recorder also for its other channels. An event that has no stop, such as a line crossing, keeps motion on for `onvif.motion.hold` seconds each time also where the camera's stop events end motion; until now motion stayed on for an hour after one, and the camera then lost its place as one that reports stops. Choose Events shows the same under Would trigger.
 * Motion from the camera's own detection ends 10 seconds after the camera's stop event, where stop events end it, and goes on when the camera starts again before: motions close together, as cameras report them while someone walks past, are one HomeKit Secure Video recording instead of several with gaps between them. Each recording gets that much longer. `onvif.motion.join`, on the Motion & Doorbell tab, sets the wait; `0` ends motion at once, as before.
 * When the connection to a camera's ONVIF events fails after it had held for a minute or more, the plugin signs in again after 1 to 2 seconds instead of a minute, during which it heard no motion and no doorbell. A connection that does not hold is tried again after a minute, as before, and a camera that does not answer after 1 second, then twice as long each time up to a minute.
+* HomeKit Secure Video recordings keep the frames of a camera that sends fewer than HomeKit asks for, usually 30 a second, where FFmpeg repeated them to make up the number: converting a camera's 15 frames a second takes about 16 % less CPU. FFmpeg 4.4 and later can; an older one as `videoProcessor` repeats them as before.
 
 ### Features
 
@@ -59,8 +60,8 @@ All notable changes to this project will be documented in this file. This projec
 * a camera's ONVIF events work when the camera names another host for them than the one it was reached at, as one behind NAT or one that does not know its own address does; and the plugin's signed requests for them go to that camera only, whatever host its answer names
 * a camera that answers each request for its ONVIF events at once, again and again, no longer keeps Homebridge busy: after ten such answers in a row the plugin asks once a second, until one takes longer
 * a message in the log stays on one line, without control characters, so that what a camera sends, such as the names of its events, cannot write lines of its own; and `camera-details.json` leaves out a user name and password typed into the camera's ONVIF address
-
 * FFmpeg motion detection starts again when it gets no picture from the camera for 30 seconds, longer for a camera whose keyframes are far apart, and the log says so: a camera that stopped sending without closing the connection ended it with no line in the log
+
 ### Documentation
 
 * troubleshooting explains the start-up line about the FFmpeg that comes with the plugin, and how to install it with npm 12

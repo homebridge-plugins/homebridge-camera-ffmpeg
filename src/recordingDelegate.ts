@@ -12,6 +12,7 @@ import { Buffer } from 'node:buffer'
 
 import { APIEvent, AudioRecordingCodecType, H264Level, H264Profile } from 'homebridge'
 
+import { knownCapabilities, maxFrameRateOption } from './ffmpeg/capabilities.js'
 import { FfmpegRun } from './ffmpegRunner.js'
 import { PreBuffer } from './prebuffer.js'
 import { readInitSegment, silenceForTrack, silenceFragment } from './recordingSilence.js'
@@ -446,7 +447,8 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       '-g', `${fps * keyFrameSeconds}`,
       '-sc_threshold', '0', // Disable scene change detection
       '-force_key_frames', `expr:gte(t,n_forced*${keyFrameSeconds})`,
-      '-r', `${fps}`, // Use configured framerate
+      // At most the frame rate HomeKit selected.
+      maxFrameRateOption(knownCapabilities(this.videoProcessor)), `${fps}`,
     ]
 
     // Get input configuration

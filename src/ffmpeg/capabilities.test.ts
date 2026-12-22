@@ -7,7 +7,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 
 import { killAllFfmpeg, stopAllFfmpeg } from '../ffmpegRunner.js'
 import { snapshotFeed } from './args.js'
-import { capabilitiesNotice, ffmpegCapabilities, forgetCapabilities, knownCapabilities, parseCapabilities, passthroughOption } from './capabilities.js'
+import { capabilitiesNotice, ffmpegCapabilities, forgetCapabilities, knownCapabilities, maxFrameRateOption, parseCapabilities, passthroughOption } from './capabilities.js'
 
 // Real answers of FFmpeg 4.4 (ffmpeg-for-homebridge 0.0.10), 8.0 (2.2.2) and 9.1 (evermeet.cx) to
 // `-hide_banner -h long` and `-hide_banner -h demuxer=sdp`; 9.1 answers the second as 8.0 does.
@@ -21,9 +21,9 @@ const FFMPEG_9_1 = parseCapabilities(fixture('help-long-9.1.txt'), fixture('help
 
 describe('what an FFmpeg can do', () => {
   it('is read from its options', () => {
-    expect(FFMPEG_4_4).toEqual({ fpsMode: false, vsync: true, sdpLocalAddress: false })
-    expect(FFMPEG_8_0).toEqual({ fpsMode: true, vsync: true, sdpLocalAddress: true })
-    expect(FFMPEG_9_1).toEqual({ fpsMode: true, vsync: false, sdpLocalAddress: true })
+    expect(FFMPEG_4_4).toEqual({ fpsMode: false, vsync: true, fpsMax: true, sdpLocalAddress: false })
+    expect(FFMPEG_8_0).toEqual({ fpsMode: true, vsync: true, fpsMax: true, sdpLocalAddress: true })
+    expect(FFMPEG_9_1).toEqual({ fpsMode: true, vsync: false, fpsMax: true, sdpLocalAddress: true })
   })
 
   it('is unknown from an answer that is not FFmpeg\'s, and without the SDP input there is no voice to read', () => {
@@ -44,6 +44,13 @@ describe('what an FFmpeg can do', () => {
     expect(capabilitiesNotice(FFMPEG_8_0)).toBeUndefined()
     expect(capabilitiesNotice(FFMPEG_9_1)).toBeUndefined()
     expect(capabilitiesNotice({})).toBeUndefined()
+  })
+
+  it('holds a recording to a frame rate without repeating frames, where FFmpeg is known to have the option', () => {
+    expect([FFMPEG_4_4, FFMPEG_8_0, FFMPEG_9_1].map(maxFrameRateOption)).toEqual(['-fpsmax', '-fpsmax', '-fpsmax'])
+    // FFmpeg 4.3 and older, and one that has not answered.
+    expect(maxFrameRateOption(parseCapabilities(fixture('help-long-4.4.txt').replace(/^-fpsmax.*\n/m, ''), ''))).toBe('-r')
+    expect(maxFrameRateOption(undefined)).toBe('-r')
   })
 
   it('gives the snapshot feed -vsync in place of -fps_mode, and nothing else changes', () => {
@@ -76,7 +83,7 @@ describe('asking FFmpeg what it can do', () => {
     const ffmpeg = fake()
     expect(knownCapabilities(ffmpeg.path)).toBeUndefined()
     const first = await ffmpegCapabilities(ffmpeg.path)
-    expect(first).toEqual({ fpsMode: false, vsync: true, sdpLocalAddress: false })
+    expect(first).toEqual({ fpsMode: false, vsync: true, fpsMax: true, sdpLocalAddress: false })
     expect(await ffmpegCapabilities(ffmpeg.path)).toBe(first)
     expect(knownCapabilities(ffmpeg.path)).toBe(first)
     expect(ffmpeg.asked()).toBe(2)

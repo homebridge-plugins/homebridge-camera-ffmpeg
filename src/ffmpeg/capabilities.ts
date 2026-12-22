@@ -17,6 +17,8 @@ export interface FfmpegCapabilities {
   fpsMode?: boolean
   /** `-vsync`, which `-fps_mode` replaced, and which FFmpeg 9 no longer has. */
   vsync?: boolean
+  /** `-fpsmax`, which FFmpeg 4.4 brought. */
+  fpsMax?: boolean
   /**
    * `-localaddr` for an SDP input, FFmpeg 5.0 and later: an RTP stream described on stdin is then
    * read on that address only, where it is otherwise read on every address of the computer.
@@ -37,6 +39,7 @@ export function parseCapabilities(longHelp: string, sdpHelp: string): FfmpegCapa
   if (/^-y\s/m.test(longHelp)) {
     capabilities.fpsMode = /^-fps_mode\b/m.test(longHelp)
     capabilities.vsync = /^-vsync\b/m.test(longHelp)
+    capabilities.fpsMax = /^-fpsmax\b/m.test(longHelp)
   }
   if (/^Demuxer sdp\b/m.test(sdpHelp)) {
     capabilities.sdpLocalAddress = /^\s+-localaddr\b/m.test(sdpHelp)
@@ -107,6 +110,15 @@ export function forgetCapabilities(): void {
  */
 export function passthroughOption(capabilities: FfmpegCapabilities | undefined): '-fps_mode' | '-vsync' {
   return capabilities?.fpsMode === false && capabilities.vsync === true ? '-vsync' : '-fps_mode'
+}
+
+/**
+ * The option that holds a recording to a frame rate: `-fpsmax` leaves the frames of a camera that
+ * sends fewer as they are, where `-r` repeats them, each to be converted. `-r` until the FFmpeg in
+ * use has said it has `-fpsmax`, as a recording with an option it does not know would be empty.
+ */
+export function maxFrameRateOption(capabilities: FfmpegCapabilities | undefined): '-fpsmax' | '-r' {
+  return capabilities?.fpsMax ? '-fpsmax' : '-r'
 }
 
 /** The start-up line for an FFmpeg the plugin uses differently than the one that comes with it, if any. */

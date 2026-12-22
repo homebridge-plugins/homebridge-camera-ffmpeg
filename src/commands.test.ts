@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { plannedTiers } from './config/modernForm.js'
 import { talkbackRoute } from './config/talkback.js'
 import { testTone, testToneG711 } from './ffmpeg/args.js'
+import { knownCapabilities } from './ffmpeg/capabilities.js'
 import { previewCommand, previewVideoOutput } from './ffmpeg/preview.js'
 import { FfmpegVoiceRoute } from './modern/speaker.js'
 import { copyTierCommand, FfmpegTierSource } from './modern/tierSource.js'
@@ -61,6 +62,8 @@ vi.mock('node:child_process', () => ({
     return process
   }),
 }))
+// What the FFmpeg can do is unknown unless a test says, as when it has not answered yet.
+vi.mock('./ffmpeg/capabilities.js', async importOriginal => ({ ...(await importOriginal<object>()), knownCapabilities: vi.fn(() => undefined) }))
 vi.mock('pick-port', () => ({ pickPort: vi.fn(async () => 40000) }))
 // This machine's network interfaces: never the address the streams go to, whatever machine runs the tests.
 vi.mock('node:os', async (importOriginal) => {
@@ -382,6 +385,14 @@ describe('recording', () => {
 
   it('from the camera, with audio and a video map', async () => {
     expect(await record({ audio: true, mapvideo: '0:1' })).toMatchSnapshot()
+  })
+
+  it('without repeating the frames of a camera that sends fewer, where the FFmpeg can', async () => {
+    const args = await record({})
+    vi.mocked(knownCapabilities).mockReturnValueOnce({ fpsMax: true })
+    const capped = await record({})
+    expect(args.slice(args.indexOf('-r'), args.indexOf('-r') + 2)).toEqual(['-r', '30'])
+    expect(capped).toEqual(args.map(arg => arg === '-r' ? '-fpsmax' : arg))
   })
 
   it('from the prebuffer', async () => {
