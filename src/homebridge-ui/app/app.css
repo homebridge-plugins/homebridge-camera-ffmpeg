@@ -1406,7 +1406,7 @@ video.cf-preview-canvas {
   color: inherit;
 }
 
-.cf-info-line > span:first-child {
+.cf-info-line:has(> .cf-result) > span:first-child {
   flex-shrink: 0;
 }
 
