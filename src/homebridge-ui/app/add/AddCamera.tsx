@@ -1,7 +1,7 @@
 import type { JSX } from 'preact'
 
 import type { Template } from '../catalog/types.js'
-import type { Held } from '../editor/rows.js'
+import type { HeldPart } from '../editor/StreamAddress.js'
 import type { Host } from '../host.js'
 import type { PlayerOptions } from '../player/client.js'
 import type { Store } from '../store.js'
@@ -78,7 +78,7 @@ function Manual({ store, host, playerOptions, onBack, onCancel, onAdded }: {
   const id = useId()
   const [source, setSource] = useState<string>()
   const [name, setName] = useState('')
-  const [held, setHeld] = useState<ReadonlyMap<string, Held>>(new Map())
+  const [held, setHeld] = useState<ReadonlyMap<string, HeldPart>>(new Map())
   const [tried, setTried] = useState(false)
   const cameras = cameraList(store.draft.value) as ReadonlyArray<Record<string, unknown>>
   const problems = addProblems(cameras, name, source)

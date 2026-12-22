@@ -10,6 +10,7 @@ import type { ReadonlySignal } from '@preact/signals'
 
 import type { ConfigDraft } from '../../config/patch.js'
 import type { SaveProblem } from '../../config/saveCheck.js'
+import type { UrlSource } from '../../config/sourceParser.js'
 import type { CameraRow } from '../../config/summary.js'
 import type { Offer } from './draftStorage.js'
 import type { Host } from './host.js'
@@ -36,6 +37,8 @@ export interface PendingField {
   problem: string
   /** The field's label, for the list of problems. */
   label: string
+  /** For the host of a stream address: the rest of the address, which has no host yet. */
+  address?: UrlSource
 }
 
 /** Something to put right before saving: a camera's setting, or text in one of its fields. */
@@ -258,7 +261,7 @@ export function createStore(host: Host, storage: Storage | undefined = sessionSt
     setPending: (index, field, entry) => {
       const key = pendingKey(index, field)
       const current = pending.value.get(key)
-      if (current === entry || (current && entry && current.text === entry.text && current.problem === entry.problem)) {
+      if (current === entry || (current && entry && current.text === entry.text && current.problem === entry.problem && current.address === entry.address)) {
         return
       }
       const next = new Map(pending.value)

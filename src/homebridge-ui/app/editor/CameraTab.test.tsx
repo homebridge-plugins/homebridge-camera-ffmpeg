@@ -148,6 +148,34 @@ describe('the Camera tab', () => {
     expect(store.problems.value).toEqual([])
   })
 
+  it('keeps the new address, unfinished, while the user looks at another tab', async () => {
+    store.edit(draft => writeSourceText(draft, 1, 'source', '-re -i http://a/video.cgi -i http://a/audio.cgi'))
+    await open('Webcam')
+    await act(() => button(streamText.startOver)!.click())
+    await act(() => root.querySelectorAll<HTMLButtonElement>('.cf-address .cf-confirm button')[1].click())
+    await choose(root.querySelector<HTMLSelectElement>('select[id$="-scheme"]')!, 'http')
+    await type(field(`${cameraTabText.streamAddress}: ${streamText.path}`), '/video.mjpg')
+    await open(editorText.tabs.video)
+    await open(editorText.tabs.camera)
+    expect(field(`${cameraTabText.streamAddress}: ${streamText.path}`).value).toBe('/video.mjpg')
+    expect(store.problems.value).toHaveLength(1)
+    // Going back to the options as they are gives the new address up.
+    await act(() => button(streamText.modes.raw)!.click())
+    expect(store.problems.value).toEqual([])
+    expect(root.querySelector('textarea')!.value).toBe('-re -i http://a/video.cgi -i http://a/audio.cgi')
+  })
+
+  it('takes a small stream for a camera without a main one, whatever is filled in first', async () => {
+    store.edit(draft => writeSourceText(draft, 0, 'source', undefined))
+    await open('Front Door')
+    await act(() => root.querySelector<HTMLInputElement>('input[role="switch"]')!.click())
+    const part = (name: string): HTMLInputElement => field(`${cameraTabText.smallStreamAddress}: ${name}`)
+    await type(part(streamText.path), '/small')
+    expect(part(streamText.path).value).toBe('/small')
+    await type(part(streamText.host), '192.168.1.40')
+    expect(source(0, 'subSource')).toBe('-rtsp_transport tcp -i rtsp://192.168.1.40/small')
+  })
+
   it('adds a smaller stream at the main stream\'s address, and takes it away again', async () => {
     await open('Front Door')
     const smallSwitch = (): HTMLInputElement => root.querySelector<HTMLInputElement>('input[role="switch"]')!

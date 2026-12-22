@@ -61,6 +61,48 @@ describe('adding a camera', () => {
     expect(page.store.changed.value).toBe(false)
   })
 
+  it('keeps what is chosen and typed before the host', async () => {
+    page = await mountPage(CONFIG)
+    await manual()
+    const select = (name: string): HTMLSelectElement => page.root.querySelector<HTMLSelectElement>(`select[id$="-${name}"]`)!
+    await page.choose(select('transport'), 'udp')
+    expect(select('transport').value).toBe('udp')
+    await page.type(addPart(streamText.port), '8554')
+    await page.type(addPart(streamText.path), '/live')
+    await page.type(addPart(streamText.username), 'admin')
+    expect([streamText.port, streamText.path, streamText.username].map(part => addPart(part).value)).toEqual(['8554', '/live', 'admin'])
+    // Text that cannot be a host keeps the rest as well, and so does a look at FFmpeg options.
+    await page.type(addPart(streamText.host), 'my camera')
+    await page.click(page.button(streamText.modes.raw)!)
+    await page.click(page.button(streamText.modes.guided)!)
+    expect(addPart(streamText.path).value).toBe('/live')
+    await page.type(addPart(streamText.host), '192.168.1.22')
+    await page.type(page.field(t.name), 'Driveway')
+    await page.click(page.button(t.add)!)
+    expect(page.videoConfig(1)).toEqual({ source: '-rtsp_transport udp -i rtsp://admin@192.168.1.22:8554/live' })
+  })
+
+  it('takes a URL, or FFmpeg options, in place of an address without a host', async () => {
+    page = await mountPage(CONFIG)
+    await manual()
+    await page.choose(page.root.querySelector<HTMLSelectElement>('select[id$="-scheme"]')!, 'http')
+    expect(page.root.querySelector<HTMLSelectElement>('select[id$="-scheme"]')!.value).toBe('http')
+    await page.click(page.button(streamText.modes.paste)!)
+    await act(() => {
+      const input = page.field(streamText.pasteLabel)
+      input.value = 'http://192.168.1.23/video.mjpg'
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(addPart(streamText.host).value).toBe('192.168.1.23')
+    expect(page.root.querySelector('[aria-invalid]')).toBeNull()
+    await page.type(addPart(streamText.port), 'x')
+    await page.click(page.button(streamText.modes.raw)!)
+    await page.type(page.root.querySelector('textarea')!, '-i http://192.168.1.24/video.mjpg')
+    await page.type(page.field(t.name), 'Driveway')
+    await page.click(page.button(t.add)!)
+    expect(page.videoConfig(1)).toEqual({ source: '-i http://192.168.1.24/video.mjpg' })
+  })
+
   it('makes the plugin\'s block on a fresh install, where the classic form has nothing to show', async () => {
     page = await mountPage([])
     expect(page.root.textContent).toContain(text.noCameras)
