@@ -57,6 +57,7 @@ All notable changes to this project will be documented in this file. This projec
 * live view, snapshots and recordings also leave out `videoFilter` entries that hold only spaces, and take `none` with spaces around it, as in `hflip, none`, however often it is written; FFmpeg refused both. Every other filter is passed on as written, spaces included, which FFmpeg ignores
 * a camera whose answer to an ONVIF request is cut off in the middle, such as when it restarts or its network drops while it answers, no longer leaves the plugin waiting for good: the plugin heard no more motion and no doorbell from it until Homebridge restarted, and logged nothing. It now signs in again, as after any lost connection. An answer made to keep Homebridge busy, which stopped everything else in it for seconds to minutes, is refused, and the most that is read of an answer is 2 MB, from 4
 * a camera's ONVIF events work when the camera names another host for them than the one it was reached at, as one behind NAT or one that does not know its own address does; and the plugin's signed requests for them go to that camera only, whatever host its answer names
+* a camera that answers each request for its ONVIF events at once, again and again, no longer keeps Homebridge busy: after ten such answers in a row the plugin asks once a second, until one takes longer
 
 ### Documentation
 
