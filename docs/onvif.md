@@ -36,7 +36,7 @@ A camera added another way can be linked later, on its **Camera** tab:
 - **LINK TO ONVIF…** asks for the **ONVIF address**, such as `http://192.168.1.21/onvif/device_service`, the **ONVIF username** and the **ONVIF password**.
 - **Main stream profile** and **Small stream profile** say which of the camera's profiles the stream addresses come from.
 - **REFRESH FROM CAMERA** reads the camera again and lists what differs from the settings, such as a new stream address or picture address after the camera's IP address changed, before changing anything: **APPLY CHANGES** or **KEEP AS IT IS**.
-- **UNLINK** removes the link. The stream addresses stay as they are.
+- **UNLINK** removes the link. The stream addresses stay as they are; the camera's own motion detection and doorbell, and snapshots that need the ONVIF address or sign-in, are no longer used. The page asks first. Linking the camera again keeps the events chosen for it, as long as the page is open.
 - When you change the ONVIF password, the page offers to change it in the stream addresses too.
 
 A linked camera can also have the Home app follow its manufacturer, model, serial number and firmware version (**USE THE CAMERA'S DETAILS**, below), and fill in its picture address on the Snapshots tab (**USE THE CAMERA'S ADDRESS**).

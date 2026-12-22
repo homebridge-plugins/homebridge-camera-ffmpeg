@@ -1,5 +1,6 @@
 import type { JSX } from 'preact'
 
+import type { OnvifBlock } from '../../../config/controls.js'
 import type { ConfigDraft } from '../../../config/patch.js'
 import type { OnvifProfile } from '../../../onvif/client.js'
 import type { OnvifLink } from '../../../onvif/streams.js'
@@ -7,6 +8,7 @@ import type { OnvifError } from '../../protocol.js'
 import type { Host } from '../host.js'
 import type { CameraRead } from '../onvifRequests.js'
 import type { Store } from '../store.js'
+import type { Parsed } from './rows.js'
 
 import { useId, useState } from 'preact/hooks'
 
@@ -15,7 +17,7 @@ import { cameraAt, CONTROLS, valueIn } from '../../../config/controls.js'
 import { originalAt } from '../../../config/patch.js'
 import { hidePasswords } from '../../../config/secrets.js'
 import { parseSource } from '../../../config/sourceParser.js'
-import { stillAddress } from '../../../ffmpeg/stillAddress.js'
+import { PLAIN_ADDRESS, stillAddress } from '../../../ffmpeg/stillAddress.js'
 import { atReachedHost, linkOf, pickMain, pickSmall, pinnedSnapshotAddress, profileOfSource, readsStream, refreshedSource, snapshotSource, streamSource, suggestedName, withNewPassword } from '../../../onvif/streams.js'
 import { ONVIF_PATHS } from '../../protocol.js'
 import { rememberDetails, reportedDetails } from '../facts.js'
@@ -154,6 +156,12 @@ export function holdsPassword(camera: unknown, oldPassword: string | undefined, 
     })
 }
 
+/** An empty address would unlink the camera without a word, and one that is no web address reaches none. */
+function checkAddress(text: string): Parsed<string> {
+  const address = text.trim()
+  return address === '' ? { problem: t.addressMissing } : PLAIN_ADDRESS.test(address) ? { value: address } : { problem: t.addressWrong }
+}
+
 function profileLabel(profile: OnvifProfile): string {
   return profile.name && profile.name !== profile.token ? `${profile.name} (${profile.token})` : profile.token
 }
@@ -183,6 +191,20 @@ function Changes({ changes, onApply, onKeep }: { changes: ReadonlyArray<CameraCh
       </div>
     </div>
   )
+}
+
+/**
+ * What a new link keeps of the block the camera had: the events chosen and how motion ends, and
+ * for the same camera linked again, all but its sign-in and profiles, which are asked anew.
+ */
+function keptOfLink(before: OnvifBlock, address: string): Record<string, unknown> {
+  const was = before?.address
+  if (was !== undefined && was !== '' && was !== address) {
+    return {}
+  }
+  const asked = ['address', 'username', 'password', 'profile', 'subProfile']
+  // The classic form writes `events: false` into every camera's block; the device is known by its address.
+  return Object.fromEntries(Object.entries(before ?? {}).filter(([key, value]) => !asked.includes(key) && (key !== 'events' || value === true) && (key !== 'deviceId' || was === address)))
 }
 
 /** Linking a camera that is not linked: where its ONVIF service is, and how to sign in to it. */
@@ -246,11 +268,13 @@ function LinkForm({ store, host, index, onLinked, onCancel }: {
     const profile = profileOfSource(valueIn(now, ['videoConfig', 'source']), reached) ?? pickMain(video)
     const hasSmall = valueIn(now, ['videoConfig', 'subSource']) !== undefined
     const subProfile = profileOfSource(valueIn(now, ['videoConfig', 'subSource']), reached) ?? (hasSmall ? pickSmall(video, profile) : undefined)
+    const before = CONTROLS['camera.onvif.link'].read(now) ?? store.remembered(index, 'camera.onvif.link') as OnvifBlock
     const block = {
       address: checked.address,
       ...(username !== '' && { username, password }),
       ...(profile && { profile }),
       ...(subProfile && { subProfile }),
+      ...keptOfLink(before, checked.address),
     }
     store.edit(next => CONTROLS['camera.onvif.link'].write(next, index, block))
     const camera = cameraAt(store.draft.value, index)
@@ -374,6 +398,7 @@ export function OnvifPanel({ store, host, index }: { store: Store, host: Host, i
 
   const unlink = (): void => {
     letGo(store, index, 'camera.onvif.', 'motion.onvif.')
+    store.remember(index, 'camera.onvif.link', CONTROLS['camera.onvif.link'].read(camera))
     store.edit(next => CONTROLS['camera.onvif.link'].write(next, index, undefined))
   }
 
@@ -384,7 +409,7 @@ export function OnvifPanel({ store, host, index }: { store: Store, host: Host, i
   const name = read
     ? suggestedName(read.session.device)
     : (['manufacturer', 'model'] as const).map(key => CONTROLS[`camera.${key}`].read(camera) || reported?.[key]).filter(Boolean).join(' ')
-  const textRow = (key: 'address' | 'username', label: string, hint?: string): JSX.Element => {
+  const textRow = (key: 'address' | 'username', label: string, hint?: string, parse: (text: string) => Parsed<string> = text => ({ value: text })): JSX.Element => {
     const control = CONTROLS[`camera.onvif.${key}`]
     return (
       <SettingRow label={label} hint={hint} htmlFor={`${id}-${key}`}>
@@ -395,7 +420,7 @@ export function OnvifPanel({ store, host, index }: { store: Store, host: Host, i
           label={label}
           value={control.read(camera)}
           format={text => text}
-          parse={text => ({ value: text })}
+          parse={parse}
           write={text => store.edit(next => control.write(next, index, text))}
           options={{ id: `${id}-${key}`, disabled: !control.usable(camera), mono: key === 'address' }}
         />
@@ -427,7 +452,7 @@ export function OnvifPanel({ store, host, index }: { store: Store, host: Host, i
         <span class="cf-group-title" id={`${id}-title`}>{t.linked}</span>
         <span class="cf-muted">{`${name || onvifAddText.unnamed} \u00B7 ${hostOf(link.address)}`}</span>
       </div>
-      {textRow('address', t.address, t.addressHint)}
+      {textRow('address', t.address, t.addressHint, checkAddress)}
       {textRow('username', t.username)}
       <SettingRow label={t.password} htmlFor={`${id}-password`}>
         <TextField

@@ -163,6 +163,46 @@ describe('the ONVIF panel', () => {
     expect(panel().textContent).toContain(t.link)
   })
 
+  it('holds an address that is empty or none, so that only Unlink unlinks', async () => {
+    await open('Front Door')
+    for (const [text, problem] of [['', t.addressMissing], ['192.168.1.50', t.addressWrong]] as const) {
+      await page.type(page.field(t.address), text)
+      expect(panel().textContent).toContain(problem)
+      expect(panel().textContent).toContain(t.linked)
+      expect([...page.store.pending.value.values()].map(held => held.label)).toEqual([t.address])
+      expect(page.camera().onvif).toEqual(LINKED.onvif)
+    }
+    await page.type(page.field(t.address), ' http://192.168.1.50/onvif/device_service ')
+    expect(page.store.problems.value).toEqual([])
+    expect(page.camera().onvif).toEqual({ ...LINKED.onvif, address: 'http://192.168.1.50/onvif/device_service' })
+  })
+
+  it.each([
+    ['the same camera', '192.168.1.21', { deviceId: 'urn:uuid:1', events: true, motion: { hold: 20 }, doorbell: { topics: [] } }],
+    ['another camera', '192.168.1.50', {}],
+  ])('keeps the events chosen when %s is linked again', async (_, host, kept) => {
+    const chosen = { deviceId: 'urn:uuid:1', events: true, motion: { hold: 20 }, doorbell: { topics: [] } }
+    await open('Front Door', {}, [{ platform: 'Camera-ffmpeg', cameras: [{ ...LINKED, onvif: { ...LINKED.onvif, ...chosen } }] }])
+    await page.click(page.button(t.unlink)!)
+    await page.click([...panel().querySelectorAll<HTMLElement>('.cf-onvif-offer button')][0]!)
+    expect(page.camera()).not.toHaveProperty('onvif')
+    await page.click(page.button(t.link)!)
+    await page.type(inPanel(onvifAddText.host), host)
+    await page.click(page.button(t.linkGo)!)
+    await settle()
+    expect(page.camera().onvif).toMatchObject({ address: `http://${host}/onvif/device_service`, username: 'admin', ...kept })
+    expect(Object.keys(page.camera().onvif as object).sort()).toEqual(['address', 'password', 'username', 'profile', 'subProfile', ...Object.keys(kept)].sort())
+  })
+
+  it('keeps the events of a camera whose link lost its address', async () => {
+    const onvif = { username: 'admin', password: 'x', profile: 'P9', events: true, motion: { end: 'timer' } }
+    await open('Front Door', {}, [{ platform: 'Camera-ffmpeg', cameras: [{ ...LINKED, onvif }] }])
+    await page.click(page.button(t.link)!)
+    await page.click(page.button(t.linkGo)!)
+    await settle()
+    expect(page.camera().onvif).toEqual({ address: ADDRESS, username: 'admin', password: 'old-pw', profile: 'Profile_1', subProfile: 'Profile_2', events: true, motion: { end: 'timer' } })
+  })
+
   it('links a camera from its own address, to the profile its stream already reads', async () => {
     await open('Driveway')
     expect(panel().textContent).toContain(t.notLinkedHint)
