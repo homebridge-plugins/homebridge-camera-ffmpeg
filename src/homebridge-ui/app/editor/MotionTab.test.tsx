@@ -156,6 +156,40 @@ describe('the Motion & Doorbell tab', () => {
     expect(page.store.problems.value).toEqual([])
   })
 
+  it('says On only for a trigger that does something', async () => {
+    const all = { ...CAMERA, switches: true, ffmpegMotionDetection: true, mqtt: { motionTopic: 'front' }, onvif: { address: '192.168.1.21', events: true } }
+    page = await mountPage([{ platform: 'Camera-ffmpeg', porthttp: 8080, cameras: [all] }])
+    await page.open('Front Door')
+    await page.tab('Motion & Doorbell')
+    const states = (): Array<string | null> => [...page.root.querySelectorAll('.cf-collapse-state')].map(state => state.textContent)
+    // Without a sensor nothing in the list has anything to trigger.
+    expect(page.root.textContent).toContain(t.triggersNeedSensor)
+    expect(states()).toEqual([t.needsSensor, t.needsSensor, t.needsSensor, t.needsSensor, t.needsSensor])
+    await page.click(switchFor(t.motion))
+    expect(page.root.textContent).not.toContain(t.triggersNeedSensor)
+    // MQTT has no broker, and video analysis no smaller stream.
+    expect(states()).toEqual([t.on, onvifEventsText.needsSetup, t.on, onvifEventsText.needsSetup, t.on])
+    await page.click(switchFor(t.motion))
+    await page.click(switchFor(t.doorbell))
+    expect(states()).toEqual([t.on, onvifEventsText.needsSetup, t.on, t.needsSensor, t.on])
+  })
+
+  it('rings the doorbell on motion only for a camera that has one', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [{ ...CAMERA, motion: true }] }])
+    await page.open('Front Door')
+    await page.tab('Motion & Doorbell')
+    expect(switchFor(t.motionDoorbell).disabled).toBe(true)
+    expect(page.root.textContent).toContain(t.motionDoorbellNeedsDoorbell)
+    await page.click(switchFor(t.doorbell))
+    await page.click(switchFor(t.motionDoorbell))
+    expect(page.camera().motionDoorbell).toBe(true)
+    expect(page.root.textContent).toContain(t.motionDoorbellHint)
+    // One that is on can always be turned off.
+    await page.click(switchFor(t.doorbell))
+    expect(page.root.textContent).toContain(t.motionDoorbellNeedsDoorbell)
+    expect(switchFor(t.motionDoorbell).disabled).toBe(false)
+  })
+
   it('gives the URLs the plugin\'s HTTP server answers', () => {
     expect(automationUrls({}, 'Front Door', '192.168.1.10')).toBeUndefined()
     expect(automationUrls({ porthttp: 8080 }, 'Front Door', '192.168.1.10')).toEqual({

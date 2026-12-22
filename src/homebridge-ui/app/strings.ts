@@ -216,6 +216,8 @@ export const videoTabText = {
     rotateRight: 'Rotate 90\u00B0 right',
     rotateLeft: 'Rotate 90\u00B0 left',
   } as Record<string, string>,
+  turnNotLive: 'Live view is not turned while the camera\'s video is passed through. Snapshots and recordings are.',
+  convertInstead: 'Convert in Homebridge',
   customFilters: 'Custom filters',
   more: 'More video options',
   encoderOptions: 'Encoder options',
@@ -322,8 +324,11 @@ export const motionTabText = {
   motion: 'Motion sensor',
   doorbell: 'Doorbell',
   triggers: 'What triggers them',
+  triggersNeedSensor: 'Nothing here has an effect until the motion sensor or the doorbell above is on.',
   on: 'On',
   off: 'Off',
+  /** In place of On, for a trigger that has no sensor to turn on. */
+  needsSensor: 'Needs a sensor',
   mqtt: 'MQTT message',
   noBroker: 'No MQTT broker is set for the plugin. Set one in the plugin\'s settings first.',
   mqttGroups: { motion: 'Motion', reset: 'Motion ends', doorbell: 'Doorbell' } as Record<string, string>,
@@ -357,6 +362,7 @@ export const motionTabText = {
   timeoutProblem: 'Enter a whole number of seconds from 1 up.',
   motionDoorbell: 'Also ring the doorbell on motion',
   motionDoorbellHint: 'Makes motion alerts show on Apple TV.',
+  motionDoorbellNeedsDoorbell: 'Needs the doorbell above.',
   more: 'More',
 } as const
 

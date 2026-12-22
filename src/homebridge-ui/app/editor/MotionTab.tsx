@@ -57,6 +57,7 @@ export function MotionTab({ store, host, index }: { store: Store, host: Host, in
     onChange: value => edit(CONTROLS[key], value),
   })
   const motion = CONTROLS['motion.motion'].read(camera)
+  const doorbell = CONTROLS['motion.doorbell'].read(camera)
   const mqttOn = Object.values(MQTT_KEYS).flat().some(key => valueIn(camera, ['mqtt', key]) !== undefined)
   const broker = valueIn(block, ['mqtt'])
   const urls = automationUrls(block, typeof camera.name === 'string' ? camera.name : '', globalThis.location?.hostname || 'localhost')
@@ -89,6 +90,12 @@ export function MotionTab({ store, host, index }: { store: Store, host: Host, in
   }
   const linked = isLinked(camera)
   const onvifOn = linked && CONTROLS['motion.onvif.events'].read(camera)
+  const switches = CONTROLS['motion.switches'].read(camera)
+  const motionDoorbell = CONTROLS['motion.motionDoorbell'].read(camera)
+  const noBroker = broker === undefined || broker === ''
+  // On is only for a trigger that does something: one that has a sensor, and what it needs itself.
+  const state = (on: boolean, sensor = motion || doorbell, ready = true): { on: boolean, label: string } =>
+    ({ on: on && sensor && ready, label: !on ? t.off : !sensor ? t.needsSensor : ready ? t.on : onvifEventsText.needsSetup })
 
   return (
     <div class="cf-rows">
@@ -104,11 +111,12 @@ export function MotionTab({ store, host, index }: { store: Store, host: Host, in
         <SwitchRow label={t.doorbell} {...flag('motion.doorbell')} />
       </div>
       <h6 class="cf-group-title">{t.triggers}</h6>
-      <Collapsible title={onvifEventsText.title} open={onvifOn} state={{ on: onvifOn, label: !linked ? onvifEventsText.needsSetup : onvifOn ? t.on : t.off }}>
+      {!motion && !doorbell && <div class="cf-info-line" role="status">{t.triggersNeedSensor}</div>}
+      <Collapsible title={onvifEventsText.title} open={onvifOn} state={linked ? state(onvifOn) : { on: false, label: onvifEventsText.needsSetup }}>
         <OnvifTrigger store={store} host={host} index={index} onChoose={() => setChoosing(true)} />
       </Collapsible>
-      <Collapsible title={t.mqtt} state={{ on: mqttOn, label: mqttOn ? t.on : t.off }}>
-        {(broker === undefined || broker === '') && <div class="cf-info-line cf-warning-line">{t.noBroker}</div>}
+      <Collapsible title={t.mqtt} state={state(mqttOn, undefined, !noBroker)}>
+        {noBroker && <div class="cf-info-line cf-warning-line">{t.noBroker}</div>}
         {(['motion', 'reset', 'doorbell'] as const).map((group) => {
           const [topic, message, pattern] = MQTT_KEYS[group]
           const name = t.mqttGroups[group]
@@ -125,7 +133,7 @@ export function MotionTab({ store, host, index }: { store: Store, host: Host, in
         })}
         <div class="cf-row-hint">{t.mqttHint}</div>
       </Collapsible>
-      <Collapsible title={t.http} state={{ on: urls !== undefined, label: urls ? t.on : t.off }}>
+      <Collapsible title={t.http} state={state(urls !== undefined)}>
         {urls
           ? (
               <>
@@ -137,7 +145,7 @@ export function MotionTab({ store, host, index }: { store: Store, host: Host, in
             )
           : <div class="cf-row-hint">{t.httpOff}</div>}
       </Collapsible>
-      <Collapsible title={t.analysis} held={isHeld(store, index, 'motion.sensitivity')} state={{ on: analysis, label: analysis ? t.on : t.off }}>
+      <Collapsible title={t.analysis} held={isHeld(store, index, 'motion.sensitivity')} state={state(analysis, motion, hasSmall)}>
         <SwitchRow
           label={t.analysisSwitch}
           hint={!hasSmall ? t.analysisNeedsSmall : !motion ? t.analysisNeedsMotion : t.analysisHint}
@@ -163,7 +171,7 @@ export function MotionTab({ store, host, index }: { store: Store, host: Host, in
           </SettingRow>
         </SwitchRow>
       </Collapsible>
-      <Collapsible title={t.switches} state={{ on: CONTROLS['motion.switches'].read(camera), label: CONTROLS['motion.switches'].read(camera) ? t.on : t.off }}>
+      <Collapsible title={t.switches} state={state(switches)}>
         <SwitchRow label={t.switchesSwitch} hint={t.switchesHint} {...flag('motion.switches')} />
       </Collapsible>
       <hr class="cf-divider" />
@@ -199,7 +207,14 @@ export function MotionTab({ store, host, index }: { store: Store, host: Host, in
           </div>
         </div>
       </SettingRow>
-      {motion && <SwitchRow label={t.motionDoorbell} hint={t.motionDoorbellHint} {...flag('motion.motionDoorbell')} />}
+      {motion && (
+        <SwitchRow
+          label={t.motionDoorbell}
+          hint={doorbell ? t.motionDoorbellHint : t.motionDoorbellNeedsDoorbell}
+          {...flag('motion.motionDoorbell')}
+          disabled={!CONTROLS['motion.motionDoorbell'].usable(camera) || (!motionDoorbell && !doorbell)}
+        />
+      )}
       <TriggerTest host={host} readiness={triggerReadiness(store.draft.value, index)} />
       <Collapsible title={t.more}>
         <SettingRow label={t.streamTopic} hint={t.streamTopicHint} htmlFor={`${id}-streamTopic`}>

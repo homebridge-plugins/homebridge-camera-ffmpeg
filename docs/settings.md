@@ -83,8 +83,8 @@ In the preview, What HomeKit gets shows the converted H.264, unless the camera i
 **Video**
 
 - **How video reaches HomeKit**: **Pass the camera's video through (lightest)**, for cameras that send H.264; **Convert in Homebridge (works with any camera)**; or **Convert with the graphics chip**, with the encoders the FFmpeg in use has, and **Add the graphics chip to the stream address**.
-- **Largest picture**, **Highest frame rate** and **Highest bitrate**, with **Always use these limits** to ignore smaller requests from HomeKit.
-- **Viewers at the same time**, **Turn the picture**, and under **More video options**: encoder options, the video track and the packet size.
+- **Largest picture**, **Highest frame rate** and **Highest bitrate**, with **Always use these limits** to ignore smaller requests from HomeKit. None of them applies while the camera's video is passed through.
+- **Viewers at the same time**, **Turn the picture**, and under **More video options**: encoder options, the video track and the packet size. Passing the video through turns snapshots and recordings only, not live view; the page then offers to convert instead.
 
 **Sound & Microphone** (the Sound tab)
 
@@ -96,7 +96,7 @@ In the preview, What HomeKit gets shows the converted H.264, unless the camera i
 
 **Motion & Doorbell**
 
-Turn on the **Motion sensor** or the **Doorbell**, then choose what triggers them: the camera's own detection through [ONVIF]({{ site.baseurl }}/onvif/), an [MQTT message]({{ site.baseurl }}/automation/mqtt.html), an [HTTP request]({{ site.baseurl }}/automation/http.html), with each camera's URLs ready to copy, [switches in the Home app]({{ site.baseurl }}/automation/switch.html), or video analysis in Homebridge. **Clear motion after** sets when motion from MQTT, HTTP and switches ends, and **Also ring the doorbell on motion** makes motion alerts show on Apple TV.
+Turn on the **Motion sensor** or the **Doorbell**, then choose what triggers them: the camera's own detection through [ONVIF]({{ site.baseurl }}/onvif/), an [MQTT message]({{ site.baseurl }}/automation/mqtt.html), an [HTTP request]({{ site.baseurl }}/automation/http.html), with each camera's URLs ready to copy, [switches in the Home app]({{ site.baseurl }}/automation/switch.html), or video analysis in Homebridge. **Clear motion after** sets when motion from MQTT, HTTP and switches ends, and **Also ring the doorbell on motion**, for a camera with the Doorbell on, makes motion alerts show on Apple TV. Beside each trigger, **On** means that it works: one that has neither sensor to turn on says **Needs a sensor**, and one that lacks something else, such as an MQTT broker, **Needs setup**.
 
 ![The Motion & Doorbell tab]({{ site.baseurl }}/assets/settings-motion.png)
 

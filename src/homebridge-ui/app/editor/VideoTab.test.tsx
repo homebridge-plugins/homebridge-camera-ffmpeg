@@ -142,4 +142,22 @@ describe('the Video tab', () => {
     await page.click(radio(t.copy))
     expect(page.store.problems.value).toEqual([])
   })
+
+  it('says what passing the video through leaves without effect, and offers to convert instead', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [{ name: 'Front Door', videoConfig: { source: SOURCE, vcodec: 'copy' } }] }])
+    await page.open('Front Door')
+    await page.tab('Video')
+    const always = [...page.root.querySelectorAll<HTMLElement>('.cf-row-switch')].find(row => row.textContent?.includes(t.forceMax))!
+    expect(always.querySelector('input')!.disabled).toBe(true)
+    expect(always.textContent).toContain(t.limitsOff)
+    expect(page.root.textContent).not.toContain(t.turnNotLive)
+    await page.choose(select(t.turn), 'rotate180')
+    expect(page.root.textContent).toContain(t.turnNotLive)
+    await page.click(page.button(t.convertInstead)!)
+    // Converting with libx264 is the default, which needs no key.
+    expect(page.videoConfig()).toEqual({ source: SOURCE, videoFilter: 'hflip,vflip' })
+    expect(page.root.textContent).not.toContain(t.turnNotLive)
+    expect(document.activeElement).toBe(select(t.turn))
+    expect(always.querySelector('input')!.disabled).toBe(false)
+  })
 })

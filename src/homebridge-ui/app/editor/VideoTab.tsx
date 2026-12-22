@@ -82,6 +82,8 @@ export function VideoTab({ store, host, index }: { store: Store, host: Host, ind
   const mapvideo = CONTROLS['video.mapvideo'].read(camera)
   const number = (value: number | undefined): string => value === undefined ? '' : String(value)
   const limitsHint = passthrough ? <span class="cf-row-hint">{t.limitsOff}</span> : undefined
+  // Passed-through video takes no filter; the newer form's tiers have a note of their own.
+  const turnNotLive = passthrough && !inModernForm(camera) && turn.usable(camera) && turn.read(camera) !== 'none'
 
   return (
     <div class="cf-rows">
@@ -253,7 +255,7 @@ export function VideoTab({ store, host, index }: { store: Store, host: Host, ind
           </div>
         </div>
       </SettingRow>
-      <SwitchRow label={t.forceMax} hint={t.forceMaxHint} checked={CONTROLS['video.forceMax'].read(camera)} disabled={!CONTROLS['video.forceMax'].usable(camera)} onChange={on => edit(CONTROLS['video.forceMax'], on)} />
+      <SwitchRow label={t.forceMax} hint={passthrough ? t.limitsOff : t.forceMaxHint} checked={CONTROLS['video.forceMax'].read(camera)} disabled={passthrough || !CONTROLS['video.forceMax'].usable(camera)} onChange={on => edit(CONTROLS['video.forceMax'], on)} />
       <SettingRow label={t.maxStreams} htmlFor={`${id}-streams`}>
         <TextField
           store={store}
@@ -281,6 +283,21 @@ export function VideoTab({ store, host, index }: { store: Store, host: Host, ind
                 <span class="cf-muted">{t.customHint}</span>
               </div>
             )}
+        {turnNotLive && (
+          <div class="cf-info-line cf-warning-line" role="status">
+            <span>{t.turnNotLive}</span>
+            <button
+              type="button"
+              class="btn btn-control cf-button cf-small-button"
+              onClick={() => {
+                edit(encoder, 'libx264')
+                document.getElementById(`${id}-turn`)?.focus()
+              }}
+            >
+              {t.convertInstead}
+            </button>
+          </div>
+        )}
       </SettingRow>
       <Collapsible title={t.more} held={isHeld(store, index, 'video.packetSize')}>
         <SettingRow label={t.encoderOptions} htmlFor={`${id}-encoder-options`}>
