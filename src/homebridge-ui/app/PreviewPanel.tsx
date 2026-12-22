@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { PREVIEW_SIMULATIONS } from '../protocol.js'
 import { copyText } from './clipboard.js'
 import { Icon } from './icons.js'
+import { openLong } from './openLong.js'
 import { PreviewPlayer } from './player/client.js'
 import { SILENCE_DB } from './player/sound.js'
 import { copiedBitrate, statRows } from './previewStats.js'
@@ -108,6 +109,7 @@ function CompatNotice({ reason, mode }: { reason: CompatReason, mode: PreviewMod
       <Icon name="info" />
       <div>
         {t[reason]}
+        {reason !== 'slow' && openLong() && ` ${t.openLong}`}
         {mode === 'homekit' && ` ${t.realEncoder}`}
         {' '}
         <button type="button" class="btn btn-link cf-link" aria-expanded={why} onClick={() => setWhy(!why)}>{t.why}</button>

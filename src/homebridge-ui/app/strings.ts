@@ -691,6 +691,8 @@ export const modelText = {
   searchPlaceholder: 'Search by brand or model, e.g. Reolink RLC-810A',
   loading: 'Loading the list of cameras\u2026',
   loadFailed: 'The list of cameras did not load. Search your network, or enter the address yourself.',
+  /** The same, when the page may be past the time its files are served. */
+  loadFailedLong: 'The list of cameras did not load, because this page has been open for more than 30 minutes. Close the settings and open them again, or enter the address yourself.',
   brands: 'Brands',
   columns: { model: 'Model', stream: 'Stream', source: 'Source' },
   anyModel: '(any model)',
@@ -1163,6 +1165,8 @@ export const previewText = {
     h265: 'No decoder for the camera\'s H.265 video could be loaded, so you are seeing a compatibility view (10 pictures a second).',
     load: 'The browser decoder could not be loaded, so you are seeing a compatibility view (10 pictures a second).',
     slow: 'This device cannot decode the video fast enough, so you are seeing a compatibility view (10 pictures a second).',
+    /** After the first two, when the page may be past the time its files are served. */
+    openLong: 'This page has been open for more than 30 minutes: close the settings and open them again to load it.',
     realEncoder: 'The statistics are from the real encoder.',
     why: 'Why?',
     whyText: 'Compatibility view is only used when no decoder for the camera\'s video can be loaded in this browser, for H.264 or H.265, or when this device is too slow to decode.',

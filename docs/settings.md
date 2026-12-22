@@ -63,6 +63,8 @@ When no player can play the camera's video, Homebridge makes the pictures instea
 - "No decoder for the camera's H.265 video could be loaded, so you are seeing a compatibility view (10 pictures a second)."
 - "This device cannot decode the video fast enough, so you are seeing a compatibility view (10 pictures a second)."
 
+The Homebridge UI serves the page its files for 30 minutes after it last asked for one. When a decoder or the list of camera models does not load on a page that has been open for longer, the notice says so: close the settings and open them again. Closing them keeps your unsaved changes as a draft.
+
 The figures beside the picture are still those of the real encoder, and **Why?** explains the notice. The Compatibility view runs a second FFmpeg on the Homebridge computer while it plays.
 
 #### H.265

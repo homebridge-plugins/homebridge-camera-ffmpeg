@@ -289,6 +289,17 @@ describe('the preview panel', () => {
     expect(notice.getAttribute('role')).toBe('status')
     expect(notice.textContent).toBe('No decoder for the camera\'s H.265 video could be loaded, so you are seeing a compatibility view (10 pictures a second). The statistics are from the real encoder. Why?')
     expect(root.querySelector('.cf-preview-bottom')!.textContent).toContain('Compatibility view')
+    // The Homebridge UI no longer serves the decoders to a page open this long.
+    const now = vi.spyOn(Date, 'now').mockReturnValue(performance.timeOrigin + 31 * 60_000)
+    await act(async () => {
+      button('Why?')!.click()
+    })
+    expect(notice.textContent).toContain(`(10 pictures a second). ${previewText.compat.openLong} The statistics`)
+    now.mockRestore()
+    await act(async () => {
+      button('Why?')!.click()
+    })
+    expect(notice.textContent).not.toContain(previewText.compat.openLong)
     await act(async () => {
       button('Why?')!.click()
     })
