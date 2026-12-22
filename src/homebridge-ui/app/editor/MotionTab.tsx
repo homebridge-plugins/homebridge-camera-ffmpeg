@@ -7,7 +7,7 @@ import type { Place } from './rows.js'
 
 import { useId, useState } from 'preact/hooks'
 
-import { cameraAt, CONTROLS, isLinked, MQTT_KEYS, valueIn } from '../../../config/controls.js'
+import { cameraAt, CONTROLS, isLinked, isOn, MQTT_KEYS, valueIn } from '../../../config/controls.js'
 import { originalAt } from '../../../config/patch.js'
 import { copyText } from '../clipboard.js'
 import { EventsView } from '../events/EventsView.js'
@@ -25,7 +25,7 @@ export function automationUrls(block: unknown, name: string, host: string): { mo
   if (port === undefined || port === '' || port === 0) {
     return undefined
   }
-  const address = valueIn(block, ['localhttp']) === true ? 'localhost' : host.includes(':') ? `[${host}]` : host
+  const address = isOn(block, ['localhttp']) ? 'localhost' : host.includes(':') ? `[${host}]` : host
   const token = valueIn(block, ['tokenhttp'])
   const url = (path: string): string => `http://${address}:${String(port)}/${path}?${encodeURIComponent(name)}`
   return { motion: url('motion'), doorbell: url('doorbell'), ...(typeof token === 'string' && token !== '' ? { token } : {}) }

@@ -115,17 +115,26 @@ function owned<V>(control: Control<V>, scope: Scope = inCamera): Control<V> {
   }
 }
 
-/** A switch, off by default. */
-function flag(path: ConfigPath, defaultValue = false, scope: Scope = inCamera): Control<boolean> {
+/** A switch as most of the plugin reads it: any text that is not empty is on, also "false". */
+export function isOn(camera: unknown, path: ConfigPath): boolean {
+  return Boolean(valueIn(camera, path))
+}
+
+/**
+ * A switch, off by default, as the plugin reads it: on for anything but false, 0, nothing and empty
+ * text, or where the plugin is `strict` for true alone. Turned on it writes true, turned off no key.
+ */
+function flag(path: ConfigPath, scope: Scope = inCamera, strict = false): Control<boolean> {
+  const read = (camera: unknown): boolean => strict ? valueIn(camera, path) === true : isOn(camera, path)
   return owned({
     paths: [path],
-    read: (camera) => {
+    read,
+    write: (draft, index, value) => setValue(draft, [...scope(index), ...path], value || undefined),
+    usable: (camera) => {
       const value = valueIn(camera, path)
-      return typeof value === 'boolean' ? value : defaultValue
+      return value === null || typeof value !== 'object'
     },
-    write: (draft, index, value) => setValue(draft, [...scope(index), ...path], value === defaultValue ? undefined : value),
-    usable: camera => ['boolean', 'undefined'].includes(typeof valueIn(camera, path)),
-    others: camera => [!(valueIn(camera, path) ?? defaultValue)],
+    others: camera => [!read(camera)],
   }, scope)
 }
 
@@ -836,7 +845,7 @@ export const CONTROLS = {
   'sound.speakerUsername': speakerSetting(text([...TALKBACK, 'username'], 'talker')),
   'sound.speakerPassword': speakerSetting(text([...TALKBACK, 'password'], 'talk-pass')),
   'sound.speakerChannel': speakerSetting(number([...TALKBACK, 'channel'], [2, 3], 1), ['hikvision']),
-  'sound.speakerHttps': speakerSetting(flag([...TALKBACK, 'https']), ['hikvision']),
+  'sound.speakerHttps': speakerSetting(flag([...TALKBACK, 'https'], inCamera, true), ['hikvision']),
   'motion.motion': flag(['motion']),
   'motion.doorbell': flag(['doorbell']),
   ...mqttControls(),
@@ -846,7 +855,7 @@ export const CONTROLS = {
   // No default here: 1 second and nothing differ for video analysis, which waits 15 seconds between two motions without it.
   'motion.timeout': number(['motionTimeout'], [0, 30]),
   'motion.motionDoorbell': flag(['motionDoorbell']),
-  'motion.onvif.events': linkedOnly(flag(['onvif', 'events'])),
+  'motion.onvif.events': linkedOnly(flag(['onvif', 'events'], inCamera, true)),
   'motion.onvif.motionTopics': topicRules('motion'),
   'motion.onvif.doorbellTopics': topicRules('doorbell'),
   'motion.onvif.end': motionEnd(),
@@ -854,11 +863,11 @@ export const CONTROLS = {
   'motion.onvif.join': linkedOnly(number(['onvif', 'motion', 'join'], [0, 20], 10)),
   'recording.recording': flag(['videoConfig', 'recording']),
   'recording.prebuffer': flag(['videoConfig', 'prebuffer']),
-  'recording.recordingCopy': flag(['videoConfig', 'recordingCopy']),
+  'recording.recordingCopy': flag(['videoConfig', 'recordingCopy'], inCamera, true),
   'recording.homekitForm': homekitForm(),
   'recording.tiers': tiers(),
   'snapshots.still': sourceText('stillImageSource'),
-  'snapshots.ignoreOnvif': linkedOnly(flag(['onvif', 'ignoreSnapshot'])),
+  'snapshots.ignoreOnvif': linkedOnly(flag(['onvif', 'ignoreSnapshot'], inCamera, true)),
   'advanced.debug': flag(['videoConfig', 'debug']),
   'advanced.debugReturn': flag(['videoConfig', 'debugReturn']),
   'advanced.source': sourceText('source'),
@@ -907,11 +916,11 @@ function platformName(): Control<string> {
 export const PLUGIN_CONTROLS = {
   'settings.http': eventsOverHttp(),
   'settings.httpPort': number(['porthttp'], [8080, 18080], undefined, inBlock),
-  'settings.localhttp': flag(['localhttp'], false, inBlock),
+  'settings.localhttp': flag(['localhttp'], inBlock),
   'settings.token': text(['tokenhttp'], 'n3w-t0ken', inBlock),
   'settings.broker': text(['mqtt'], '192.0.2.5', inBlock),
   'settings.mqttPort': number(['portmqtt'], [1884, 8883], MQTT_PORT, inBlock),
-  'settings.mqttTls': flag(['tlsmqtt'], false, inBlock),
+  'settings.mqttTls': flag(['tlsmqtt'], inBlock),
   'settings.mqttUser': text(['usermqtt'], 'homebridge', inBlock),
   'settings.mqttPassword': text(['passmqtt'], 'n3w-pass', inBlock),
   'settings.videoProcessor': text(['videoProcessor'], '/usr/local/bin/ffmpeg', inBlock),

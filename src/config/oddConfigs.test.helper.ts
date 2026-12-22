@@ -11,6 +11,7 @@ export function oddConfigs(): Record<string, unknown> {
     'unknown keys at every level': [{ zeta: 1, platform: 'Camera-ffmpeg', cameras: [{ beta: [1, { c: null }], name: 'A', videoConfig: { source: '-i x', alpha: { deep: true } }, mqtt: { extra: 'y' } }], alpha: 'z' }],
     'a child bridge': [{ name: 'Camera FFmpeg', cameras: [], _bridge: { username: '0E:11:22:33:44:55', port: 51999, name: '' }, platform: 'Camera-ffmpeg' }],
     'numbers written as text': [{ porthttp: '8080', portmqtt: '1883', cameras: [{ name: 'A', motionTimeout: '5', videoConfig: { source: '-i x', maxWidth: '1280', maxFPS: '15', packetSize: '188' } }] }],
+    'switches written as text': [{ localhttp: 'true', cameras: [{ name: 'A', motion: 'true', doorbell: 'false', switches: '', videoConfig: { source: '-i x', audio: 'yes', recording: 1 }, onvif: { address: 'http://camera/onvif/device_service', events: 'true' } }] }],
     'null, false, zero and empty text': [{ mqtt: null, videoProcessor: '', cameras: [{ name: null, motion: null, motionTimeout: 0, videoConfig: { source: '', audio: false, maxBitrate: null, vcodec: '' }, mqtt: null }] }],
     'two cameras with one name': [{ cameras: [{ name: 'A', videoConfig: { source: '-i x' } }, { name: 'A', videoConfig: { source: '-i y' } }] }],
     'a camera without videoConfig': [{ cameras: [{ name: 'A' }, {}] }],

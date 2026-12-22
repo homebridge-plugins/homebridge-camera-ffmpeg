@@ -73,6 +73,23 @@ describe('the Motion & Doorbell tab', () => {
     expect(page.button(toMotion)).toBeUndefined()
   })
 
+  it('shows a switch written as text as the plugin reads it, and lets it be turned', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [{ ...CAMERA, motion: 'true', doorbell: 'false', switches: '' }] }])
+    await page.open('Front Door')
+    await page.tab(editorText.tabs.motion)
+    // Any text is on for the plugin, also "false"; only empty text is off.
+    expect([switchFor(t.motion), switchFor(t.doorbell)].map(input => [input.checked, input.disabled])).toEqual([[true, false], [true, false]])
+    expect(page.root.textContent).not.toContain(t.triggersNeedSensor)
+    await section(t.switches)
+    expect(switchFor(t.switchesSwitch).checked).toBe(false)
+    await page.click(switchFor(t.switchesSwitch))
+    expect(page.camera().switches).toBe(true)
+    await page.click(switchFor(t.doorbell))
+    expect(page.camera()).not.toHaveProperty('doorbell')
+    await page.tab(editorText.tabs.recording)
+    expect(page.root.querySelector('.cf-need')!.classList.contains('cf-need-met')).toBe(true)
+  })
+
   it('brings back the time motion took to clear when Never is taken away', async () => {
     page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [{ ...CAMERA, motionTimeout: 5 }, { ...CAMERA, name: 'Garage', motionTimeout: 0 }] }])
     await page.open('Front Door')

@@ -5,7 +5,7 @@ import type { Host } from '../host.js'
 import type { Store } from '../store.js'
 import type { Place } from './rows.js'
 
-import { cameraAt, CONTROLS, isLinked, MQTT_KEYS, valueIn } from '../../../config/controls.js'
+import { cameraAt, CONTROLS, isLinked, isOn, MQTT_KEYS, valueIn } from '../../../config/controls.js'
 import { homekitFormOf } from '../../../config/modernForm.js'
 import { softwareVideoFilters } from '../../../ffmpeg/videoFilters.js'
 import { Icon } from '../icons.js'
@@ -20,13 +20,13 @@ import { GoTo, Need, SwitchRow } from './rows.js'
 export function hasTrigger(block: unknown, camera: unknown): boolean {
   const mqtt = valueIn(block, ['mqtt']) && [MQTT_KEYS.motion[0], MQTT_KEYS.doorbell[0]].some(key => valueIn(camera, ['mqtt', key]))
   const http = valueIn(block, ['porthttp'])
-  const analysis = valueIn(camera, ['ffmpegMotionDetection']) === true && valueIn(camera, ['videoConfig', 'subSource']) !== undefined
+  const analysis = isOn(camera, ['ffmpegMotionDetection']) && valueIn(camera, ['videoConfig', 'subSource']) !== undefined
   const onvif = isLinked(camera) && valueIn(camera, ['onvif', 'events']) === true
     && ['motion', 'doorbell'].some((kind) => {
       const topics = valueIn(camera, ['onvif', kind, 'topics'])
       return valueIn(camera, [kind]) === true && !(Array.isArray(topics) && topics.length === 0)
     })
-  return Boolean(mqtt || http || analysis || onvif || valueIn(camera, ['switches']) === true)
+  return Boolean(mqtt || http || analysis || onvif || isOn(camera, ['switches']))
 }
 
 /** The Recording tab: HomeKit Secure Video, with what it needs checked as the user goes. */
@@ -46,7 +46,7 @@ export function RecordingTab({ store, host, index, onGo, onCheckStream }: {
   const videoFilter = valueIn(camera, ['videoConfig', 'videoFilter'])
   const filtered = typeof videoFilter === 'string' && softwareVideoFilters(videoFilter) !== ''
   const on = recording.read(camera)
-  const sensor = valueIn(camera, ['motion']) === true || valueIn(camera, ['doorbell']) === true
+  const sensor = isOn(camera, ['motion']) || isOn(camera, ['doorbell'])
   const triggered = hasTrigger(draft.blocks[0], camera)
   const states = { met: t.met, notMet: t.notMet, unknown: t.outside }
   return (

@@ -8,7 +8,7 @@ import type { Place } from './rows.js'
 
 import { useEffect, useId, useRef, useState } from 'preact/hooks'
 
-import { cameraAt, CONTROLS, valueIn } from '../../../config/controls.js'
+import { cameraAt, CONTROLS, isOn, valueIn } from '../../../config/controls.js'
 import { homekitFormOf, modernPlan, plannedTiers, tierAdvice, tiersDiffer, tiersFromStreams } from '../../../config/modernForm.js'
 import { originalAt } from '../../../config/patch.js'
 import { talkbackRoute } from '../../../config/talkback.js'
@@ -290,7 +290,7 @@ function Needs({ camera, hevc, streams, found, made, onGo, onCheckStream }: {
   const states = { met: t.met, notMet: t.notMet, unknown: t.unknown }
   const versions = runningVersions()
   const node = nodeIsRecent(versions.node)
-  const sound = valueIn(camera, ['videoConfig', 'audio']) === true
+  const sound = isOn(camera, ['videoConfig', 'audio'])
   const encoders = knownEncoders()
   const opus = !sound ? true : encoders === undefined ? undefined : encoders.includes('libopus')
   const sensor = valueIn(camera, ['motion']) === true || valueIn(camera, ['doorbell']) === true
