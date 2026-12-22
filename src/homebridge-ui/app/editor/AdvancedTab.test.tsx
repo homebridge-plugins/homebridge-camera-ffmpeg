@@ -4,7 +4,7 @@ import type { Page } from './harness.test.helper.js'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { unknownSettings } from '../../../config/controls.js'
-import { streamText, advancedTabText as t, videoTabText } from '../strings.js'
+import { cameraTabText, streamText, advancedTabText as t, videoTabText } from '../strings.js'
 import { mountPage } from './harness.test.helper.js'
 
 const CAMERA = {
@@ -40,6 +40,18 @@ describe('the Advanced tab', () => {
     await page.tab('Camera')
     expect(page.root.querySelector('textarea')?.value).toBe('-f v4l2 -i /dev/video0')
     expect(page.button(streamText.modes.guided)!.className).toContain('disabled')
+  })
+
+  it('takes the place of text another tab holds back for the same key', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [CAMERA] }])
+    await page.open('Front Door')
+    await page.type(page.field(`${cameraTabText.streamAddress}: ${streamText.port}`), 'x')
+    expect(page.store.problems.value).toHaveLength(1)
+    await page.tab('Advanced')
+    await page.type(page.field(t.fields.videoFilter), '')
+    expect(page.store.problems.value).toHaveLength(1)
+    await page.type(page.field(t.fields.source), '-f v4l2 -i /dev/video0')
+    expect(page.store.problems.value).toEqual([])
   })
 
   it('offers the talk-back log for a camera that talks back through its talkback block', async () => {

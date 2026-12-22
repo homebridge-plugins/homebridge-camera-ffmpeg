@@ -41,6 +41,8 @@ const plural = (count: number, one: string, more: string): string => `${count} $
 export const unsavedText = {
   title: (cameras: number) => cameras === 0 ? 'You have unsaved changes.' : `You have unsaved changes to ${plural(cameras, 'camera', 'cameras')}.`,
   hint: 'Select SAVE to keep them. Closing keeps a draft.',
+  /** While something has to be put right first. */
+  hintFix: 'Closing keeps a draft.',
   review: 'Review',
   discardAll: 'Discard All…',
   confirmDiscard: 'Discard all unsaved changes?',
@@ -60,7 +62,7 @@ export const unsavedText = {
     nameMissing: () => 'A camera has no name.',
     nameDuplicate: (name: string) => `More than one camera is named "${name}".`,
   },
-  fieldProblem: (name: string, problem: string) => `${name}: ${problem}`,
+  fieldProblem: (name: string, label: string, problem: string) => `${name}, ${label}: ${problem}`,
   willBeDeleted: (name: string) => `"${name}" will be deleted when you save.`,
   undo: 'Undo',
 } as const

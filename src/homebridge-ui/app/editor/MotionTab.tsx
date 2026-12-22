@@ -12,7 +12,7 @@ import { EventsView } from '../events/EventsView.js'
 import { OnvifTrigger } from '../events/OnvifTrigger.js'
 import { Icon } from '../icons.js'
 import { editorText, onvifEventsText, motionTabText as t } from '../strings.js'
-import { Collapsible, decimal, SettingRow, SwitchRow, TextField, wholeNumber } from './rows.js'
+import { Collapsible, decimal, isHeld, letGo, SettingRow, SwitchRow, TextField, wholeNumber } from './rows.js'
 import { triggerReadiness, TriggerTest } from './TriggerTest.js'
 
 const MASK = '\u2022\u2022\u2022\u2022\u2022\u2022'
@@ -93,7 +93,14 @@ export function MotionTab({ store, host, index }: { store: Store, host: Host, in
   return (
     <div class="cf-rows">
       <div class="cf-sensors">
-        <SwitchRow label={t.motion} {...flag('motion.motion')} />
+        <SwitchRow
+          label={t.motion}
+          {...flag('motion.motion')}
+          onChange={(on) => {
+            letGo(store, index, 'motion.onvif.hold')
+            edit(CONTROLS['motion.motion'], on)
+          }}
+        />
         <SwitchRow label={t.doorbell} {...flag('motion.doorbell')} />
       </div>
       <h6 class="cf-group-title">{t.triggers}</h6>
@@ -130,11 +137,15 @@ export function MotionTab({ store, host, index }: { store: Store, host: Host, in
             )
           : <div class="cf-row-hint">{t.httpOff}</div>}
       </Collapsible>
-      <Collapsible title={t.analysis} state={{ on: analysis, label: analysis ? t.on : t.off }}>
+      <Collapsible title={t.analysis} held={isHeld(store, index, 'motion.sensitivity')} state={{ on: analysis, label: analysis ? t.on : t.off }}>
         <SwitchRow
           label={t.analysisSwitch}
           hint={!hasSmall ? t.analysisNeedsSmall : !motion ? t.analysisNeedsMotion : t.analysisHint}
           {...flag('motion.analysis')}
+          onChange={(on) => {
+            letGo(store, index, 'motion.sensitivity')
+            edit(CONTROLS['motion.analysis'], on)
+          }}
           disabled={!CONTROLS['motion.analysis'].usable(camera) || (!analysis && (!hasSmall || !motion))}
         >
           <SettingRow label={t.sensitivity} hint={t.sensitivityHint} htmlFor={`${id}-sensitivity`}>
@@ -180,7 +191,7 @@ export function MotionTab({ store, host, index }: { store: Store, host: Host, in
               checked={never}
               disabled={!timeout.usable(camera)}
               onChange={(event) => {
-                store.setPending(index, 'motion.timeout', undefined)
+                letGo(store, index, 'motion.timeout')
                 edit(timeout, event.currentTarget.checked ? 0 : 1)
               }}
             />

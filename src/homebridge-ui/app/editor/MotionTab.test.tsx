@@ -5,7 +5,7 @@ import { act } from 'preact/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { TRIGGER_TEST_PATH } from '../../protocol.js'
-import { settingsText, motionTabText as t, triggerText as tt } from '../strings.js'
+import { onvifEventsText, settingsText, motionTabText as t, triggerText as tt } from '../strings.js'
 import { mountPage } from './harness.test.helper.js'
 import { automationUrls } from './MotionTab.js'
 
@@ -120,6 +120,40 @@ describe('the Motion & Doorbell tab', () => {
       expect((page.button(tt.motion) as HTMLButtonElement).disabled).toBe(true)
       expect(asked).toEqual([])
     })
+  })
+
+  it('keeps a sensitivity that has to be put right in sight, and lets go of it with video analysis', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [{ ...CAMERA, motion: true, ffmpegMotionDetection: true, videoConfig: { ...CAMERA.videoConfig, subSource: '-i rtsp://192.168.1.21/stream2' } }] }])
+    await page.open('Front Door')
+    await page.tab('Motion & Doorbell')
+    await section(t.analysis)
+    await page.type(page.field(t.sensitivity), '5')
+    await page.tab('Camera')
+    await page.tab('Motion & Doorbell')
+    expect(page.field(t.sensitivity).value).toBe('5')
+    await page.click(switchFor(t.analysisSwitch))
+    expect(page.store.problems.value).toEqual([])
+  })
+
+  it('lets go of the time after the camera\'s last event with what it belongs to', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [{ ...CAMERA, motion: true, onvif: { address: '192.168.1.21', events: true } }] }])
+    await page.open('Front Door')
+    await page.tab('Motion & Doorbell')
+    const hold = async (): Promise<void> => {
+      await page.type(page.field(onvifEventsText.hold), '0')
+      expect(page.store.problems.value).toHaveLength(1)
+    }
+    await hold()
+    await page.choose(page.field(onvifEventsText.motionEnds) as unknown as HTMLSelectElement, 'camera')
+    expect(page.store.problems.value).toEqual([])
+    await page.choose(page.field(onvifEventsText.motionEnds) as unknown as HTMLSelectElement, 'auto')
+    await hold()
+    await page.click(switchFor(t.motion))
+    expect(page.store.problems.value).toEqual([])
+    await page.click(switchFor(t.motion))
+    await hold()
+    await page.click(page.field(onvifEventsText.useIt))
+    expect(page.store.problems.value).toEqual([])
   })
 
   it('gives the URLs the plugin\'s HTTP server answers', () => {

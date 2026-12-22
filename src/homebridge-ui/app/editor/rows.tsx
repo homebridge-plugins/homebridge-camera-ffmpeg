@@ -161,18 +161,21 @@ export function Segmented<T extends string>({ label, options, value, onChange }:
 }
 
 /** A part of a tab that stays closed until the user opens it. */
-export function Collapsible({ title, children, open: initiallyOpen = false, state }: {
+export function Collapsible({ title, children, open: initiallyOpen = false, held = false, state }: {
   title: ComponentChildren
   children: ComponentChildren
   open?: boolean
+  /** A field in it has to be put right, so it stays open. */
+  held?: boolean
   /** Whether what it holds is in use, shown at its end while it is closed and open. */
   state?: { on: boolean, label: string }
 }): JSX.Element {
-  const [open, setOpen] = useState(initiallyOpen)
+  const [opened, setOpened] = useState(initiallyOpen || held)
+  const open = opened || held
   return (
     <section class="cf-collapse">
       <div class="cf-collapse-head">
-        <button type="button" class="cf-collapse-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button type="button" class="cf-collapse-toggle" aria-expanded={open} onClick={() => setOpened(!open)}>
           <Icon name={open ? 'chevronDown' : 'chevronRight'} />
           {title}
         </button>
@@ -286,6 +289,24 @@ export function Field<T, W = T>({ value, format, parse, write, held, hold, optio
       {held && <div class="invalid-feedback cf-field-problem" id={problemId}>{held.problem}</div>}
     </>
   )
+}
+
+/** Whether one of a camera's fields holds text back, so that it has to show. */
+export function isHeld(store: Store, index: number, ...fields: ReadonlyArray<string>): boolean {
+  return fields.some(field => store.pending.value.has(pendingKey(index, field)))
+}
+
+/**
+ * Lets go of what fields hold back, when another choice takes them away: nothing would show what
+ * keeps SAVE off. A name that ends in a dot is every field under it.
+ */
+export function letGo(store: Store, index: number, ...fields: ReadonlyArray<string>): void {
+  for (const key of store.pending.value.keys()) {
+    const field = key.slice(key.indexOf('/') + 1)
+    if (key === pendingKey(index, field) && fields.some(name => name.endsWith('.') ? field.startsWith(name) : field === name)) {
+      store.setPending(index, field, undefined)
+    }
+  }
 }
 
 /**

@@ -35,6 +35,7 @@ export const zhTW: Translation = {
   unsavedText: {
     title: cameras => cameras === 0 ? '您有尚未儲存的變更。' : `${cameras} 台攝影機有尚未儲存的變更。`,
     hint: '選擇「儲存」即可保留變更。關閉時會保留草稿。',
+    hintFix: '關閉時會保留草稿。',
     review: '檢視',
     discardAll: '全部捨棄……',
     confirmDiscard: '要捨棄所有尚未儲存的變更嗎？',
@@ -54,7 +55,7 @@ export const zhTW: Translation = {
       nameMissing: () => '有攝影機沒有名稱。',
       nameDuplicate: name => `有不只一台攝影機命名為「${name}」。`,
     },
-    fieldProblem: (name, problem) => `${name}：${problem}`,
+    fieldProblem: (name, label, problem) => `${name}，${label}：${problem}`,
     willBeDeleted: name => `儲存後會刪除「${name}」。`,
     undo: '復原',
   },

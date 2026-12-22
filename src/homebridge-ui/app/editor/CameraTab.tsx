@@ -15,7 +15,7 @@ import { Icon } from '../icons.js'
 import { pendingKey } from '../store.js'
 import { modelText, cameraTabText as t } from '../strings.js'
 import { OnvifPanel, UseCameraDetails } from './OnvifPanel.js'
-import { Collapsible, SettingRow, SwitchRow, TextField } from './rows.js'
+import { Collapsible, letGo, SettingRow, SwitchRow, TextField } from './rows.js'
 import { asAddress, blankAddress, partLabel, StreamAddress } from './StreamAddress.js'
 
 /** The stream address of one key of a camera, bound to the draft. */
@@ -113,11 +113,7 @@ export function CameraTab({ store, host, index }: { store: Store, host: Host, in
         onChange={(on) => {
           setSmallOn(on)
           if (!on) {
-            for (const key of store.pending.value.keys()) {
-              if (key.startsWith(pendingKey(index, 'camera.small.'))) {
-                store.setPending(index, key.slice(key.indexOf('/') + 1), undefined)
-              }
-            }
+            letGo(store, index, 'camera.small.')
           }
           const loaded = valueIn(original, ['videoConfig', 'subSource'])
           store.edit(next => writeSourceText(next, index, 'subSource', on && typeof loaded === 'string' ? loaded : undefined))

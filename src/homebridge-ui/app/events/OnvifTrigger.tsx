@@ -9,7 +9,7 @@ import { useEffect, useId, useState } from 'preact/hooks'
 import { cameraAt, CONTROLS, isLinked, MOTION_ENDS, valueIn } from '../../../config/controls.js'
 import { isStatusTopic } from '../../../onvif/topics.js'
 import { ONVIF_PATHS } from '../../protocol.js'
-import { TextField, wholeNumber } from '../editor/rows.js'
+import { letGo, TextField, wholeNumber } from '../editor/rows.js'
 import { ask } from '../onvifRequests.js'
 import { onvifEventsText as t } from '../strings.js'
 import { useMounted } from '../useMounted.js'
@@ -78,7 +78,18 @@ export function OnvifTrigger({ store, host, index, onChoose }: { store: Store, h
             <div class="cf-row-hint">{on && !motion && !doorbell ? t.needsSensor : t.useItHint}</div>
           </div>
           <div class="form-check form-switch cf-switch">
-            <input class="form-check-input" type="checkbox" role="switch" id={`${id}-events`} checked={on} disabled={!events.usable(camera)} onChange={event => edit(events, event.currentTarget.checked)} />
+            <input
+              class="form-check-input"
+              type="checkbox"
+              role="switch"
+              id={`${id}-events`}
+              checked={on}
+              disabled={!events.usable(camera)}
+              onChange={(event) => {
+                letGo(store, index, 'motion.onvif.hold')
+                edit(events, event.currentTarget.checked)
+              }}
+            />
           </div>
         </div>
       </div>
@@ -115,7 +126,16 @@ export function OnvifTrigger({ store, host, index, onChoose }: { store: Store, h
                 <div class="cf-row-hint">{t.endsHint[end]!(seconds)}</div>
               </div>
               <div class="cf-row-control cf-inline-fields">
-                <select id={`${id}-ends`} class="form-select cf-select" value={end} disabled={!CONTROLS['motion.onvif.end'].usable(camera)} onChange={event => edit(CONTROLS['motion.onvif.end'], event.currentTarget.value as MotionEndChoice)}>
+                <select
+                  id={`${id}-ends`}
+                  class="form-select cf-select"
+                  value={end}
+                  disabled={!CONTROLS['motion.onvif.end'].usable(camera)}
+                  onChange={(event) => {
+                    letGo(store, index, 'motion.onvif.hold')
+                    edit(CONTROLS['motion.onvif.end'], event.currentTarget.value as MotionEndChoice)
+                  }}
+                >
                   {MOTION_ENDS.map(choice => <option key={choice} value={choice}>{t.ends[choice]}</option>)}
                 </select>
               </div>

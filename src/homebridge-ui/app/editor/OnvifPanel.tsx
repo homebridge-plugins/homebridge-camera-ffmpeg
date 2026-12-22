@@ -22,7 +22,7 @@ import { ask, problemText, readCamera } from '../onvifRequests.js'
 import { useQuestionFocus } from '../questionFocus.js'
 import { onvifAddText, onvifPanelText as t } from '../strings.js'
 import { useMounted } from '../useMounted.js'
-import { Field, SettingRow, TextField, wholeNumber } from './rows.js'
+import { Field, letGo, SettingRow, TextField, wholeNumber } from './rows.js'
 
 const MASK = '\u2022\u2022\u2022\u2022\u2022\u2022'
 type DeviceKey = typeof DETAIL_KEYS[number]
@@ -327,6 +327,11 @@ export function OnvifPanel({ store, host, index }: { store: Store, host: Host, i
     }
   }
 
+  const unlink = (): void => {
+    letGo(store, index, 'camera.onvif.', 'motion.onvif.')
+    store.edit(next => CONTROLS['camera.onvif.link'].write(next, index, undefined))
+  }
+
   const original = linkOf(originalAt(draft, ['cameras', index]))
   const password = CONTROLS['camera.onvif.password']
   const video = read?.session.profiles.filter(profile => profile.video) ?? []
@@ -408,7 +413,7 @@ export function OnvifPanel({ store, host, index }: { store: Store, host: Host, i
       {unlinking && (
         <div class="cf-onvif-offer" role="alert">
           <span>{t.unlinkConfirm}</span>
-          <button type="button" class="btn btn-control cf-button cf-delete" onClick={() => store.edit(next => CONTROLS['camera.onvif.link'].write(next, index, undefined))}>{t.unlink}</button>
+          <button type="button" class="btn btn-control cf-button cf-delete" onClick={unlink}>{t.unlink}</button>
           <button type="button" class="btn btn-control cf-button" ref={keepLink} onClick={() => setUnlinking(false)}>{t.cancel}</button>
         </div>
       )}

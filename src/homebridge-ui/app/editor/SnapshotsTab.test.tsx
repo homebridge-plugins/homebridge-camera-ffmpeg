@@ -40,6 +40,20 @@ describe('the Snapshots tab', () => {
     expect(page.button('Test Snapshot')).toBeDefined()
   })
 
+  it('shows a choice whose field is still empty again after another tab, and lets go of it', async () => {
+    page = await mountPage(CONFIG)
+    await page.open('Front Door')
+    await page.tab('Snapshots')
+    await page.click(radio(t.address))
+    await page.tab('Camera')
+    await page.tab('Snapshots')
+    expect(radio(t.address).checked).toBe(true)
+    expect(page.field(t.addressLabel).getAttribute('aria-invalid')).toBe('true')
+    await page.click(radio(t.frame))
+    expect(page.store.problems.value).toEqual([])
+    expect(radio(t.frame).checked).toBe(true)
+  })
+
   it('says where the camera\'s snapshots come from', async () => {
     page = await mountPage(CONFIG)
     await page.open('Front Door')

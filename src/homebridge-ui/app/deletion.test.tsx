@@ -65,7 +65,7 @@ describe('deleting a camera', () => {
     await page.type(page.field(`${cameraTabText.streamAddress}: ${streamText.port}`), '0')
     await page.tab('Video')
     await page.click(page.button('All Cameras')!)
-    expect(page.root.textContent).toContain(`${unsavedText.fix(1)} Garage: ${streamText.portRange}`)
+    expect(page.root.textContent).toContain(`${unsavedText.fix(1)} Garage, ${cameraTabText.streamAddress}: ${streamText.port}: ${streamText.portRange}`)
     await page.click(page.root.querySelector<HTMLElement>('.cf-problem-link')!)
     expect(page.root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('Camera')
     expect(page.field(`${cameraTabText.streamAddress}: ${streamText.port}`).value).toBe('0')

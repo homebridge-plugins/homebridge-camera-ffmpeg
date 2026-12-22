@@ -122,6 +122,7 @@ describe('the ONVIF panel', () => {
 
   it('unlinks only after the user says so, and leaves the stream addresses', async () => {
     await open('Front Door')
+    page.store.setPending(0, 'motion.onvif.hold', { text: 'x', problem: 'x', label: 'x' })
     await page.click(page.button(t.unlink)!)
     expect(panel().textContent).toContain(t.unlinkConfirm)
     expect(document.activeElement?.textContent).toBe(t.cancel)
@@ -132,6 +133,8 @@ describe('the ONVIF panel', () => {
     await page.click([...panel().querySelectorAll<HTMLElement>('.cf-onvif-offer button')].find(item => item.textContent === t.unlink)!)
     expect(page.camera().onvif).toBeUndefined()
     expect(page.camera().videoConfig).toEqual(LINKED.videoConfig)
+    // The fields of the link went with it, and what they held back.
+    expect(page.store.problems.value).toEqual([])
     expect(panel().textContent).toContain(t.link)
   })
 

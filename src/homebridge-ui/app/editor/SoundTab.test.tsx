@@ -121,6 +121,11 @@ describe('the Sound tab', () => {
       await page.tab('Sound')
       expect(status()).toContain(t.talksTo('192.0.2.60:80', 'source', 1, false))
       await page.click(page.button(t.overrides)!)
+      // What has to be put right shows again after a look at another tab.
+      await page.type(page.field(t.speakerPort), '0')
+      await page.tab('Video')
+      await page.tab('Sound')
+      await page.type(page.field(t.speakerPort), '')
       await page.type(page.field(t.speakerHost), ' 192.0.2.61 ')
       await page.type(page.field(t.speakerUsername), 'talker')
       expect(page.field(t.speakerPassword).type).toBe('password')
