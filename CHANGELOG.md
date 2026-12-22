@@ -60,6 +60,7 @@ All notable changes to this project will be documented in this file. This projec
 * a camera that answers each request for its ONVIF events at once, again and again, no longer keeps Homebridge busy: after ten such answers in a row the plugin asks once a second, until one takes longer
 * a message in the log stays on one line, without control characters, so that what a camera sends, such as the names of its events, cannot write lines of its own; and `camera-details.json` leaves out a user name and password typed into the camera's ONVIF address
 
+* FFmpeg motion detection starts again when it gets no picture from the camera for 30 seconds, longer for a camera whose keyframes are far apart, and the log says so: a camera that stopped sending without closing the connection ended it with no line in the log
 ### Documentation
 
 * troubleshooting explains the start-up line about the FFmpeg that comes with the plugin, and how to install it with npm 12

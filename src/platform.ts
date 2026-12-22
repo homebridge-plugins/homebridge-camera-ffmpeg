@@ -166,12 +166,16 @@ const MOTION_SENSITIVITY_DEFAULT = 0.03
 const MOTION_RESTART_DELAY = 10 * 1000
 const MOTION_MAX_RESTART_DELAY = 5 * 60 * 1000
 const MOTION_HEALTHY_RUN = 60 * 1000
+// Restart FFmpeg when it decodes no picture for this long. After each time it does, it gets twice as
+// long, up to MOTION_MAX_RESTART_DELAY, for a camera whose keyframes are far apart.
+const MOTION_STALL_TIMEOUT = 30 * 1000
 
 interface MotionDetectionInfo {
   process?: FfmpegRun
   restartTimeout?: NodeJS.Timeout
   lastMotionTime?: number
   restartDelay: number
+  stallTimeout: number
 }
 
 /**
@@ -770,7 +774,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     if (existing?.process) {
       return
     }
-    const info: MotionDetectionInfo = existing ?? { restartDelay: MOTION_RESTART_DELAY }
+    const info: MotionDetectionInfo = existing ?? { restartDelay: MOTION_RESTART_DELAY, stallTimeout: MOTION_STALL_TIMEOUT }
     info.restartTimeout = undefined
 
     const subSourceArgs = cameraConfig.videoConfig.subSource.split(/\s+/).filter(arg => arg.length > 0)
@@ -804,7 +808,9 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       '-sn',
       '-dn',
       '-vf',
-      `select='gt(scene,${sensitivityThreshold})',metadata=print`,
+      // Every keyframe's score is printed, not only motion's: the lines also show that the camera
+      // still sends video, as it can stop without closing the connection.
+      `select='gte(scene,0)',metadata=print`,
       '-f',
       'null',
       '-',
@@ -812,9 +818,12 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
 
     const startTime = Date.now()
     let lastMessage: string | undefined
+    let lastPicture = startTime
+    let stalled: string | undefined
     const onStderrLine = (line: string): void => {
       const match = line.match(/scene_score=([0-9.]+)/)
       if (match) {
+        lastPicture = Date.now()
         const score = Number.parseFloat(match[1])
         if (score > sensitivityThreshold) {
           const now = Date.now()
@@ -837,12 +846,22 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     info.process = motionProcess
     this.motionDetectionProcesses.set(accessory.UUID, info)
 
+    const watchdog = setInterval(() => {
+      if (!stalled && !motionProcess.stopping && Date.now() - lastPicture > info.stallTimeout) {
+        stalled = `got no picture for ${info.stallTimeout / 1000} seconds`
+        info.stallTimeout = Math.min(info.stallTimeout * 2, MOTION_MAX_RESTART_DELAY)
+        motionProcess.kill()
+      }
+    }, MOTION_STALL_TIMEOUT / 3)
+    watchdog.unref()
+
     motionProcess.exited.then(({ code, error }) => {
+      clearInterval(watchdog)
       if (error) {
         this.log.error(`FFmpeg motion detection process error: ${error.message}`, cameraConfig.name)
       }
       // A process stopped on purpose is not restarted.
-      if (info.process !== motionProcess || motionProcess.stopping) {
+      if (info.process !== motionProcess || (motionProcess.stopping && !stalled)) {
         return
       }
       info.process = undefined
@@ -855,7 +874,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
       }
       const delay = info.restartDelay
       info.restartDelay = Math.min(info.restartDelay * 2, MOTION_MAX_RESTART_DELAY)
-      this.log.warn(`FFmpeg motion detection exited with code ${code}${lastMessage ? ` (${lastMessage})` : ''}, restarting in ${delay / 1000} seconds...`, cameraConfig.name)
+      this.log.warn(`FFmpeg motion detection ${stalled ?? `exited with code ${code}`}${lastMessage ? ` (${lastMessage})` : ''}, restarting in ${delay / 1000} seconds...`, cameraConfig.name)
       info.restartTimeout = setTimeout(() => {
         this.startMotionDetection(accessory, cameraConfig)
       }, delay)

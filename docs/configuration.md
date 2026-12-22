@@ -446,6 +446,7 @@ For a camera that cannot send motion events of its own, the plugin can detect mo
 - Analyzes the lower-resolution stream (`subSource`), and decodes only its keyframes, to keep the CPU load down. Motion is therefore noticed up to one keyframe interval late: often 1 to 4 seconds, but longer on cameras with a long or adaptive ("smart") keyframe interval. Setting a short, fixed keyframe interval for the sub stream in the camera makes detection faster.
 - Triggers the HomeKit motion sensor when motion is detected
 - Waits `motionTimeout` seconds (15 when not set) before reporting the next motion
+- Connects again when the stream ends, or when it gives no picture for 30 seconds; the log says so. For a camera whose keyframes are further apart than that, each time doubles the wait, up to 5 minutes
 
 #### Requirements
 

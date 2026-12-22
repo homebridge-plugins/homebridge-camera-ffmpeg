@@ -368,7 +368,8 @@ describe('motion detection with FFmpeg', () => {
     const args: Array<string> = JSON.parse(readFileSync(`${fakeFfmpeg}.args`, 'utf8'))
     expect(args.indexOf('-skip_frame')).toBeLessThan(args.indexOf('-i'))
     expect(args[args.indexOf('-skip_frame') + 1]).toBe('nokey')
-    expect(args).toContain(`select='gt(scene,0.1)',metadata=print`)
+    // Every score is printed; those above the sensitivity are motion.
+    expect(args).toContain(`select='gte(scene,0)',metadata=print`)
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('ffmpegMotionSensitivity must be between 0.01 and 0.1'))
   })
 
@@ -412,6 +413,29 @@ describe('motion detection with FFmpeg', () => {
     expect(processes().size).toBe(0)
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
     expect(processes().size).toBe(0)
+  })
+
+  it('restarts an FFmpeg that decodes no picture any more, after 30 seconds, then twice as long each time', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    start('-i hang')
+    const first = processes().get(accessory.UUID).process
+    await vi.waitFor(() => expect(motion.updateCharacteristic).toHaveBeenCalledWith('MotionDetected', true), { timeout: 5000 })
+    await vi.advanceTimersByTimeAsync(30 * 1000)
+    expect(first.running).toBe(true)
+    await vi.advanceTimersByTimeAsync(10 * 1000)
+    await vi.waitFor(() => expect(log.warn).toHaveBeenCalledWith(expect.stringMatching(/FFmpeg motion detection got no picture for 30 seconds.*, restarting in 10 seconds\.\.\.$/)), { timeout: 5000 })
+    expect(first.running).toBe(false)
+
+    motion.updateCharacteristic.mockClear()
+    await vi.advanceTimersByTimeAsync(10 * 1000)
+    const second = processes().get(accessory.UUID).process
+    expect(second).not.toBe(first)
+    // Its first picture.
+    await vi.waitFor(() => expect(motion.updateCharacteristic).toHaveBeenCalledWith('MotionDetected', true), { timeout: 5000 })
+    await vi.advanceTimersByTimeAsync(60 * 1000)
+    expect(second.running).toBe(true)
+    await vi.advanceTimersByTimeAsync(10 * 1000)
+    await vi.waitFor(() => expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('got no picture for 60 seconds')), { timeout: 5000 })
   })
 
   it('stops its FFmpeg at shutdown', async () => {

@@ -16,7 +16,7 @@ exports[`background processes > motion detection 1`] = `
   "-sn",
   "-dn",
   "-vf",
-  "select='gt(scene,0.03)',metadata=print",
+  "select='gte(scene,0)',metadata=print",
   "-f",
   "null",
   "-",
