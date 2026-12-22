@@ -6,12 +6,13 @@
 import type { ComponentChildren, JSX } from 'preact'
 
 import type { Store } from '../store.js'
+import type { TabId } from '../strings.js'
 
 import { useEffect, useId, useState } from 'preact/hooks'
 
 import { Icon } from '../icons.js'
 import { pendingKey } from '../store.js'
-import { fieldText } from '../strings.js'
+import { editorText, fieldText } from '../strings.js'
 
 export function SettingRow({ label, hint, htmlFor, children, wide = false }: {
   label: ComponentChildren
@@ -93,6 +94,18 @@ export function Need({ met, label, hint, missing, states, children }: {
         {children}
       </span>
     </li>
+  )
+}
+
+/** Where a setting that another one needs is made: a tab of the camera, or Plugin Settings. */
+export type Place = TabId | 'settings'
+
+/** A button to the setting that is missing. */
+export function GoTo({ place, onGo }: { place: Place, onGo: (place: Place) => void }): JSX.Element {
+  return (
+    <button type="button" class="btn btn-control cf-button cf-small-button cf-goto" onClick={() => onGo(place)}>
+      {place === 'settings' ? editorText.openSettings : editorText.openTab(editorText.tabs[place])}
+    </button>
   )
 }
 

@@ -945,6 +945,9 @@ export const editorText = {
     sound: 'Sound & Microphone',
     recording: 'Recording (HomeKit Secure Video)',
   } as Partial<Record<TabId, string>>,
+  /** A button to the tab, or to Plugin Settings, where a setting that is missing is made. */
+  openTab: (tab: string) => `Open the ${tab} Tab`,
+  openSettings: 'Open Plugin Settings',
   hasErrors: 'has errors',
   delete: 'Delete\u2026',
   confirmDelete: (name: string) => `Delete "${name}"?`,

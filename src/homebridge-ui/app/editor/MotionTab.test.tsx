@@ -5,7 +5,7 @@ import { act } from 'preact/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { TRIGGER_TEST_PATH } from '../../protocol.js'
-import { onvifEventsText, settingsText, motionTabText as t, triggerText as tt } from '../strings.js'
+import { editorText, onvifEventsText, settingsText, motionTabText as t, triggerText as tt } from '../strings.js'
 import { mountPage } from './harness.test.helper.js'
 import { automationUrls } from './MotionTab.js'
 
@@ -37,6 +37,40 @@ describe('the Motion & Doorbell tab', () => {
     expect(page.camera().motionTimeout).toBe(0)
     await page.click(page.field(t.never))
     expect(page.camera()).not.toHaveProperty('motionTimeout')
+  })
+
+  it('has a button to what each trigger is missing, and to the sensors for recording', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [CAMERA] }])
+    await page.open('Front Door')
+    const toCamera = editorText.openTab(editorText.tabs.camera)
+    const focused = (): string | undefined => document.activeElement?.textContent ?? undefined
+    for (const title of [onvifEventsText.title, t.analysis]) {
+      await page.tab(editorText.tabs.motion)
+      await section(title)
+      await page.click(page.button(toCamera)!)
+      expect(page.root.querySelector('[role="tab"][aria-selected="true"]')?.id).toBe('cf-tab-camera')
+      expect(focused()).toBe(editorText.tabs.camera)
+    }
+    for (const title of [t.mqtt, t.http]) {
+      await page.tab(editorText.tabs.motion)
+      await section(title)
+      await page.click(page.button(editorText.openSettings)!)
+      expect(focused()).toBe(settingsText.title)
+      await page.open('Front Door')
+    }
+
+    // The Recording tab: a sensor first, then what triggers it.
+    const toMotion = editorText.openTab(editorText.tabs.motion)
+    await page.tab(editorText.tabs.recording)
+    await page.click(page.button(toMotion)!)
+    await page.click(switchFor(t.motion))
+    await page.tab(editorText.tabs.recording)
+    await page.click(page.button(toMotion)!)
+    expect(focused()).toBe(editorText.tabs.motion)
+    await section(t.switches)
+    await page.click(switchFor(t.switchesSwitch))
+    await page.tab(editorText.tabs.recording)
+    expect(page.button(toMotion)).toBeUndefined()
   })
 
   it('brings back the time motion took to clear when Never is taken away', async () => {

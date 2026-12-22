@@ -882,6 +882,8 @@ export const zhTW: Translation = {
       sound: '聲音與麥克風',
       recording: '錄影（HomeKit 安全錄影）',
     },
+    openTab: tab => `開啟「${tab}」分頁`,
+    openSettings: '開啟外掛程式設定',
     hasErrors: '有錯誤',
     delete: '刪除……',
     confirmDelete: name => `要刪除「${name}」嗎？`,

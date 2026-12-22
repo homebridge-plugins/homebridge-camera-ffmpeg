@@ -2321,6 +2321,23 @@ video.cf-preview-canvas {
   flex: 1;
 }
 
+/* What another setting needs, and the button to it. */
+.cf-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.cf-goto {
+  align-self: flex-start;
+}
+
+.cf-need-text > .cf-goto {
+  display: block;
+  margin-top: 6px;
+}
+
 .cf-small-button {
   padding: 2px 10px;
   font-size: 13px;

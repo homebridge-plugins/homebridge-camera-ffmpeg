@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 
 import type { Control, MotionEndChoice, TopicRules } from '../../../config/controls.js'
+import type { Place } from '../editor/rows.js'
 import type { Host } from '../host.js'
 import type { Store } from '../store.js'
 
@@ -9,7 +10,7 @@ import { useEffect, useId, useState } from 'preact/hooks'
 import { cameraAt, CONTROLS, isLinked, MOTION_ENDS, valueIn } from '../../../config/controls.js'
 import { isStatusTopic } from '../../../onvif/topics.js'
 import { ONVIF_PATHS } from '../../protocol.js'
-import { letGo, TextField, wholeNumber } from '../editor/rows.js'
+import { GoTo, letGo, TextField, wholeNumber } from '../editor/rows.js'
 import { ask } from '../onvifRequests.js'
 import { onvifEventsText as t } from '../strings.js'
 import { useMounted } from '../useMounted.js'
@@ -24,7 +25,7 @@ function triggerSummary(rules: ReadonlyArray<{ topic: string, item?: string }> |
  * The camera's own detection on the Motion & Doorbell tab: the switch, what counts, how motion
  * ends, and the way into the live event view.
  */
-export function OnvifTrigger({ store, host, index, onChoose }: { store: Store, host: Host, index: number, onChoose: () => void }): JSX.Element {
+export function OnvifTrigger({ store, host, index, onChoose, onGo }: { store: Store, host: Host, index: number, onChoose: () => void, onGo: (place: Place) => void }): JSX.Element {
   const id = useId()
   const camera = cameraAt(store.draft.value, index)
   const name = typeof camera.name === 'string' ? camera.name : ''
@@ -52,7 +53,12 @@ export function OnvifTrigger({ store, host, index, onChoose }: { store: Store, h
   }, [name, on, end])
 
   if (!isLinked(camera)) {
-    return <div class="cf-row-hint">{t.needsLink}</div>
+    return (
+      <div class="cf-missing">
+        <div class="cf-row-hint">{t.needsLink}</div>
+        <GoTo place="camera" onGo={onGo} />
+      </div>
+    )
   }
   const edit = <V,>(control: Control<V>, value: V): void => store.edit(next => control.write(next, index, value))
   /** The events about the camera's own state that count for a sensor, and a way to take them out. */

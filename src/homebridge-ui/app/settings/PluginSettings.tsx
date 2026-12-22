@@ -6,7 +6,7 @@ import type { Host } from '../host.js'
 import type { Store } from '../store.js'
 import type { TabId } from '../strings.js'
 
-import { useId } from 'preact/hooks'
+import { useId, useRef } from 'preact/hooks'
 
 import { blockOf, PLUGIN_CONTROLS, valueIn } from '../../../config/controls.js'
 import { cameraList } from '../../../config/patch.js'
@@ -16,6 +16,7 @@ import { Icon } from '../icons.js'
 import { Logo } from '../logo.js'
 import { pendingKey, PLUGIN_SETTINGS } from '../store.js'
 import { shareText, settingsText as t } from '../strings.js'
+import { useTitleFocus } from '../titleFocus.js'
 import { UnsavedBanner } from '../UnsavedBanner.js'
 import { FfmpegInfo } from './FfmpegInfo.js'
 import { MqttTest } from './MqttTest.js'
@@ -59,6 +60,8 @@ export function PluginSettings({ store, host, onList, onOpen, onAdd }: {
   onAdd: () => void
 }): JSX.Element {
   const id = useId()
+  const title = useRef<HTMLHeadingElement>(null)
+  useTitleFocus(title)
   const block = blockOf(store.draft.value)
   const pending = store.pending.value
   const edit = <V,>(control: Control<V>, value: V): void => store.edit(next => control.write(next, 0, value))
@@ -119,7 +122,7 @@ export function PluginSettings({ store, host, onList, onOpen, onAdd }: {
     <div class="cf-page">
       <ChipBar store={store} selected="settings" onList={onList} onOpen={onOpen} onAdd={onAdd} />
       <UnsavedBanner store={store} onOpen={onOpen} />
-      <h5 class="cf-title">{t.title}</h5>
+      <h5 class="cf-title" ref={title} tabIndex={-1}>{t.title}</h5>
 
       <Section title={t.http}>
         <SwitchRow

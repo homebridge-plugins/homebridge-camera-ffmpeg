@@ -7,6 +7,7 @@ import type { PlayerOptions } from '../player/client.js'
 import type { PreviewedStream } from '../PreviewPanel.js'
 import type { Store } from '../store.js'
 import type { TabId } from '../strings.js'
+import type { Place } from './rows.js'
 
 import { useEffect, useRef, useState } from 'preact/hooks'
 
@@ -17,7 +18,9 @@ import { rememberBitrate, rememberReport } from '../facts.js'
 import { Icon } from '../icons.js'
 import { PreviewPanel } from '../PreviewPanel.js'
 import { useQuestionFocus } from '../questionFocus.js'
+import { PLUGIN_SETTINGS } from '../store.js'
 import { editorText } from '../strings.js'
+import { useTitleFocus } from '../titleFocus.js'
 import { UnsavedBanner } from '../UnsavedBanner.js'
 import { AdvancedTab } from './AdvancedTab.js'
 import { CameraTab } from './CameraTab.js'
@@ -99,16 +102,20 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
       onList()
     }
   }, [gone])
-  // What opened the camera, such as its row in the list, is gone, and the focus with it.
-  useEffect(() => {
-    if (!document.activeElement || document.activeElement === document.body) {
-      title.current?.focus()
-    }
-  }, [])
+  useTitleFocus(title)
   if (gone) {
     return null
   }
 
+  // The button goes with its tab, so the focus moves to the tab that opens.
+  const go = (place: Place): void => {
+    if (place === 'settings') {
+      onOpen(PLUGIN_SETTINGS)
+      return
+    }
+    onTab(place)
+    document.getElementById(`cf-tab-${place}`)?.focus()
+  }
   const withErrors = new Set(store.problems.value.filter(problem => problem.index === index).map(tabOf))
   // A camera in HomeKit's newer form passes its H.265 through in tiers, not through the live view.
   const modern = takesModernForm(camera)
@@ -150,10 +157,10 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
       <Tabs selected={tab} onSelect={onTab} withErrors={withErrors}>
         {tab === 'camera' && <CameraTab key={index} store={store} host={host} index={index} />}
         {tab === 'video' && <VideoTab key={index} store={store} host={host} index={index} />}
-        {tab === 'recording' && <RecordingTab key={index} store={store} host={host} index={index} onCheckStream={stream => setStreamCheck({ count: (streamCheck?.count ?? 0) + 1, stream })} />}
+        {tab === 'recording' && <RecordingTab key={index} store={store} host={host} index={index} onGo={go} onCheckStream={stream => setStreamCheck({ count: (streamCheck?.count ?? 0) + 1, stream })} />}
         {tab === 'advanced' && <AdvancedTab key={index} store={store} index={index} />}
         {tab === 'snapshots' && <SnapshotsTab key={index} store={store} host={host} index={index} />}
-        {tab === 'motion' && <MotionTab key={index} store={store} host={host} index={index} />}
+        {tab === 'motion' && <MotionTab key={index} store={store} host={host} index={index} onGo={go} />}
         {tab === 'sound' && <SoundTab key={index} store={store} host={host} index={index} onTestSound={mode => setSoundCheck({ count: (soundCheck?.count ?? 0) + 1, mode })} />}
       </Tabs>
       <ConfigChanges before={originalAt(store.draft.value, ['cameras', index])} camera={camera} />

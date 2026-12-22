@@ -3,6 +3,7 @@ import type { JSX } from 'preact'
 import type { Control } from '../../../config/controls.js'
 import type { Host } from '../host.js'
 import type { Store } from '../store.js'
+import type { Place } from './rows.js'
 
 import { useId, useState } from 'preact/hooks'
 
@@ -13,7 +14,7 @@ import { EventsView } from '../events/EventsView.js'
 import { OnvifTrigger } from '../events/OnvifTrigger.js'
 import { Icon } from '../icons.js'
 import { editorText, onvifEventsText, motionTabText as t } from '../strings.js'
-import { Collapsible, decimal, isHeld, letGo, SettingRow, SwitchRow, TextField, wholeNumber } from './rows.js'
+import { Collapsible, decimal, GoTo, isHeld, letGo, SettingRow, SwitchRow, TextField, wholeNumber } from './rows.js'
 import { triggerReadiness, TriggerTest } from './TriggerTest.js'
 
 const MASK = '\u2022\u2022\u2022\u2022\u2022\u2022'
@@ -45,7 +46,7 @@ function UrlLine({ url, token, what }: { url: string, token?: string, what: stri
 }
 
 /** The Motion & Doorbell tab: the sensors, what triggers them, and how motion ends. */
-export function MotionTab({ store, host, index }: { store: Store, host: Host, index: number }): JSX.Element {
+export function MotionTab({ store, host, index, onGo }: { store: Store, host: Host, index: number, onGo: (place: Place) => void }): JSX.Element {
   const id = useId()
   const [choosing, setChoosing] = useState(false)
   const draft = store.draft.value
@@ -114,10 +115,15 @@ export function MotionTab({ store, host, index }: { store: Store, host: Host, in
       <h6 class="cf-group-title">{t.triggers}</h6>
       {!motion && !doorbell && <div class="cf-info-line" role="status">{t.triggersNeedSensor}</div>}
       <Collapsible title={onvifEventsText.title} open={onvifOn} state={linked ? state(onvifOn) : { on: false, label: onvifEventsText.needsSetup }}>
-        <OnvifTrigger store={store} host={host} index={index} onChoose={() => setChoosing(true)} />
+        <OnvifTrigger store={store} host={host} index={index} onChoose={() => setChoosing(true)} onGo={onGo} />
       </Collapsible>
       <Collapsible title={t.mqtt} state={state(mqttOn, undefined, !noBroker)}>
-        {noBroker && <div class="cf-info-line cf-warning-line">{t.noBroker}</div>}
+        {noBroker && (
+          <div class="cf-missing">
+            <div class="cf-info-line cf-warning-line">{t.noBroker}</div>
+            <GoTo place="settings" onGo={onGo} />
+          </div>
+        )}
         {(['motion', 'reset', 'doorbell'] as const).map((group) => {
           const [topic, message, pattern] = MQTT_KEYS[group]
           const name = t.mqttGroups[group]
@@ -144,7 +150,12 @@ export function MotionTab({ store, host, index }: { store: Store, host: Host, in
                 {urls.token && <div class="cf-row-hint">{t.httpToken}</div>}
               </>
             )
-          : <div class="cf-row-hint">{t.httpOff}</div>}
+          : (
+              <div class="cf-missing">
+                <div class="cf-row-hint">{t.httpOff}</div>
+                <GoTo place="settings" onGo={onGo} />
+              </div>
+            )}
       </Collapsible>
       <Collapsible title={t.analysis} held={isHeld(store, index, 'motion.sensitivity')} state={state(analysis, motion, hasSmall)}>
         <SwitchRow
@@ -171,6 +182,7 @@ export function MotionTab({ store, host, index }: { store: Store, host: Host, in
             />
           </SettingRow>
         </SwitchRow>
+        {!hasSmall && <GoTo place="camera" onGo={onGo} />}
       </Collapsible>
       <Collapsible title={t.switches} state={state(switches)}>
         <SwitchRow label={t.switchesSwitch} hint={t.switchesHint} {...flag('motion.switches')} />
