@@ -170,7 +170,7 @@ export function ModernCameraChoice({ store, host, index, onCheckStream }: {
     }
   }
   const currentTiers = tiersControl.read(camera)
-  const made = tiersFromStreams(found, currentTiers)
+  const made = tiersFromStreams(found, currentTiers, streams)
   const checked = Object.values(found)
   const hevc = checked.length === 0 ? undefined : checked.some(stream => stream.codec === 'hevc')
   const usableNow = plannedTiers(camera).tiers.length > 0

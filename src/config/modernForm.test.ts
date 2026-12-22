@@ -191,6 +191,30 @@ describe('the tiers the settings page makes from the streams its preview checked
   })
 })
 
+describe('the tier of a stream not checked', () => {
+  const written = [
+    { stream: 'source', codec: 'hevc', width: 2560, height: 1440, fps: 20, bitrate: 2900, use: 'record' },
+    { stream: 'subSource', codec: 'hevc', width: 640, height: 360, fps: 15, bitrate: 180, use: 'view', keepRunning: false },
+  ]
+
+  it('stays as it is written, beside the ones made from the streams checked', () => {
+    const { tiers, streams } = tiersFromStreams({ source: { ...MAIN_STREAM, bitrate: 2000 } }, written)
+    expect(tiers).toEqual([{ stream: 'source', codec: 'hevc', width: 2560, height: 1440, fps: 20, bitrate: 2000, use: 'both' }, written[1]])
+    expect(streams.subSource).toEqual({ skipped: 'unchecked' })
+    expect(tiersFromStreams({ subSource: SMALL_STREAM }, written).tiers).toEqual([written[0], { stream: 'subSource', codec: 'hevc', width: 640, height: 360, fps: 15, bitrate: 180, use: 'view' }])
+    expect(tiersDiffer(tiersFromStreams({}, written).tiers, camera(written))).toBe(false)
+  })
+
+  it('goes with its stream, and when it is not one HomeKit can use or its stream turns out not to be H.265', () => {
+    const made = (checked: Parameters<typeof tiersFromStreams>[0], current: unknown, configured?: Parameters<typeof tiersFromStreams>[2]): Array<string> =>
+      tiersFromStreams(checked, current, configured).tiers.map(tier => tier.stream)
+    expect(made({ source: MAIN_STREAM }, written, ['source'])).toEqual(['source'])
+    expect(made({ source: MAIN_STREAM }, [written[0], { ...written[1]!, codec: 'h264' }])).toEqual(['source'])
+    expect(made({ source: MAIN_STREAM }, [written[0], { stream: 'subSource', codec: 'hevc' }])).toEqual(['source'])
+    expect(made({ source: MAIN_STREAM, subSource: { ...SMALL_STREAM, codec: 'h264' } }, written)).toEqual(['source'])
+  })
+})
+
 describe('whether the checked streams say something else than the camera\'s tiers', () => {
   const written = tiersFromStreams({ source: MAIN_STREAM, subSource: SMALL_STREAM }).tiers
   const checked = (source: Record<string, unknown> = {}, subSource: Record<string, unknown> = {}): ReturnType<typeof tiersFromStreams>['tiers'] =>

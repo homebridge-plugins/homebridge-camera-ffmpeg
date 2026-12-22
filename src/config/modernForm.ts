@@ -359,16 +359,22 @@ function tierOf(stream: TierStreamKey, checked: CheckedStream | undefined): Stre
  * H.265 stream with the size, frame rate and bitrate the preview found, as it found them: the
  * plugin passes the stream through and does not check them. The best tier is recorded and viewed,
  * the other one viewed. A setting the page does not show, `keepRunning` or a `peakBitrate` still at
- * least the bitrate, is kept from the camera's tier of the same stream.
+ * least the bitrate, is kept from the camera's tier of the same stream. A stream of `configured` not
+ * checked keeps the camera's tier of it as it is written: the page has nothing to say about it.
  */
-export function tiersFromStreams(checked: Partial<Record<TierStreamKey, CheckedStream>>, current?: unknown): {
+export function tiersFromStreams(checked: Partial<Record<TierStreamKey, CheckedStream>>, current?: unknown, configured: ReadonlyArray<TierStreamKey> = TIER_STREAMS): {
   tiers: Array<MadeTier>
   streams: Record<TierStreamKey, StreamTier>
 } {
   const streams = Object.fromEntries(TIER_STREAMS.map(stream => [stream, tierOf(stream, checked[stream])])) as Record<TierStreamKey, StreamTier>
-  const made = TIER_STREAMS.flatMap(stream => streams[stream].tier ?? []).sort(better)
   const before = Array.isArray(current) ? current.filter(isObject) : []
+  const unchecked = configured.filter(stream => streams[stream].skipped === 'unchecked')
+    .flatMap(stream => before.find(entry => entry.stream === stream && tierOf(stream, entry as unknown as CheckedStream).tier) as MadeTier | undefined ?? [])
+  const made = [...TIER_STREAMS.flatMap(stream => streams[stream].tier ?? []), ...unchecked].sort(better)
   const tiers = made.map((tier, place): MadeTier => {
+    if (unchecked.includes(tier)) {
+      return tier
+    }
     const kept = before.find(entry => entry.stream === tier.stream)
     const peakBitrate = positiveInteger(kept?.peakBitrate)
     return {

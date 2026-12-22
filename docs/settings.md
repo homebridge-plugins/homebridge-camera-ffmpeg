@@ -148,7 +148,7 @@ For a camera in Modern, **What HomeKit gets** lists its tiers, and says:
 - when the lowest tier states more than 225 kbit/s, the most an Apple Watch away from home plays;
 - that the camera has a speaker in HomeKit only with talking back set up on the Sound tab, and that a speaker output gets the voice at 48 kHz, so it needs its own `-ar`.
 
-A preview never changes the tiers. When the streams checked differ from them, **USE THE CHECKED STREAMS** writes them again, keeping `keepRunning` and a `peakBitrate` still at least the bitrate. A bitrate within a fifth of the one written is not a difference, as the measured one moves with the picture, unless it settles a warning above. The camera's title shows **Modern**, and the Video tab says that its settings apply only if the camera stays Standard. The choice takes effect after you save and restart Homebridge.
+A preview never changes the tiers. When the streams checked differ from them, **USE THE CHECKED STREAMS** writes them again, keeping `keepRunning` and a `peakBitrate` still at least the bitrate; a stream not checked keeps its tier. A bitrate within a fifth of the one written is not a difference, as the measured one moves with the picture, unless it settles a warning above. The camera's title shows **Modern**, and the Video tab says that its settings apply only if the camera stays Standard. The choice takes effect after you save and restart Homebridge.
 
 ### Test Actions
 

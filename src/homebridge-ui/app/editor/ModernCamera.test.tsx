@@ -328,6 +328,9 @@ describe('the HomeKit camera type on the Recording tab', () => {
     ]
     const loaded = camera({ homekitForm: 'modern' }, { tiers: written })
     const shown = await visit([loaded], runtime(true))
+    // The main stream's own preview says nothing of the small one, whose tier stays.
+    await previewed(MAIN, 'hevc', 1920, 1080, 20, 1800)
+    expect(text()).not.toContain(t.useChecked)
     await previewed(MAIN, 'hevc', 2560, 1440, 20, 2900)
     await previewed(SMALL, 'hevc', 640, 360, 12.5, 180)
     await shown.tab(editorText.tabs.video)
