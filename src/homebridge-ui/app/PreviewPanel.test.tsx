@@ -40,7 +40,7 @@ describe('the preview panel', () => {
 
   const camera: PreviewCamera = { name: 'Garage', videoConfig: { source: '-i rtsp://cam/live' } }
 
-  async function show(shown: PreviewCamera = camera, soundCheck?: { count: number, mode: 'homekit' | 'camera' }, more: PlayerOptions = {}, extra: Pick<ComponentProps<typeof PreviewPanel>, 'failureActions' | 'restart' | 'chooseStream' | 'streamCheck' | 'onReport' | 'onBitrate'> = {}): Promise<void> {
+  async function show(shown: PreviewCamera = camera, soundCheck?: { count: number, mode: 'homekit' | 'camera' }, more: PlayerOptions = {}, extra: Pick<ComponentProps<typeof PreviewPanel>, 'failureActions' | 'restart' | 'chooseStream' | 'passedThrough' | 'streamCheck' | 'onReport' | 'onBitrate'> = {}): Promise<void> {
     await act(async () => render(
       <PreviewPanel
         host={connected}
@@ -366,6 +366,32 @@ describe('the preview panel', () => {
       })
       await vi.waitFor(() => expect(starts()).toHaveLength(2))
       expect(starts()[1]).toMatchObject({ mode: 'homekit', videoConfig: both.videoConfig })
+    })
+
+    it('shows the streams as they are for a camera in the newer form, whose video HomeKit gets so', async () => {
+      const simulate = (): HTMLSelectElement => [...root.querySelectorAll('label.cf-select')].find(label => label.textContent?.startsWith('Simulate'))!.querySelector('select')!
+      await show(both, undefined, {}, { chooseStream: true, passedThrough: true })
+      expect(root.querySelector<HTMLInputElement>('input[value="homekit"]')!.checked).toBe(true)
+      expect(simulate().disabled).toBe(true)
+      expect(streamSelect()!.disabled).toBe(false)
+      await act(async () => {
+        button('Start Preview')!.click()
+      })
+      await vi.waitFor(() => expect(starts()).toHaveLength(1))
+      expect(starts()[0]).toMatchObject({ mode: 'camera', videoConfig: both.videoConfig })
+      await act(async () => {
+        streamSelect()!.value = 'subSource'
+        streamSelect()!.dispatchEvent(new Event('change'))
+      })
+      await vi.waitFor(() => expect(starts()).toHaveLength(2))
+      expect(starts()[1]).toMatchObject({ mode: 'camera', videoConfig: { source: '-i rtsp://cam/sub' } })
+      // It already shows the stream asked for.
+      await show(both, undefined, {}, { chooseStream: true, passedThrough: true, streamCheck: { count: 1, stream: 'subSource' } })
+      expect(starts()).toHaveLength(2)
+      // Back in the standard form, what it shows is no longer what HomeKit gets.
+      await show(both, undefined, {}, { chooseStream: true })
+      expect(message()).toContain('Settings changed.')
+      expect(simulate().disabled).toBe(false)
     })
 
     it('says what it found, and the bitrate it measured, for the address it read', async () => {

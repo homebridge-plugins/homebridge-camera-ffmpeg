@@ -1007,6 +1007,7 @@ export const zhTW: Translation = {
     modeHints: {
       homekit: '執行與「家庭」App 即時影像相同的 FFmpeg 指令。',
       camera: '直接顯示攝影機本身的串流，不做任何轉換。',
+      passedThrough: '這台攝影機是新式：HomeKit 收到的就是攝影機的 H.265，所以這裡顯示攝影機本身的串流，不做任何轉換。',
     },
     stream: '串流',
     streams: {

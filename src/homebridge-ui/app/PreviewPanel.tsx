@@ -121,7 +121,7 @@ function CompatNotice({ reason, mode }: { reason: CompatReason, mode: PreviewMod
  * The preview: one camera at a time, nothing until START PREVIEW, and every state saying what
  * happened and what to do next.
  */
-export function PreviewPanel({ host, camera, playerOptions, onReport, onBitrate, soundCheck, streamCheck, chooseStream = false, failureActions, restart, initialMode = 'homekit' }: {
+export function PreviewPanel({ host, camera, playerOptions, onReport, onBitrate, soundCheck, streamCheck, chooseStream = false, passedThrough = false, failureActions, restart, initialMode = 'homekit' }: {
   host: Host
   camera: PreviewCamera
   playerOptions?: PlayerOptions
@@ -137,6 +137,8 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, onBitrate,
   streamCheck?: { count: number, stream: PreviewedStream }
   /** Offers the camera's small stream, subSource, beside its main one, for Camera stream only. */
   chooseStream?: boolean
+  /** HomeKit gets the camera's streams as they are, in its newer form: What HomeKit gets then shows them so. */
+  passedThrough?: boolean
   /** Shown under a failure: other things to try, such as another address. */
   failureActions?: ComponentChildren
   /** Each new count starts the preview again, with the camera as it is then. */
@@ -154,6 +156,9 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, onBitrate,
   const subSource = camera.videoConfig?.subSource
   const hasSmall = chooseStream && typeof subSource === 'string' && subSource.trim() !== ''
   const stream: PreviewedStream = hasSmall ? chosenStream : 'source'
+  // What the server is asked for: the stream as it is, where that is what HomeKit gets.
+  const askedFor = (chosen: PreviewMode): PreviewMode => passedThrough ? 'camera' : chosen
+  const shownMode = askedFor(mode)
   // The stream address the running preview reads, for what it finds.
   const address = useRef<unknown>(undefined)
   const [settingsChanged, setSettingsChanged] = useState(false)
@@ -161,7 +166,7 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, onBitrate,
   const [copied, setCopied] = useState<boolean>()
   const [elapsed, setElapsed] = useState(0)
   const [granted, setGranted] = useState(0)
-  const configKey = useMemo(() => JSON.stringify(camera.videoConfig ?? {}), [camera.videoConfig])
+  const configKey = useMemo(() => JSON.stringify([camera.videoConfig ?? {}, passedThrough]), [camera.videoConfig, passedThrough])
 
   useEffect(() => {
     const created = new PreviewPlayer(host, canvas.current!, { video: video.current ?? undefined, ...playerOptions })
@@ -184,10 +189,11 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, onBitrate,
     setCopied(undefined)
     setElapsed(0)
     setGranted(0)
-    // What HomeKit gets is the main stream's; the small one is shown only as it is.
-    const previewed = previewedConfig(camera.videoConfig, options.mode === 'camera' ? options.stream ?? stream : 'source')
+    // In the standard form, HomeKit gets the main stream; the small one is shown only as it is.
+    const asked = askedFor(options.mode)
+    const previewed = previewedConfig(camera.videoConfig, asked === 'camera' ? options.stream ?? stream : 'source')
     address.current = previewed.address
-    void player.start({ videoConfig: previewed.videoConfig, mode: options.mode, simulate: options.simulate })
+    void player.start({ videoConfig: previewed.videoConfig, mode: asked, simulate: options.simulate })
   }
 
   // A change to the camera's settings ends the preview: what it shows is no longer what they say.
@@ -249,7 +255,7 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, onBitrate,
     streamChecked.current = streamCheck.count
     root.current?.scrollIntoView?.({ block: 'nearest' })
     const wanted = hasSmall ? streamCheck.stream : 'source'
-    if (running && mode === 'camera' && stream === wanted) {
+    if (running && shownMode === 'camera' && stream === wanted) {
       return
     }
     setMode('camera')
@@ -289,7 +295,7 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, onBitrate,
   const playerEntry = player?.player.value
   const rows = statRows({
     stats: player?.stats.value,
-    mode,
+    mode: shownMode,
     player: playerEntry && phase === 'playing'
       ? { label: previewText.players[playerEntry.name], fps: player!.fps.value, delayMs: player!.delayMs.value, browserDropped: player!.browserDropped.value }
       : undefined,
@@ -337,7 +343,7 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, onBitrate,
       </div>
     )
   } else if (phase === 'failed' && failure) {
-    const { title, hint } = failureText(failure, mode, playerEntry?.name)
+    const { title, hint } = failureText(failure, shownMode, playerEntry?.name, passedThrough)
     const lines = (failure.output ?? []).slice(-OUTPUT_LINES)
     overlay = (
       <div class="cf-preview-message cf-preview-failed" role="alert">
@@ -371,7 +377,7 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, onBitrate,
 
   return (
     <div class="cf-preview" ref={root}>
-      {compatReason && running && !settingsChanged && <CompatNotice reason={compatReason} mode={mode} />}
+      {compatReason && running && !settingsChanged && <CompatNotice reason={compatReason} mode={shownMode} />}
       <div class={`cf-preview-screen${dim ? ' cf-preview-dim' : ''}${phase === 'failed' && !settingsChanged ? ' cf-preview-has-failure' : ''}`}>
         <canvas ref={canvas} class="cf-preview-canvas" aria-label={camera.name} role="img" hidden={builtin} />
         {/* The Built-in player's element: the browser shows its pictures itself. */}
@@ -413,7 +419,7 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, onBitrate,
         <fieldset class="cf-preview-options">
           <legend class="cf-hidden">{previewText.mode}</legend>
           {(['homekit', 'camera'] as const).map(value => (
-            <label class="cf-radio" key={value} title={previewText.modeHints[value]}>
+            <label class="cf-radio" key={value} title={passedThrough && value === 'homekit' ? previewText.modeHints.passedThrough : previewText.modeHints[value]}>
               <input type="radio" name="cf-preview-mode" value={value} checked={mode === value} onChange={() => changeOptions({ mode: value, simulate, stream })} />
               {previewText.modes[value]}
             </label>
@@ -423,7 +429,7 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, onBitrate,
             <select
               class="form-select form-select-sm"
               value={simulate}
-              disabled={mode === 'camera'}
+              disabled={shownMode === 'camera'}
               onChange={event => changeOptions({ mode, simulate: event.currentTarget.value as PreviewSimulation, stream })}
             >
               {(Object.keys(PREVIEW_SIMULATIONS) as Array<PreviewSimulation>).map(value => (
@@ -437,7 +443,7 @@ export function PreviewPanel({ host, camera, playerOptions, onReport, onBitrate,
               <select
                 class="form-select form-select-sm"
                 value={stream}
-                disabled={mode !== 'camera'}
+                disabled={shownMode !== 'camera'}
                 onChange={event => changeOptions({ mode, simulate, stream: event.currentTarget.value as PreviewedStream })}
               >
                 {(['source', 'subSource'] as const).map(value => (

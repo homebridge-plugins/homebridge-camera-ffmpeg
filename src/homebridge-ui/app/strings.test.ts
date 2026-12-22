@@ -39,6 +39,9 @@ describe('why a preview failed', () => {
       hint: 'Choose What HomeKit gets to see the video as HomeKit gets it.',
     })
     expect(failureText({ kind: 'h265' }, 'homekit').hint).toBe('Let FFmpeg convert the video: choose an encoder instead of copy.')
+    // A camera whose video HomeKit gets as it is has no converted one to look at.
+    expect(failureText({ kind: 'undecodable' }, 'camera', undefined, true)).toEqual({ title: 'The camera\'s video could not be decoded.' })
+    expect(failureText({ kind: 'not-h264', codec: 'mjpeg' }, 'camera', undefined, true).hint).toBeUndefined()
   })
 })
 

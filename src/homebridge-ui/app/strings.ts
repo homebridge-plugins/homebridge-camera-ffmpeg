@@ -1070,6 +1070,7 @@ export const previewText = {
   modeHints: {
     homekit: 'Runs the same FFmpeg command as a live view in the Home app.',
     camera: 'Shows the camera\'s own stream, passed through, with nothing converted.',
+    passedThrough: 'This camera is Modern: HomeKit gets its H.265 as it is, so this shows the camera\'s own stream, with nothing converted.',
   },
   stream: 'Stream',
   streams: {
@@ -1165,8 +1166,11 @@ const failureTexts = {
   other: 'The preview failed.',
 }
 
-/** Why a preview failed, and what to do about it. */
-export function failureText(failure: { kind: FailureKind, host?: string, encoder?: string, codec?: string, path?: string }, mode: PreviewMode, player?: PlayerName): { title: string, hint?: string } {
+/**
+ * Why a preview failed, and what to do about it. Where the camera's video is passed through to
+ * HomeKit as well, there is no converted one to look at instead.
+ */
+export function failureText(failure: { kind: FailureKind, host?: string, encoder?: string, codec?: string, path?: string }, mode: PreviewMode, player?: PlayerName, passedThrough = false): { title: string, hint?: string } {
   const t = failureTexts
   switch (failure.kind) {
     case 'auth':
@@ -1183,7 +1187,7 @@ export function failureText(failure: { kind: FailureKind, host?: string, encoder
     case 'not-h264': {
       const codec = failure.kind === 'h265' ? 'H.265' : codecName(failure.codec ?? '')
       const texts = mode === 'camera' ? t.codecCamera : t.codecCopied
-      return { title: texts.title(codec), hint: texts.hint }
+      return { title: texts.title(codec), hint: passedThrough ? undefined : texts.hint }
     }
     case 'no-sound':
       return { ...t.noSound }
@@ -1198,7 +1202,7 @@ export function failureText(failure: { kind: FailureKind, host?: string, encoder
     case 'no-player':
       return { ...t.noPlayer }
     case 'undecodable':
-      return { ...(mode === 'camera' ? t.undecodableCamera : t.undecodable) }
+      return passedThrough ? { title: t.undecodableCamera.title } : { ...(mode === 'camera' ? t.undecodableCamera : t.undecodable) }
     default:
       return { title: t.other }
   }

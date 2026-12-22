@@ -34,6 +34,7 @@ Select a camera to open its page. The row of chips at the top switches between *
 **START PREVIEW** opens one connection to the camera for up to 60 seconds. **+60 S** adds a minute, up to five minutes in all, and **STOP** ends it. The preview also stops when the page goes to the background or another preview starts. Sound starts muted: the speaker button turns it on, and the meter shows its level.
 
 - **What HomeKit gets** runs the same FFmpeg command as a live view in the Home app. **Simulate** picks the size a device asks for: iPhone or iPad · 1920 × 1080, Away from home · 1280 × 720, Small view · 640 × 360, or Apple Watch · 320 × 240.
+- For a camera in [Modern](#homekit-camera-type), What HomeKit gets shows the camera's own H.265, main or small, as HomeKit gets it: nothing is converted, so there is no Simulate.
 - **Camera stream only** shows the camera's own stream, passed through, with nothing converted. For a camera with a small stream, **Stream** picks the **Main stream** or the **Small stream**. While it shows a stream as it is, the preview measures the stream's bitrate, which [HomeKit camera type](#homekit-camera-type) uses.
 
 Beside the picture, **Input** and **Input sound** describe what the camera sends, **Output** and **Encoder** what FFmpeg makes of it and how fast, **First picture** how long the first picture took, **Dropped** what was left out to keep up, and **Player** which player plays it, at what frame rate, and how long a picture takes from its arrival to the screen.
@@ -66,7 +67,7 @@ The figures beside the picture are still those of the real encoder, and **Why?**
 
 HomeKit live view plays H.264 only. A camera that sends H.265 needs **Convert in Homebridge** or **Convert with the graphics chip** on the Video tab; with the video passed through, the camera's page says "HomeKit cannot play this camera's H.265 video as it is." In HomeKit's newer camera form, for iOS 27, the camera's H.265 is passed through instead: see [HomeKit Camera Type](#homekit-camera-type).
 
-In the preview, What HomeKit gets shows the converted H.264. Camera stream only shows the camera's H.265 itself: with the Hardware decoder where the browser has an H.265 decoder, otherwise with the Browser decoder, which decodes H.265 as well as H.264. The Compatibility view plays only when neither decoder loads, or the device is too slow.
+In the preview, What HomeKit gets shows the converted H.264, unless the camera is in Modern, which converts nothing. Camera stream only shows the camera's H.265 itself: with the Hardware decoder where the browser has an H.265 decoder, otherwise with the Browser decoder, which decodes H.265 as well as H.264. The Compatibility view plays only when neither decoder loads, or the device is too slow.
 
 ### The Tabs
 

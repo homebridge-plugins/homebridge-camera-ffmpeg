@@ -105,7 +105,8 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
 
   const withErrors = new Set(store.problems.value.filter(problem => problem.index === index).map(tabOf))
   // A camera in HomeKit's newer form passes its H.265 through in tiers, not through the live view.
-  const hevc = sendsHevc(camera) && !takesModernForm(camera)
+  const modern = takesModernForm(camera)
+  const hevc = sendsHevc(camera) && !modern
   if (hevc) {
     withErrors.add('video')
   }
@@ -134,6 +135,7 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
         camera={{ name: row.name, videoConfig, onvif: camera.onvif }}
         playerOptions={playerOptions}
         chooseStream
+        passedThrough={modern}
         onReport={(report, address) => rememberReport(address, report)}
         onBitrate={rememberBitrate}
         soundCheck={soundCheck}

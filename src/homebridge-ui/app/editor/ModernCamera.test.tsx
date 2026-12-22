@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RUNTIME_FACTS_SCHEMA } from '../../../runtimeFacts.js'
 import { rememberBitrate, rememberReport } from '../facts.js'
 import { PUSH_DELAY_MS } from '../store.js'
-import { cameraTabText, editorText, setLanguage, modernFormText as t, videoTabText } from '../strings.js'
+import { cameraTabText, editorText, previewText, setLanguage, modernFormText as t, videoTabText } from '../strings.js'
 import { mountPage } from './harness.test.helper.js'
 import { nodeIsRecent } from './ModernCamera.js'
 
@@ -373,12 +373,16 @@ describe('the HomeKit camera type on the Recording tab', () => {
     const shown = await visit([camera({ homekitForm: 'modern' }, { tiers: [MAIN_TIER], vcodec: 'copy' })], runtime(true))
     await previewed(MAIN, 'hevc', 2560, 1440, 20)
     expect(shown.root.textContent).not.toContain(editorText.hevc)
+    // The preview's What HomeKit gets is then the camera's stream as it is.
+    const hint = (): string | undefined => page!.root.querySelector<HTMLInputElement>('input[name="cf-preview-mode"][value="homekit"]')?.closest('label')?.title
+    expect(hint()).toBe(previewText.modeHints.passedThrough)
     await shown.tab(editorText.tabs.video)
     expect(shown.root.textContent).toContain(videoTabText.modernNote)
     // In Standard, passing H.265 through is still a problem.
     await visit([camera({}, { vcodec: 'copy' })], runtime(true))
     await previewed(MAIN, 'hevc', 2560, 1440, 20)
     expect(page!.root.textContent).toContain(editorText.hevc)
+    expect(hint()).toBe(previewText.modeHints.homekit)
     await page!.tab(editorText.tabs.video)
     expect(page!.root.textContent).not.toContain(videoTabText.modernNote)
   })
