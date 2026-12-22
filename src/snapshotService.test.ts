@@ -737,7 +737,7 @@ describe('the camera\'s own snapshot', () => {
     keyframe = undefined
     for (let request = 0; request < 4; request++) {
       // As if the last download were longer ago than it is kept.
-      snapshots.camera['pending'] = undefined
+      Object.assign(snapshots.camera, { pending: undefined })
       expect(await ask(snapshots)).toEqual(JPEG)
     }
     // However often it is slow, it stays the camera's snapshot, and nothing else is asked.
@@ -939,6 +939,23 @@ describe('the camera\'s own snapshot', () => {
     expect(log.debug).toHaveBeenCalledWith('The camera\'s own snapshot failed (The camera asked for a Basic sign-in for its snapshot where it asked for Digest before).', 'Cam', undefined)
   })
 
+  it('does not use an ONVIF address that sends the request on to another host, nor hand FFmpeg one that sends it to this computer', async () => {
+    const download = vi.fn(async (): Promise<never> => {
+      throw new SnapshotDownloadError('refused-redirect', 'The snapshot address sent the request on to another host; it is not followed there.')
+    })
+    const onvif = { address: 'http://192.0.2.5/onvif/device_service', username: 'admin', password: 'S3ntinel' }
+    const fromOnvif = new CameraSnapshot({ log, cameraName: 'Cam', onvif, download })
+    expect(await fromOnvif.tryOnvif('http://192.0.2.5/snap.jpg')).toEqual({ result: 'not-snapshot' })
+    expect(download).toHaveBeenCalledWith('http://192.0.2.5/snap.jpg', expect.objectContaining({ sameHost: true }))
+    expect(log.info).toHaveBeenCalledWith('The snapshot address the camera gives through ONVIF sends the request on to another host: snapshots come from the video.', 'Cam')
+    // FFmpeg would follow it.
+    const configured = new CameraSnapshot({ log, cameraName: 'Cam', address: 'http://192.0.2.5/snap.jpg', form: 'ffmpeg', download })
+    await expect(configured.take().image).rejects.toThrow('not followed')
+    expect(download).toHaveBeenLastCalledWith('http://192.0.2.5/snap.jpg', expect.objectContaining({ sameHost: false }))
+    expect(configured.handedToFfmpeg).toBe(false)
+    expect(configured.available()).toBe(true)
+  })
+
   it('does not hand FFmpeg the camera\'s ONVIF password for an address whose certificate Node did not trust', async () => {
     const untrusted = async (): Promise<never> => {
       throw new SnapshotDownloadError('certificate', 'The camera\'s certificate could not be verified (self-signed certificate).', { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' })
@@ -1030,7 +1047,7 @@ describe('the camera\'s own snapshot', () => {
       const later = async (answered: Buffer | string | undefined, wait = CAMERA_SNAPSHOT_KEEP): Promise<string> => {
         body = answered
         // As if the last download were longer ago than it is kept.
-        snapshots.camera['pending'] = undefined
+        Object.assign(snapshots.camera, { pending: undefined })
         vi.setSystemTime(Date.now() + wait)
         return (await ask(snapshots)).toString()
       }

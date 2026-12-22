@@ -142,7 +142,8 @@ export function withholdsSignIn(failure: SnapshotDownloadError, address: string,
  * picture, as FFmpeg may get one where Node.js does not: also for an HTTP status, an answer too
  * large or still coming at the timeout, as a video stream is, too many redirects, or a refused
  * user name and password from the address, which FFmpeg answers in its own way. Not when the
- * camera did not answer, nor asked for a user name and password the address does not have.
+ * camera did not answer, nor asked for a user name and password the address does not have, nor sent
+ * the request on to this computer, where FFmpeg would follow it.
  */
 export function handsToFfmpeg(failure: SnapshotDownloadError, form: 'plain' | 'ffmpeg', address: string): boolean {
   if (failure.kind === 'not-jpeg' || failure.kind === 'certificate' || failure.kind === 'clear-sign-in') {
@@ -175,7 +176,7 @@ function hasOwnSignIn(address: string): boolean {
 
 /** A failure after which an address the camera gave through ONVIF is not its snapshot. */
 function notSnapshot(failure: SnapshotDownloadError): boolean {
-  return failure.kind === 'not-jpeg' || failure.kind === 'certificate' || failure.kind === 'clear-sign-in'
+  return failure.kind === 'not-jpeg' || failure.kind === 'certificate' || failure.kind === 'clear-sign-in' || failure.kind === 'refused-redirect'
 }
 
 const NOT_JPEG: Record<NotJpeg, string> = {
@@ -321,6 +322,7 @@ export class CameraSnapshot {
     try {
       await this.download(address, {
         ...(signIn && { signIn }),
+        sameHost: true,
         session: this.session,
         signal: this.aborts.signal,
       })
@@ -353,7 +355,7 @@ export class CameraSnapshot {
     const started = Date.now()
     // How it went is told once: a download that was replaced has failed, whatever comes of it.
     let judged = false
-    const image = this.download(current.address, { signIn: current.signIn, session: this.session, signal: this.aborts.signal }).then((downloaded) => {
+    const image = this.download(current.address, { signIn: current.signIn, sameHost: current.origin === 'onvif', session: this.session, signal: this.aborts.signal }).then((downloaded) => {
       if (this.current === current) {
         this.verifiedOnce = true
       }
@@ -456,7 +458,9 @@ export class CameraSnapshot {
         ? 'asks for a Basic sign-in over plain http'
         : failure.kind === 'not-jpeg'
           ? `answers with ${NOT_JPEG[failure.details.notJpeg ?? 'other']}${failure.details.notJpeg === 'broken' ? '' : ', not a JPEG'}`
-          : `gave Node.js no picture (${failure.message.replace(/\.$/, '')})`
+          : failure.kind === 'refused-redirect'
+            ? 'sends the request on to another host'
+            : `gave Node.js no picture (${failure.message.replace(/\.$/, '')})`
     if (current.origin === 'configured' && withholdsSignIn(failure, current.address, current.signIn)) {
       // FFmpeg would have to send the camera's ONVIF password where nothing protects it.
       const why = failure.kind === 'certificate'

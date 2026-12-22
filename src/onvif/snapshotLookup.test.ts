@@ -143,10 +143,10 @@ describe('the snapshot address a camera gives through ONVIF', () => {
     expect(picture.requests).toEqual([])
   })
 
-  it('signs in only on the camera\'s ONVIF host, and not after a redirect to another', async () => {
+  it('is used only on the camera\'s ONVIF host, and does not follow a redirect to another', async () => {
     const elsewhere = await startSnapshotCamera({ auth: { scheme: 'digest' }, username: 'admin', password: PASSWORD })
     try {
-      // The picture moves to another host, which asks for a sign-in.
+      // The picture moves to another host.
       picture.respond = (request, response) => {
         if (!request.url?.startsWith('/onvif/snapshot')) {
           return false
@@ -158,8 +158,8 @@ describe('the snapshot address a camera gives through ONVIF', () => {
       const { snapshots, config } = camera()
       await lookUp(snapshots.camera, config)
       expect(snapshots.camera.origin).toBeUndefined()
-      expect(elsewhere.requests.length).toBeGreaterThan(0)
-      expect(elsewhere.requests.every(request => request.authorization === undefined)).toBe(true)
+      expect(elsewhere.requests).toHaveLength(0)
+      expect(log.info).toHaveBeenCalledWith('The snapshot address the camera gives through ONVIF sends the request on to another host: snapshots come from the video.', 'Porch')
 
       // An address on another host is neither signed in to nor used, however it is handed in.
       const download = vi.fn()

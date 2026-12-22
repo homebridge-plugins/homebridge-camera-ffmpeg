@@ -106,7 +106,7 @@ export class SnapshotTester {
       } else if (found) {
         try {
           const signIn = addressSignIn(found, onvif)
-          const downloaded = await downloadSnapshot(found, { ...(signIn && { signIn }) })
+          const downloaded = await downloadSnapshot(found, { ...(signIn && { signIn }), sameHost: true })
           const image = snapFilter ? await filterSnapshot({ path: await this.options.ffmpegPath(), image: downloaded.image, filter: snapFilter }) : downloaded.image
           return this.answer(image, now() - started, 'onvif', sourceHost(found), downloaded.auth)
         } catch (error) {

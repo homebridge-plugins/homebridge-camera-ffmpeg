@@ -35,13 +35,13 @@
  */
 import type { SnapshotRequest } from 'homebridge'
 
+import type { CameraTake } from './cameraSnapshot.js'
 import type { Logger } from './logger.js'
 import type { PrebufferKeyframe } from './prebuffer.js'
 import type { ResolutionInfo, VideoConfig } from './settings.js'
 
 import { Buffer } from 'node:buffer'
 
-import type { CameraTake } from './cameraSnapshot.js'
 import { CameraSnapshot, ffmpegAddress } from './cameraSnapshot.js'
 import * as args from './ffmpeg/args.js'
 import { stillAddress } from './ffmpeg/stillAddress.js'

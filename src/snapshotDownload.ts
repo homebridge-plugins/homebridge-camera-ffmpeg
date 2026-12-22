@@ -9,7 +9,9 @@
  * each takes one round trip; the camera's nonce count goes up with each.
  *
  * Credentials go to the camera only: a redirect to another host, or from https to http, drops
- * them. Once a camera's address asked for Digest, a later challenge there that offers only Basic is
+ * them. A redirect never leads to this computer, where a server may trust what comes from it, unless
+ * the address asked is on it; and one of an address the camera gave through ONVIF only to the same
+ * host. Once a camera's address asked for Digest, a later challenge there that offers only Basic is
  * refused, as one that would take the password in clear; and the camera's ONVIF sign-in, given
  * beside the address, is never sent as Basic over plain http. The Authorization header is never
  * logged, nor put in an error.
@@ -22,13 +24,16 @@
  * Runs in the plugin and in the settings page's server. No Homebridge here.
  */
 import type { IncomingMessage } from 'node:http'
+import type { LookupFunction } from 'node:net'
 
 import type { JpegFault } from './jpeg.js'
 
 import { Buffer } from 'node:buffer'
 import { createHash, randomBytes } from 'node:crypto'
+import dns from 'node:dns'
 import http from 'node:http'
 import https from 'node:https'
+import { BlockList, isIP } from 'node:net'
 
 import { jpegFault } from './jpeg.js'
 
@@ -42,7 +47,7 @@ export const MAX_REDIRECTS = 3
 /**
  * Why a download gave no JPEG. `downgrade`: the camera offered only Basic where it asked for Digest
  * before. `clear-sign-in`: it asked for Basic over plain http, where the sign-in to send is the
- * camera's ONVIF one.
+ * camera's ONVIF one. `refused-redirect`: it sent the request on to a host it may not.
  */
 export type DownloadFailureKind
   = | 'status'
@@ -55,6 +60,7 @@ export type DownloadFailureKind
     | 'network'
     | 'certificate'
     | 'redirects'
+    | 'refused-redirect'
     | 'aborted'
 
 /** What answered instead of a JPEG: `broken` is one that is not whole, such as one cut off. */
@@ -101,6 +107,8 @@ export interface DownloadOptions {
    * camera asks; never as Basic over plain http, which would send its password in clear.
    */
   signIn?: SignIn
+  /** Follow a redirect only to the host of the address, on any port: for one the camera gave itself. */
+  sameHost?: boolean
   /** Keeps the camera's challenge for the next download. */
   session?: AuthSession
   /** Milliseconds for the whole download, redirects and sign-in included. */
@@ -326,6 +334,35 @@ export function keepsSignIn(from: URL, to: URL): boolean {
   return to.hostname.toLowerCase() === from.hostname.toLowerCase() && !(from.protocol === 'https:' && to.protocol === 'http:')
 }
 
+const LOOPBACK = new BlockList()
+LOOPBACK.addSubnet('127.0.0.0', 8)
+LOOPBACK.addSubnet('0.0.0.0', 8)
+LOOPBACK.addAddress('::1', 'ipv6')
+LOOPBACK.addAddress('::', 'ipv6')
+
+/** Whether a host name or IP address, as a URL has it, is this computer's own loopback. */
+export function isLoopback(host: string): boolean {
+  const name = host.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase()
+  const family = isIP(name)
+  return family ? LOOPBACK.check(name, family === 6 ? 'ipv6' : 'ipv4') : name === 'localhost' || name.endsWith('.localhost')
+}
+
+function refusedLoopback(): SnapshotDownloadError {
+  return new SnapshotDownloadError('refused-redirect', 'The snapshot address sent the request on to the computer Homebridge runs on; it is not followed there.')
+}
+
+/** Looks a host up, and refuses one whose name leads to this computer. */
+const lookupElsewhere: LookupFunction = (hostname, options, callback) => {
+  dns.lookup(hostname, options, (error, address, family) => {
+    const found = (Array.isArray(address) ? address : [{ address }]) as Array<{ address: string }>
+    if (!error && found.some(({ address }) => isLoopback(address))) {
+      callback(refusedLoopback(), '', 0)
+    } else {
+      callback(error, address, family)
+    }
+  })
+}
+
 function sizeText(bytes: number): string {
   return bytes >= 1024 * 1024 ? `${bytes / 1024 / 1024} MB` : `${bytes} bytes`
 }
@@ -366,6 +403,8 @@ function isCertificateError(code: string | undefined): boolean {
 interface Attempt {
   url: URL
   authorization?: string
+  /** Sent there by another host: not when it is this computer. */
+  elsewhere: boolean
 }
 
 interface Answer {
@@ -387,6 +426,8 @@ export async function downloadSnapshot(address: string, options: DownloadOptions
   let signIn: SignIn | undefined = split.signIn ?? options.signIn
   // The camera's ONVIF sign-in, given beside the address, rather than the address's own.
   const onvifSignIn = !split.signIn && options.signIn !== undefined
+  const asked = url.hostname.toLowerCase()
+  const onThisComputer = isLoopback(asked)
 
   const controller = new AbortController()
   const onAbort = (): void => controller.abort()
@@ -418,6 +459,7 @@ export async function downloadSnapshot(address: string, options: DownloadOptions
         Accept: 'image/jpeg, image/*;q=0.8',
         ...(attempt.authorization && { Authorization: attempt.authorization }),
       },
+      ...(attempt.elsewhere && { lookup: lookupElsewhere }),
       signal: controller.signal,
     }, resolve)
     outgoing.on('error', reject)
@@ -538,7 +580,7 @@ export async function downloadSnapshot(address: string, options: DownloadOptions
     let staleRetried = false
     for (;;) {
       const authorization = authorizationFor(url)
-      const response = await request({ url, authorization }).catch(fail)
+      const response = await request({ url, authorization, elsewhere: !onThisComputer && url.hostname.toLowerCase() !== asked }).catch(fail)
       const status = response.statusCode ?? 0
 
       if (status === 401) {
@@ -581,6 +623,14 @@ export async function downloadSnapshot(address: string, options: DownloadOptions
         }
         if (next.protocol !== 'http:' && next.protocol !== 'https:') {
           throw new SnapshotDownloadError('status', `The snapshot address sent the request on to ${next.protocol} (HTTP status: ${status}).`, { status })
+        }
+        if (next.hostname.toLowerCase() !== asked) {
+          if (options.sameHost) {
+            throw new SnapshotDownloadError('refused-redirect', 'The snapshot address sent the request on to another host; it is not followed there.', { status })
+          }
+          if (!onThisComputer && isLoopback(next.hostname)) {
+            throw refusedLoopback()
+          }
         }
         // The camera's credentials stay with the camera, and never go in clear after https.
         if (!keepsSignIn(url, next)) {
