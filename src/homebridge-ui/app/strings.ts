@@ -166,6 +166,7 @@ export const onvifPanelText = {
   fields: {
     source: 'Stream address',
     subSource: 'Small stream address',
+    stillImageSource: 'Picture address',
     manufacturer: 'Manufacturer',
     model: 'Model',
     serialNumber: 'Serial number',

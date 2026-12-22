@@ -39,9 +39,9 @@ describe('the ONVIF panel', () => {
   let page: Page
   let requests: Array<[string, any]>
 
-  async function open(name: string, answers: Partial<Record<string, (body: any) => unknown>> = {}): Promise<void> {
+  async function open(name: string, answers: Partial<Record<string, (body: any) => unknown>> = {}, config: Array<Record<string, unknown>> = CONFIG): Promise<void> {
     requests = []
-    page = await mountPage(CONFIG, (homebridge) => {
+    page = await mountPage(config, (homebridge) => {
       vi.spyOn(homebridge, 'request').mockImplementation(async (path: string, body?: any) => {
         // What the running plugin wrote reaches no camera; the tests follow what does.
         if (path === '/runtime') {
@@ -84,14 +84,18 @@ describe('the ONVIF panel', () => {
     expect(changes).toContain('rtsp://admin:\u2022\u2022\u2022\u2022\u2022\u2022@192.168.1.21:554/main')
     expect(changes).not.toContain('old-pw')
     // Only the details the settings fill in otherwise: the empty ones already follow the camera.
-    expect([...panel().querySelectorAll('.cf-onvif-change-label')].map(item => item.textContent)).toEqual(['Stream address:', 'Manufacturer:'])
+    expect([...panel().querySelectorAll('.cf-onvif-change-label')].map(item => item.textContent)).toEqual(['Stream address:', 'Picture address:', 'Manufacturer:'])
     expect(changes).toContain(`Acme \u2192 Hikvision ${t.fromCamera}`)
     expect(page.store.changed.value).toBe(false)
     await page.click(page.button(t.apply)!)
     // The manufacturer is emptied, not written: the Home app goes on following the camera.
     expect(page.camera()).not.toHaveProperty('manufacturer')
     expect(page.camera()).not.toHaveProperty('firmwareRevision')
-    expect(page.videoConfig()).toEqual({ ...LINKED.videoConfig, source: '-rtsp_transport tcp -i rtsp://admin:old-pw@192.168.1.21:554/main' })
+    expect(page.videoConfig()).toEqual({
+      ...LINKED.videoConfig,
+      source: '-rtsp_transport tcp -i rtsp://admin:old-pw@192.168.1.21:554/main',
+      stillImageSource: 'http://admin:old-pw@192.168.1.21/ISAPI/Streaming/channels/101/picture',
+    })
     expect(panel().textContent).toContain(t.matches)
 
     // With the camera's profiles read, the streams are chosen among them.
@@ -102,6 +106,27 @@ describe('the ONVIF panel', () => {
     expect(panel().querySelector('.cf-onvif-changes')!.textContent).toContain('rtsp://admin:\u2022\u2022\u2022\u2022\u2022\u2022@192.168.1.21:554/sub')
     await page.click(page.button(t.keep)!)
     expect(page.videoConfig().source).toBe('-rtsp_transport tcp -i rtsp://admin:old-pw@192.168.1.21:554/main')
+  })
+
+  it.each([
+    ['http://192.168.1.99/ISAPI/Streaming/channels/101/picture', 'http://192.168.1.21/ISAPI/Streaming/channels/101/picture'],
+    ['-f mjpeg -i http://admin:old-pw@192.168.1.99/ISAPI/Streaming/channels/101/picture', '-f mjpeg -i http://admin:old-pw@192.168.1.21/ISAPI/Streaming/channels/101/picture'],
+    // The camera's own already, whatever signs in to it and whether the port is written.
+    ['http://admin:old-pw@192.168.1.21:80/ISAPI/Streaming/channels/101/picture', undefined],
+    // From the video, or from something else FFmpeg reads.
+    ['-rtsp_transport tcp -i rtsp://192.168.1.99/main', undefined],
+    [undefined, undefined],
+  ])('offers the camera\'s picture address in place of %s', async (stillImageSource, offered) => {
+    const videoConfig = { source: `-rtsp_transport tcp -i rtsp://admin:old-pw@192.168.1.21:554/main`, ...(stillImageSource && { stillImageSource }) }
+    await open('Front Door', {}, [{ platform: 'Camera-ffmpeg', cameras: [{ name: 'Front Door', videoConfig, onvif: { address: ADDRESS, username: 'admin', password: 'old-pw', profile: 'Profile_1' } }] }])
+    await page.click(page.button(t.refresh)!)
+    await settle()
+    expect([...panel().querySelectorAll('.cf-onvif-change-label')].map(item => item.textContent)).toEqual(offered ? ['Picture address:'] : [])
+    expect(panel().textContent).not.toContain('old-pw')
+    if (offered) {
+      await page.click(page.button(t.apply)!)
+      expect(page.videoConfig()).toEqual({ ...videoConfig, stillImageSource: offered })
+    }
   })
 
   it('offers to put a new ONVIF password in the stream addresses that have the old one', async () => {

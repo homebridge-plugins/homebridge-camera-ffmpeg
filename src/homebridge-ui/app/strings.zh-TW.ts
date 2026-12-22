@@ -134,6 +134,7 @@ export const zhTW: Translation = {
     fields: {
       source: '串流位址',
       subSource: '子串流位址',
+      stillImageSource: '影像網址',
       manufacturer: '製造商',
       model: '型號',
       serialNumber: '序號',

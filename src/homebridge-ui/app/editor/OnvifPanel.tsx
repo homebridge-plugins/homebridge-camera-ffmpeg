@@ -14,6 +14,8 @@ import { DETAIL_KEYS, detailsFromOnvif } from '../../../cameraDetails.js'
 import { cameraAt, CONTROLS, valueIn } from '../../../config/controls.js'
 import { originalAt } from '../../../config/patch.js'
 import { hidePasswords } from '../../../config/secrets.js'
+import { parseSource } from '../../../config/sourceParser.js'
+import { stillAddress } from '../../../ffmpeg/stillAddress.js'
 import { atReachedHost, linkOf, pickMain, pickSmall, pinnedSnapshotAddress, profileOfSource, readsStream, refreshedSource, snapshotSource, suggestedName, withNewPassword } from '../../../onvif/streams.js'
 import { ONVIF_PATHS } from '../../protocol.js'
 import { rememberDetails, reportedDetails } from '../facts.js'
@@ -32,7 +34,7 @@ type DeviceKey = typeof DETAIL_KEYS[number]
  * written with what the camera says but emptied (`follow`), so that it goes on following the camera.
  */
 export interface CameraChange {
-  key: 'source' | 'subSource' | DeviceKey
+  key: 'source' | 'subSource' | 'stillImageSource' | DeviceKey
   from: string
   to: string
   follow?: true
@@ -46,10 +48,42 @@ function hostOf(address: string): string {
   }
 }
 
+/** Whether the settings take snapshots from a picture address, so that the camera's can be compared with it. */
+function hasPictureAddress(camera: unknown): boolean {
+  return valueIn(camera, ['onvif', 'ignoreSnapshot']) !== true && stillAddress(valueIn(camera, ['videoConfig', 'stillImageSource'])) !== undefined
+}
+
+/** One address without its user name and password, as a URL writes it. */
+function withoutSignIn(address: string): string {
+  try {
+    const url = new URL(address)
+    url.username = ''
+    url.password = ''
+    return url.href
+  } catch {
+    return address
+  }
+}
+
 /**
- * Where the camera's settings differ from what the camera says: its stream addresses, and the
- * details for the Home app that the settings fill in otherwise than the camera reports them. An
- * empty detail is no difference: the Home app already shows what the camera reports.
+ * The picture address in the settings with the camera's in its place, in the form it has, and with
+ * the user name and password it has; undefined when it is the camera's already.
+ */
+function refreshedPicture(still: string, uri: string): string | undefined {
+  const { address, form } = stillAddress(still)!
+  const source = `-i ${address}`
+  if (withoutSignIn(address) === withoutSignIn(uri) || parseSource(source).fields?.kind !== 'url') {
+    return undefined
+  }
+  const refreshed = refreshedSource(source, uri).replace(/^-i /, '')
+  return form === 'plain' ? refreshed : still.replace(address, () => refreshed)
+}
+
+/**
+ * Where the camera's settings differ from what the camera says: its stream addresses, its picture
+ * address when the settings have one, and the details for the Home app that the settings fill in
+ * otherwise than the camera reports them. An empty detail is no difference: the Home app already
+ * shows what the camera reports.
  */
 export function cameraChanges(camera: unknown, link: OnvifLink, read: CameraRead): Array<CameraChange> {
   const found: Array<CameraChange> = []
@@ -63,6 +97,14 @@ export function cameraChanges(camera: unknown, link: OnvifLink, read: CameraRead
     }
     if (!readsStream(current, reached)) {
       found.push({ key, from: typeof current === 'string' ? current : '', to: refreshedSource(current, reached, link.username, link.password) })
+    }
+  }
+  const picture = read.snapshot && hasPictureAddress(camera) ? pinnedSnapshotAddress(read.snapshot, link.address) : undefined
+  if (picture) {
+    const still = valueIn(camera, ['videoConfig', 'stillImageSource']) as string
+    const to = refreshedPicture(still, picture)
+    if (to !== undefined) {
+      found.push({ key: 'stillImageSource', from: still, to })
     }
   }
   const reported = detailsFromOnvif(read.session.device)
@@ -84,6 +126,8 @@ export function applyChanges(draft: ConfigDraft, index: number, changes: Readonl
         return CONTROLS['advanced.source'].write(next, index, change.to)
       case 'subSource':
         return CONTROLS['advanced.subSource'].write(next, index, change.to)
+      case 'stillImageSource':
+        return CONTROLS['snapshots.still'].write(next, index, change.to)
       default:
         return CONTROLS[`camera.${change.key}`].write(next, index, change.follow ? '' : change.to)
     }
@@ -306,6 +350,7 @@ export function OnvifPanel({ store, host, index }: { store: Store, host: Host, i
     setChanges(undefined)
     const answer = await readCamera(host, target, session => ({
       profiles: session.profiles.filter(profile => profile.video).map(profile => profile.token),
+      ...(hasPictureAddress(camera) && { snapshot: target.profile ?? pickMain(session.profiles) }),
     }))
     if (!mounted.current) {
       return

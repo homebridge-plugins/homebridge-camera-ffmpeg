@@ -35,7 +35,7 @@ A camera added another way can be linked later, on its **Camera** tab:
 
 - **LINK TO ONVIF…** asks for the **ONVIF address**, such as `http://192.168.1.21/onvif/device_service`, the **ONVIF username** and the **ONVIF password**.
 - **Main stream profile** and **Small stream profile** say which of the camera's profiles the stream addresses come from.
-- **REFRESH FROM CAMERA** reads the camera again and lists what differs from the settings, such as a new stream address, before changing anything: **APPLY CHANGES** or **KEEP AS IT IS**.
+- **REFRESH FROM CAMERA** reads the camera again and lists what differs from the settings, such as a new stream address or picture address after the camera's IP address changed, before changing anything: **APPLY CHANGES** or **KEEP AS IT IS**.
 - **UNLINK** removes the link. The stream addresses stay as they are.
 - When you change the ONVIF password, the page offers to change it in the stream addresses too.
 
