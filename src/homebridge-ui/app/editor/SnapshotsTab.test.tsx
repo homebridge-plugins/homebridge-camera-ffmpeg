@@ -114,6 +114,8 @@ describe('the Snapshots tab', () => {
     const from = (): string => page.root.querySelector('.cf-snapshot-from')!.textContent!
     const toggle = (): HTMLInputElement => page.root.querySelector<HTMLInputElement>('input[role="switch"]')!
     expect(from()).toBe(t.fromOnvif)
+    // The page cannot tell yet whether the camera gives one.
+    expect(from()).toMatch(/^When the camera gives a picture address through ONVIF,/)
     expect(toggle().checked).toBe(true)
     expect(page.root.querySelector(`label[for="${toggle().id}"]`)!.textContent).toBe(t.useOnvif)
     await page.click(toggle())

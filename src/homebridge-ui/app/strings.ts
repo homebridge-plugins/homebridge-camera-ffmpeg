@@ -631,7 +631,7 @@ export const snapshotsTabText = {
   fromAddress: 'Snapshots come from the camera\'s own picture address, which the plugin downloads itself, without FFmpeg, signing in as the camera asks. While it fails, snapshots come from the video.',
   fromAddressOwnSignIn: 'It signs in with the user name and password in the address.',
   fromAddressOnvifSignIn: 'It signs in with the camera\'s ONVIF user name and password, as the address is on the camera\'s ONVIF host and holds none of its own.',
-  fromOnvif: 'Snapshots come from the picture address the camera gives through ONVIF, which the plugin asks for at start-up and signs in to with the camera\'s ONVIF user name and password. Until a picture came from it, snapshots come from the video.',
+  fromOnvif: 'When the camera gives a picture address through ONVIF, snapshots come from there: the plugin asks for the address at start-up and signs in to it with the camera\'s ONVIF user name and password. When it gives none, and until a picture came from it, they come from the video.',
   fromVideo: 'Snapshots come from a frame of the video: the newest keyframe of the recording buffer while it runs, or else a frame FFmpeg takes from the stream.',
   fromCustom: 'Snapshots come from this FFmpeg input, which FFmpeg opens for every snapshot.',
   fromCustomAddress: 'Snapshots come from this address, which the plugin downloads itself first, without FFmpeg, as a picture address on the camera. When the camera gives the plugin no picture there, such as a video stream, FFmpeg fetches it as written from then on. While it fails, snapshots come from the video.',
