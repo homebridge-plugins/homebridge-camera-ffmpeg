@@ -337,6 +337,11 @@ describe('the HomeKit camera type on the Recording tab', () => {
     await shown.click(shown.button(t.useChecked)!)
     expect(shown.videoConfig().tiers).toEqual([{ ...MAIN_TIER, peakBitrate: 3500 }, { ...SMALL_TIER, keepRunning: true }])
     expect(text()).not.toContain(t.useChecked)
+    // The bitrate measured moves with the picture: near the one written, it is not offered again.
+    await previewed(MAIN, 'hevc', 2560, 1440, 20, 3040.5)
+    expect(text()).not.toContain(t.useChecked)
+    await previewed(MAIN, 'hevc', 2560, 1440, 20, 1500)
+    expect(text()).toContain(t.useChecked)
   })
 
   it.each([['legacy'], ['modern'], ['a form from a later version'], [{ kept: ['as', 'is'] }], ['none']])(

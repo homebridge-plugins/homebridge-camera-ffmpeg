@@ -8,7 +8,7 @@ import type { Store } from '../store.js'
 import { useEffect, useId, useRef, useState } from 'preact/hooks'
 
 import { cameraAt, CONTROLS, valueIn } from '../../../config/controls.js'
-import { homekitFormOf, modernPlan, plannedTiers, tierAdvice, tiersFromStreams } from '../../../config/modernForm.js'
+import { homekitFormOf, modernPlan, plannedTiers, tierAdvice, tiersDiffer, tiersFromStreams } from '../../../config/modernForm.js'
 import { originalAt } from '../../../config/patch.js'
 import { talkbackRoute } from '../../../config/talkback.js'
 import { softwareVideoFilters, writtenVideoFilters } from '../../../ffmpeg/videoFilters.js'
@@ -248,7 +248,7 @@ export function ModernCameraChoice({ store, host, index, onCheckStream }: {
           {form === 'modern' && asking === undefined && (
             <Tiers
               camera={camera}
-              differs={made.tiers.length > 0 && JSON.stringify(made.tiers) !== JSON.stringify(currentTiers)}
+              differs={made.tiers.length > 0 && tiersDiffer(made.tiers, camera)}
               onUseChecked={() => store.edit(before => tiersControl.write(before, index, made.tiers))}
             />
           )}

@@ -404,3 +404,38 @@ export function tierAdvice(camera: unknown): Array<TierAdvice> {
   }
   return advice
 }
+
+/**
+ * How far a tier's bitrate may be from what the preview measures before the page offers to write the
+ * new figure: the measure is an average that moves with the picture, never twice the same.
+ */
+const BITRATE_MARGIN = 0.2
+
+/**
+ * Whether the tiers made from a camera's checked streams say something else than its own, for the
+ * page to offer them. A bitrate near the one written does not, unless it settles something the page
+ * says about the tiers, such as one above Apple's highest that the camera no longer sends.
+ */
+export function tiersDiffer(made: ReadonlyArray<MadeTier>, camera: unknown): boolean {
+  const videoConfig = isObject(camera) && isObject(camera.videoConfig) ? camera.videoConfig : {}
+  const current = videoConfig.tiers
+  if (!Array.isArray(current) || current.length !== made.length) {
+    return true
+  }
+  const near = made.map((tier, index): MadeTier => {
+    const written = isObject(current[index]) ? numberOf(current[index].bitrate) : undefined
+    return written !== undefined && Math.abs(tier.bitrate - written) <= written * BITRATE_MARGIN ? { ...tier, bitrate: written } : tier
+  })
+  if (!sameSettings(near, current)) {
+    return true
+  }
+  const said = (tiers: unknown): Array<string> => tierAdvice({ videoConfig: { ...videoConfig, tiers } }).map(advice => `${advice.code} ${advice.stream}`)
+  const now = said(made)
+  return said(current).some(advice => !now.includes(advice))
+}
+
+/** Whether two lists of tiers have the same settings, in whatever order each tier's are written. */
+function sameSettings(made: ReadonlyArray<object>, current: ReadonlyArray<unknown>): boolean {
+  const sorted = (tier: unknown): unknown => isObject(tier) ? Object.entries(tier).sort(([a], [b]) => (a < b ? -1 : 1)) : tier
+  return JSON.stringify(made.map(sorted)) === JSON.stringify(current.map(sorted))
+}

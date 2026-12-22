@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { appleMaximumKbps, homekitFormOf, modernPlan, plannedTiers, tierAdvice, tiersFromStreams, WATCH_AWAY_KBPS } from './modernForm.js'
+import { appleMaximumKbps, homekitFormOf, modernPlan, plannedTiers, tierAdvice, tiersDiffer, tiersFromStreams, WATCH_AWAY_KBPS } from './modernForm.js'
 
 // The settings page runs this module in the browser.
 vi.mock('homebridge', () => {
@@ -132,10 +132,10 @@ describe('whether a camera can take the newer form, by its config', () => {
   })
 })
 
-describe('the tiers the settings page makes from the streams its preview checked', () => {
-  const MAIN_STREAM = { codec: 'hevc', width: 2560, height: 1440, fps: 20, bitrate: 2900 }
-  const SMALL_STREAM = { codec: 'hevc', width: 640, height: 360, fps: 15, bitrate: 180 }
+const MAIN_STREAM = { codec: 'hevc', width: 2560, height: 1440, fps: 20, bitrate: 2900 }
+const SMALL_STREAM = { codec: 'hevc', width: 640, height: 360, fps: 15, bitrate: 180 }
 
+describe('the tiers the settings page makes from the streams its preview checked', () => {
   it('passes each H.265 stream through as found, the best first, recorded, and the other viewed', () => {
     const { tiers, streams } = tiersFromStreams({ subSource: { ...SMALL_STREAM, fps: 12.5 }, source: MAIN_STREAM })
     expect(tiers).toEqual([
@@ -188,6 +188,36 @@ describe('the tiers the settings page makes from the streams its preview checked
       { stream: 'subSource', codec: 'hevc', width: 640, height: 360, fps: 15, bitrate: 180, use: 'view', keepRunning: true },
     ])
     expect(tiersFromStreams({ source: { ...MAIN_STREAM, bitrate: 2400 } }, current).tiers[0]!.peakBitrate).toBe(2500)
+  })
+})
+
+describe('whether the checked streams say something else than the camera\'s tiers', () => {
+  const written = tiersFromStreams({ source: MAIN_STREAM, subSource: SMALL_STREAM }).tiers
+  const checked = (source: Record<string, unknown> = {}, subSource: Record<string, unknown> = {}): ReturnType<typeof tiersFromStreams>['tiers'] =>
+    tiersFromStreams({ source: { ...MAIN_STREAM, ...source }, subSource: { ...SMALL_STREAM, ...subSource } }, written).tiers
+
+  it('says so for another size, frame rate, stream or number of tiers, and for a bitrate well off', () => {
+    expect(tiersDiffer(checked(), camera(written))).toBe(false)
+    expect(tiersDiffer(checked({ width: 1920, height: 1080 }), camera(written))).toBe(true)
+    expect(tiersDiffer(checked({ fps: 25 }), camera(written))).toBe(true)
+    expect(tiersDiffer(checked({ bitrate: 2900 * 1.3 }), camera(written))).toBe(true)
+    expect(tiersDiffer(checked({ bitrate: 2900 * 0.7 }), camera(written))).toBe(true)
+    expect(tiersDiffer(checked().slice(0, 1), camera(written))).toBe(true)
+    expect(tiersDiffer(checked(), camera(undefined))).toBe(true)
+    expect(tiersDiffer(checked(), camera([written[0], 'text']))).toBe(true)
+  })
+
+  it('does not for a bitrate that moves with the picture, nor for the order the settings are written in', () => {
+    expect(tiersDiffer(checked({ bitrate: 3012.4 }, { bitrate: 171.2 }), camera(written))).toBe(false)
+    expect(tiersDiffer(checked(), camera(written.map(tier => Object.fromEntries(Object.entries(tier).reverse()))))).toBe(false)
+  })
+
+  it('says so for a bitrate nearby that settles what the page says about the tiers, and not for one that would start it', () => {
+    const above = [written[0], { ...written[1]!, bitrate: 200 }]
+    // Apple's highest at 640x360 is 190 kbit/s.
+    expect(tiersDiffer(checked({}, { bitrate: 185 }), camera(above))).toBe(true)
+    expect(tiersDiffer(checked({}, { bitrate: 195 }), camera(above))).toBe(false)
+    expect(tiersDiffer(checked({}, { bitrate: 195 }), camera(written))).toBe(false)
   })
 })
 
