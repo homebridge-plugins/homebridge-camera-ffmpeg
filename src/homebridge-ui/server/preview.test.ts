@@ -12,8 +12,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { pictureArgs, previewCommand } from '../../ffmpeg/preview.js'
 import { killAllFfmpeg, runningFfmpegCount } from '../../ffmpegRunner.js'
+import { ONVIF_PATHS } from '../protocol.js'
 import { MatroskaSoundReader } from './bitstream.js'
-import { configuredFfmpeg, packetFormat, PreviewRequestError, PreviewService, quietPreviewRequests } from './preview.js'
+import { configuredFfmpeg, packetFormat, PreviewRequestError, PreviewService, quietRepeatedRequests } from './preview.js'
 
 const fixtures = fileURLToPath(new URL('./fixtures/', import.meta.url))
 const ffmpegFixtures = fileURLToPath(new URL('../../ffmpeg/fixtures/', import.meta.url))
@@ -459,14 +460,16 @@ describe('the preview\'s FFmpeg', () => {
 })
 
 describe('the server\'s log', () => {
-  it('leaves out the preview\'s requests, which come every second', () => {
+  it('leaves out the requests a preview and the event view repeat every few seconds', () => {
     const lines: Array<Array<unknown>> = []
     const target = { log: (...args: Array<unknown>) => lines.push(args) }
-    quietPreviewRequests(target)
+    quietRepeatedRequests(target)
     target.log('Incoming Request:', '/preview/ack')
+    target.log('Incoming Request:', ONVIF_PATHS.listenBeat)
+    target.log('Incoming Request:', ONVIF_PATHS.listen)
     target.log('Incoming Request:', '/runtime')
     target.log('something else')
-    expect(lines).toEqual([['Incoming Request:', '/runtime'], ['something else']])
+    expect(lines).toEqual([['Incoming Request:', ONVIF_PATHS.listen], ['Incoming Request:', '/runtime'], ['something else']])
   })
 })
 

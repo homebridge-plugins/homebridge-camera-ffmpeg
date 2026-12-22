@@ -16,7 +16,7 @@ import { FfmpegInfoService } from './server/ffmpegInfo.js'
 import { testMqtt } from './server/mqttTest.js'
 import { OnvifService } from './server/onvif.js'
 import { OnvifListener } from './server/onvifEvents.js'
-import { configuredFfmpeg, PreviewService, quietPreviewRequests } from './server/preview.js'
+import { configuredFfmpeg, PreviewService, quietRepeatedRequests } from './server/preview.js'
 import { runtimeAnswer } from './server/runtime.js'
 import { SnapshotTester } from './server/snapshot.js'
 import { TestToneService } from './server/testTone.js'
@@ -60,7 +60,7 @@ class PluginUiServer extends HomebridgePluginUiServer {
 
   constructor() {
     super()
-    quietPreviewRequests()
+    quietRepeatedRequests()
     this.onRequest('/runtime', () => runtimeAnswer(this.homebridgeStoragePath, getVersion()))
     this.onRequest(CAMERA_STATUS_PATH, () => cameraStatusAnswer(this.homebridgeStoragePath))
     this.onRequest('/cachedAccessories', () => cachedAccessories(this.homebridgeStoragePath, PLUGIN_NAME))
