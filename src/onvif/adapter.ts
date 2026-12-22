@@ -13,13 +13,17 @@ import type { CameraEventMessage, EventItem } from './match.js'
 
 import { isSenderNotAuthorizedFault, Onvif, OnvifAuthError, OnvifParseError, OnvifResponseError, OnvifSoapFaultError, OnvifTimeoutError, OnvifTransportError, Subscription } from 'onvif'
 
+import { guardAnswers, UNREADABLE_ANSWER } from './answerGuard.js'
 import { OnvifFailure } from './client.js'
 
 /** Each call's time limit unless the caller sets one. */
 const DEFAULT_TIMEOUT_MS = 8000
 
-/** The most of a camera's answer that is read; a few hundred kilobytes is already a lot. */
-const MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+/**
+ * The most of a camera's answer that is read. The longest is a recorder's list of profiles: 64
+ * channels of 3 streams at up to 6 KB each are a little over 1 MB.
+ */
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
 function deviceUrl(address: string): URL {
   let url: URL
@@ -77,6 +81,9 @@ function failure(error: unknown, url: URL, call: string): OnvifFailure {
   }
   if (error instanceof OnvifTransportError) {
     const code = tidy((error as { code?: unknown }).code)
+    if (code === UNREADABLE_ANSWER) {
+      return new OnvifFailure('not-onvif', `${at} answered, but not as an ONVIF device.`)
+    }
     return code === 'ETIMEDOUT'
       ? new OnvifFailure('timeout', `The camera did not answer at ${at}.`)
       : new OnvifFailure('unreachable', `Nothing answered at ${at}${code ? ` (${code})` : ''}.`)
@@ -166,7 +173,7 @@ function topicPaths(node: unknown, path: Array<string> = []): Array<string> {
 }
 
 function newOnvif(url: URL, target: OnvifTarget, wsSecurity: boolean): Onvif {
-  return new Onvif({
+  const onvif = new Onvif({
     hostname: url.hostname.replace(/^\[|\]$/g, ''),
     port: url.port ? Number(url.port) : url.protocol === 'https:' ? 443 : 80,
     path: `${url.pathname}${url.search}`,
@@ -180,6 +187,13 @@ function newOnvif(url: URL, target: OnvifTarget, wsSecurity: boolean): Onvif {
     useWSSecurity: wsSecurity,
     autoConnect: false,
   })
+  // The package keeps one agent for the events and one for the rest, until it is closed.
+  for (const agent of [onvif.agent, onvif.events.agent]) {
+    if (typeof agent === 'object') {
+      guardAnswers(agent)
+    }
+  }
+  return onvif
 }
 
 /**

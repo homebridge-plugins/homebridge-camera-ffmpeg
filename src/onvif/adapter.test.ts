@@ -1,3 +1,4 @@
+import type { ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
 import type { OnvifConnection, OnvifStep } from './client.js'
@@ -6,6 +7,7 @@ import type { FakeDevice, FakeDeviceOptions } from './fakeDevice.test.helper.js'
 import { Buffer } from 'node:buffer'
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
+import { monitorEventLoopDelay } from 'node:perf_hooks'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -227,6 +229,66 @@ describe('what goes wrong', () => {
     expect(failure.kind).toBe('timeout')
   })
 
+  /** A server that answers every request as told, whatever it asks. */
+  async function answering(answer: (response: ServerResponse) => void): Promise<string> {
+    const server = createServer((request, response) => {
+      request.resume()
+      answer(response)
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    started.push({ close: () => new Promise<void>((resolve) => {
+      server.closeAllConnections()
+      server.close(() => resolve())
+    }) })
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}/onvif/device_service`
+  }
+
+  it.each([['with its length', { 'Content-Length': '5000' }], ['in chunks', {}]])('says when an answer is cut off in the middle, sent %s', async (_how, headers) => {
+    const address = await answering((response) => {
+      response.writeHead(200, { 'Content-Type': 'application/soap+xml', ...headers })
+      response.write('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Body>')
+      setTimeout(() => response.destroy(), 20)
+    })
+    const failure = await refusal(onvifClient.connect({ address, timeout: 3000 }))
+    expect(failure.kind).toBe('unreachable')
+    expect(failure.message).toMatch(/^Nothing answered at 127\.0\.0\.1:\d+ \(ECONNRESET\)\.$/)
+  })
+
+  it('says when an answer stops in the middle', async () => {
+    const address = await answering((response) => {
+      response.writeHead(200, { 'Content-Type': 'application/soap+xml' })
+      response.write('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Body>')
+    })
+    expect((await refusal(onvifClient.connect({ address, timeout: 300 }))).kind).toBe('timeout')
+  })
+
+  // Read by the package, this one takes about half a second, and four times as long at twice the size.
+  it.each([['in one piece', 256 * 1024], ['in small pieces', 8]])('does not read an answer that only keeps Homebridge busy, sent %s', async (_how, piece) => {
+    const flood = Buffer.from(`<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Body>${'&'.repeat(256 * 1024)};</s:Body></s:Envelope>`)
+    const address = await answering((response) => {
+      response.writeHead(200, { 'Content-Type': 'application/soap+xml' })
+      for (let at = 0; at < Math.min(flood.length, piece * 2000); at += piece) {
+        response.write(flood.subarray(at, at + piece))
+      }
+      response.end()
+    })
+    const block = monitorEventLoopDelay({ resolution: 5 })
+    block.enable()
+    const failure = await refusal(onvifClient.connect({ address, timeout: 3000 }))
+    block.disable()
+    expect(failure.kind).toBe('not-onvif')
+    expect(block.max / 1e6).toBeLessThan(250)
+  })
+
+  it('reads an answer with many entities, and one with the few loose & that some cameras leave in their addresses', async () => {
+    const fake = await device({ info: { Model: `Cam${' & more'.repeat(2000)}` } })
+    expect((await signIn(fake)).session.device.model).toMatch(/^Cam(?: & more){2000}$/)
+
+    const time = '<tt:Time><tt:Hour>1</tt:Hour><tt:Minute>2</tt:Minute><tt:Second>3</tt:Second></tt:Time><tt:Date><tt:Year>2026</tt:Year><tt:Month>1</tt:Month><tt:Day>2</tt:Day></tt:Date>'
+    const address = await answering(response => response.end(`<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema"><s:Body><tds:GetSystemDateAndTimeResponse><tds:SystemDateAndTime><tt:DateTimeType>${'a=1&b=2'.repeat(200)}</tt:DateTimeType><tt:UTCDateTime>${time}</tt:UTCDateTime></tds:SystemDateAndTime></tds:GetSystemDateAndTimeResponse></s:Body></s:Envelope>`))
+    expect((await onvifClient.check(address, 3000)).clockOffsetMs).toBeDefined()
+  })
+
   it('says a device with no video service has none', async () => {
     expect((await refusal(signIn(await device({ media1: false, media2: false })))).kind).toBe('no-video')
     expect((await refusal(signIn(await device({ noVideo: true })))).kind).toBe('no-video')
@@ -316,6 +378,22 @@ describe('events', () => {
     const subscription = await (await signIn(fake)).subscribe(60_000)
 
     expect((await refusal(subscription.pull(5000, 10))).kind).toBe('unreachable')
+  })
+
+  it('says so too when the camera had begun its answer, and when told to stop', async () => {
+    const fake = await device({ events: [MOTION], cutPullsAfterMs: 300, pullHeadFirst: true })
+    const subscription = await (await signIn(fake)).subscribe(60_000)
+    expect((await refusal(subscription.pull(5000, 10))).kind).toBe('unreachable')
+
+    const patient = await device({ events: [MOTION], pullHeadFirst: true })
+    const second = await (await signIn(patient)).subscribe(60_000)
+    const abort = new AbortController()
+    const pulled = second.pull(20_000, 10, abort.signal)
+    setTimeout(() => abort.abort(), 100)
+    await refusal(pulled)
+    const heard = second.pull(5000, 10)
+    setTimeout(() => patient.emit({ topic: MOTION, data: { IsMotion: 'true' } }), 100)
+    expect(await heard).toHaveLength(1)
   })
 
   it('repeats the current states when asked', async () => {

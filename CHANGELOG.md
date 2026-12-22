@@ -55,6 +55,7 @@ All notable changes to this project will be documented in this file. This projec
 * "Stopped video stream." is logged once per live view; HomeKit stops a live view again after it has already ended, such as when FFmpeg failed at the start, which logged it a second time
 * live view leaves out empty entries in `videoFilter`, such as from a trailing or double comma or an empty value, as snapshots and recordings already did; FFmpeg refused the empty filter, so the live view did not start ([#1578](https://github.com/homebridge-plugins/homebridge-camera-ffmpeg/pull/1578))
 * live view, snapshots and recordings also leave out `videoFilter` entries that hold only spaces, and take `none` with spaces around it, as in `hflip, none`, however often it is written; FFmpeg refused both. Every other filter is passed on as written, spaces included, which FFmpeg ignores
+* a camera whose answer to an ONVIF request is cut off in the middle, such as when it restarts or its network drops while it answers, no longer leaves the plugin waiting for good: the plugin heard no more motion and no doorbell from it until Homebridge restarted, and logged nothing. It now signs in again, as after any lost connection. An answer made to keep Homebridge busy, which stopped everything else in it for seconds to minutes, is refused, and the most that is read of an answer is 2 MB, from 4
 
 ### Documentation
 
