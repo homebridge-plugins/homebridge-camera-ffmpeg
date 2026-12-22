@@ -9,8 +9,8 @@
  * one the camera gave through ONVIF always, a `stillImageSource` when it is on the host of the
  * camera's ONVIF address.
  *
- * A download that fails or takes longer than the snapshot service waits counts against the
- * address; after CAMERA_SNAPSHOT_STRIKES in a row, it is left alone for CAMERA_SNAPSHOT_BACKOFF,
+ * A download that fails, or that was so slow that another picture answered in its place, counts
+ * against the address; after CAMERA_SNAPSHOT_STRIKES in a row, it is left alone for CAMERA_SNAPSHOT_BACKOFF,
  * then tried once, each failure doubling the wait up to CAMERA_SNAPSHOT_MAX_BACKOFF. The log gets
  * one line when the camera's snapshot stops being used and one when it works again.
  *
@@ -210,6 +210,8 @@ export interface CameraSnapshotOptions {
 export interface CameraTake {
   image: Promise<Buffer>
   fresh: boolean
+  /** Counts the download as a failure, once: it was so slow that another picture answered in its place. */
+  replaced: () => void
 }
 
 export class CameraSnapshot {
@@ -236,7 +238,7 @@ export class CameraSnapshot {
   /** While the camera's snapshot is stopped: until when, and how long the next wait is. */
   private stoppedUntil?: number
   private backoff = CAMERA_SNAPSHOT_BACKOFF
-  private pending?: Promise<Buffer>
+  private pending?: Omit<CameraTake, 'fresh'>
   private readonly aborts = new AbortController()
 
   constructor(options: CameraSnapshotOptions) {
@@ -338,37 +340,47 @@ export class CameraSnapshot {
 
   /**
    * The camera's snapshot. Requests within CAMERA_SNAPSHOT_KEEP of a download that worked, or while
-   * one runs, share it. `slowAfter` is how long a download may take before it counts as a failure,
-   * though its picture is still used.
+   * one runs, share it.
    */
-  take(slowAfter: number): CameraTake {
+  take(): CameraTake {
     if (this.pending) {
-      return { image: this.pending, fresh: false }
+      return { ...this.pending, fresh: false }
     }
     const current = this.current!
     const started = Date.now()
+    // How it went is told once: a download that was replaced has failed, whatever comes of it.
+    let judged = false
     const image = this.download(current.address, { signIn: current.signIn, session: this.session, signal: this.aborts.signal }).then((downloaded) => {
       if (this.current === current) {
         this.verifiedOnce = true
       }
-      if (Date.now() - started > slowAfter) {
-        this.failed(current, `it took ${((Date.now() - started) / 1000).toFixed(1)} seconds`)
-      } else {
+      if (!judged) {
+        judged = true
         this.worked()
       }
       return downloaded.image
     }, (error: unknown) => {
-      this.failedWith(current, error)
+      this.failedWith(current, error, judged)
+      judged = true
       throw error
     })
-    this.pending = image
+    const pending = {
+      image,
+      replaced: () => {
+        if (!judged) {
+          judged = true
+          this.failed(current, `no picture after ${((Date.now() - started) / 1000).toFixed(1)} seconds`)
+        }
+      },
+    }
+    this.pending = pending
     const forget = (): void => {
-      if (this.pending === image) {
+      if (this.pending === pending) {
         this.pending = undefined
       }
     }
     image.then(() => setTimeout(forget, CAMERA_SNAPSHOT_KEEP).unref(), forget)
-    return { image, fresh: true }
+    return { ...pending, fresh: true }
   }
 
   /** Stops any download, when Homebridge shuts down. */
@@ -386,7 +398,8 @@ export class CameraSnapshot {
     this.certificateWarned = false
   }
 
-  private failedWith(current: NonNullable<CameraSnapshot['current']>, error: unknown): void {
+  /** What a failed download means for the address; `counted` when it counts against it already. */
+  private failedWith(current: NonNullable<CameraSnapshot['current']>, error: unknown, counted: boolean): void {
     if (this.current !== current) {
       return
     }
@@ -400,14 +413,18 @@ export class CameraSnapshot {
         this.certificateWarned = true
         this.log.warn(`The camera's snapshot address now has a certificate Node.js does not trust, where it was trusted before: the certificate changed, or something else answers there. Snapshots come from the video until it is trusted again; the plugin keeps trying, less often.`, this.cameraName)
       }
-      this.failed(current, failure.message.replace(/\.$/, ''))
+      if (!counted) {
+        this.failed(current, failure.message.replace(/\.$/, ''))
+      }
       return
     }
     if (failure && (current.origin === 'configured' ? handsToFfmpeg(failure, this.form, current.address) : notSnapshot(failure))) {
       this.notTheCameraSnapshot(current, failure)
       return
     }
-    this.failed(current, (error as Error).message.replace(/\.$/, ''))
+    if (!counted) {
+      this.failed(current, (error as Error).message.replace(/\.$/, ''))
+    }
   }
 
   /** Counts a failure, and stops the camera's snapshot for a while after too many. */
