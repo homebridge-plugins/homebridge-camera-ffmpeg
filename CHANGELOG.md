@@ -51,7 +51,7 @@ All notable changes to this project will be documented in this file. This projec
 * `ignoreSnapshot`, in `onvif`: `true` leaves out the picture address a camera linked to ONVIF gives, for a camera whose picture there is wrong; snapshots then come from the video, as before 4.5.0. Off by default, and of no use with `stillImageSource`, which always comes first.
 * `homekitForm`, for each camera: `legacy`, the standard form, as before and when the key is absent, or `modern`, HomeKit's newer camera form for iOS 27. Only these two; any other value is the standard form.
 * `tiers`, in `videoConfig`: the tiers a camera in HomeKit's newer form offers, each with `stream` (`source` or `subSource`), `codec` (`hevc`; a tier of `h264` is left out), the stream's own `width`, `height` and `fps`, `bitrate` and, optionally, `peakBitrate`, `use` (`view`, `record` or `both`) and `keepRunning`. Up to three. The settings page writes them on the Recording tab from what its preview finds in the camera's streams, and the classic form shows them under HomeKit Camera Type, with Keep Running once a tier has a stream, so that a save there gives no camera an empty tier.
-* `recordingCopy`, in `videoConfig`: `true` records the camera's own H.264 without converting it, as below; `false` by default.
+* `recordingCopy`, in `videoConfig`: `true` records the camera's own H.264 without converting it, as above; `false` by default.
 
 ### Bug Fixes
 
