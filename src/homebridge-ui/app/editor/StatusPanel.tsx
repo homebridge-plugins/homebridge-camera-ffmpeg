@@ -12,7 +12,7 @@ import { homekitFormOf } from '../../../config/modernForm.js'
 import { originalAt } from '../../../config/patch.js'
 import { BROKEN_RUNS, tcpMayHelp } from '../../../config/sourceParser.js'
 import { CAMERA_STATUS_PATH } from '../../protocol.js'
-import { editorText, statusText as t } from '../strings.js'
+import { editorText, shownLanguage, statusText as t } from '../strings.js'
 import { Collapsible } from './rows.js'
 
 /** How often the page asks again: the plugin writes a change down within 15 seconds. */
@@ -42,7 +42,7 @@ function useCameraStatus(host: Host): CameraStatusAnswer['status'] {
 export function timeText(iso: string, now = new Date()): string {
   const time = new Date(iso)
   const today = time.toDateString() === now.toDateString()
-  return time.toLocaleString(document.documentElement.lang || undefined, today
+  return time.toLocaleString(shownLanguage(), today
     ? { hour: '2-digit', minute: '2-digit' }
     : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }

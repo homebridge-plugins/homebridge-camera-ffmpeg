@@ -1507,6 +1507,13 @@ function pour(target: Tree, source: Tree): void {
   }
 }
 
+let shown: Language = 'en'
+
+/** The language the page shows now, for dates and times. */
+export function shownLanguage(): Language {
+  return shown
+}
+
 /** The English texts as written above, kept apart from the ones the page shows; translations are checked against them. */
 export const englishTexts: Translation = copyTree(texts)
 
@@ -1525,5 +1532,6 @@ export async function setLanguage(language: Language): Promise<Language> {
     }
   }
   pour(texts as unknown as Tree, translation as unknown as Tree)
+  shown = language
   return language
 }

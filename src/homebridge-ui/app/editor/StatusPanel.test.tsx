@@ -7,7 +7,7 @@ import { act } from 'preact/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { CAMERA_STATUS_PATH } from '../../protocol.js'
-import { statusText as t } from '../strings.js'
+import { setLanguage, statusText as t } from '../strings.js'
 import { mountPage } from './harness.test.helper.js'
 import { STATUS_POLL_MS, timeText } from './StatusPanel.js'
 
@@ -114,9 +114,16 @@ describe('the camera\'s status on the Camera tab', () => {
 })
 
 describe('a time', () => {
+  afterEach(async () => void await setLanguage('en'))
+
+  it('is written as the page\'s language does', async () => {
+    await setLanguage('zh-TW')
+    expect(timeText(new Date(2026, 11, 21, 9, 5).toISOString(), new Date(2026, 11, 22))).toBe('12月21日 上午09:05')
+  })
+
   it('comes with the day unless it is today', () => {
     const now = new Date(2026, 11, 22, 18, 0)
     expect(timeText(new Date(2026, 11, 22, 9, 5).toISOString(), now)).not.toMatch(/Dec|22/)
-    expect(timeText(new Date(2026, 11, 21, 9, 5).toISOString(), now)).toMatch(/21/)
+    expect(timeText(new Date(2026, 11, 21, 9, 5).toISOString(), now)).toMatch(/Dec 21/)
   })
 })
