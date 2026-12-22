@@ -19,7 +19,10 @@
  * fetches a `stillImageSource` like that from then on, as before 4.5.0, since FFmpeg decodes a
  * stream and does not check certificates; one from ONVIF is no longer used, nor is a
  * `stillImageSource` with an untrusted certificate that would sign in with the camera's ONVIF
- * password. The log says so once.
+ * password. The log says so once. All of this is for an address that has given no JPEG since
+ * start-up: once it gave one, it is the camera's snapshot, and anything else it answers, such as a
+ * picture cut off or a web page while the camera restarts, is a failure like any other. FFmpeg would
+ * also answer a Basic challenge there, in clear, where the plugin has seen the camera ask for Digest.
  */
 import type { Buffer } from 'node:buffer'
 
@@ -229,8 +232,8 @@ export class CameraSnapshot {
   private readonly session: AuthSession = {}
   private failures = 0
   /**
-   * A download worked since start-up, so its certificate, if any, was trusted: a certificate error
-   * after it is a failure, never a reason to hand the address to FFmpeg, which checks none.
+   * A download worked since start-up: the address is the camera's snapshot, and its certificate, if
+   * any, was trusted. A failure after it is never a reason to hand the address to FFmpeg.
    */
   private verifiedOnce = false
   /** The log said the certificate changed, until a download works again. */
@@ -407,18 +410,13 @@ export class CameraSnapshot {
     if (failure?.kind === 'aborted') {
       return
     }
-    if (failure?.kind === 'certificate' && this.verifiedOnce) {
-      // It was trusted before: a changed certificate is not a reason to stop checking it.
-      if (!this.certificateWarned) {
+    if (this.verifiedOnce) {
+      // A changed certificate is worth a line of its own.
+      if (failure?.kind === 'certificate' && !this.certificateWarned) {
         this.certificateWarned = true
         this.log.warn(`The camera's snapshot address now has a certificate Node.js does not trust, where it was trusted before: the certificate changed, or something else answers there. Snapshots come from the video until it is trusted again; the plugin keeps trying, less often.`, this.cameraName)
       }
-      if (!counted) {
-        this.failed(current, failure.message.replace(/\.$/, ''))
-      }
-      return
-    }
-    if (failure && (current.origin === 'configured' ? handsToFfmpeg(failure, this.form, current.address) : notSnapshot(failure))) {
+    } else if (failure && (current.origin === 'configured' ? handsToFfmpeg(failure, this.form, current.address) : notSnapshot(failure))) {
       this.notTheCameraSnapshot(current, failure)
       return
     }

@@ -1012,6 +1012,47 @@ describe('the camera\'s own snapshot', () => {
     })
 
     it('goes back to FFmpeg, as written, once the camera sends an MJPEG stream, and asks the camera no more itself', async () => {
+  it('stays the camera\'s snapshot once it gave one, whatever it answers later, and is used again after a wait', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    let body: Buffer | string | undefined
+    camera.respond = (request, response) => {
+      if (request.url !== '/snap.jpg' || body === undefined) {
+        return false
+      }
+      response.writeHead(200, { 'Content-Type': typeof body === 'string' ? 'text/html' : 'image/jpeg' })
+      response.end(body)
+    }
+    for (const stillImageSource of [`${camera.base}/snap.jpg`, `-i ${camera.base}/snap.jpg`]) {
+      body = undefined
+      vi.mocked(log.info).mockClear()
+      const snapshots = service({ stillImageSource })
+      expect(await ask(snapshots)).toEqual(JPEG)
+      const later = async (answered: Buffer | string | undefined, wait = CAMERA_SNAPSHOT_KEEP): Promise<string> => {
+        body = answered
+        // As if the last download were longer ago than it is kept.
+        snapshots.camera['pending'] = undefined
+        vi.setSystemTime(Date.now() + wait)
+        return (await ask(snapshots)).toString()
+      }
+      // A picture cut off, and the page of a camera that restarts: from the video, this once.
+      expect(await later(JPEG.subarray(0, JPEG.length - 2))).toBe(`resize ${scale}`)
+      expect(await later('<html>Starting</html>')).toBe(`resize ${scale}`)
+      expect(snapshots.camera.handedToFfmpeg).toBe(false)
+      expect(snapshots.camera.available()).toBe(true)
+      expect(await later(undefined)).toBe(JPEG.toString())
+      expect(log.info).not.toHaveBeenCalled()
+      // Three in a row, and it waits as after any failure.
+      for (let time = 0; time < 3; time++) {
+        await later('<html>Starting</html>')
+      }
+      expect(snapshots.camera.available()).toBe(false)
+      expect(snapshots.camera.handedToFfmpeg).toBe(false)
+      expect(snapshots.fetchInput()).toBe('-i rtsp://camera/stream')
+      expect(await later(undefined, CAMERA_SNAPSHOT_BACKOFF)).toBe(JPEG.toString())
+      expect(log.info).toHaveBeenLastCalledWith('The camera\'s own snapshot works again.', 'Cam')
+    }
+  })
+
       let closed = 0
       camera.respond = (request, response) => {
         if (request.url !== '/snap.jpg') {
