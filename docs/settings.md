@@ -102,7 +102,7 @@ Turn on the **Motion sensor** or the **Doorbell**, then choose what triggers the
 
 **Recording** (HomeKit Secure Video)
 
-**Record with HomeKit Secure Video**, with a list of what recording needs and whether each is done. **Start clips a few seconds before the event** keeps reading the camera while recording is on in the Home app. After saving, turn recording on for the camera in the Home app.
+**Record with HomeKit Secure Video**, with a list of what recording needs and whether each is done. **Start clips a few seconds before the event** keeps reading the camera while recording is on in the Home app. **Record the camera's own video** saves most of the CPU a recording takes, as the plugin then does not convert it; it needs H.264 no larger than 1920x1080 with a keyframe at least every 4 seconds, and clips are converted otherwise, as the log then says. After saving, turn recording on for the camera in the Home app.
 
 At the end of the tab, [HomeKit camera type](#homekit-camera-type) chooses between the standard form and HomeKit's newer camera form, for iOS 27.
 

@@ -81,6 +81,8 @@ const CAMERA_ISSUES: Record<CameraIssueCode, (issue: CameraIssue) => string> = {
   recordingWithoutTrigger: () => 'HomeKit Secure Video records only when the motion sensor or the doorbell is triggered. '
     + 'Turn on motion or doorbell for this camera, and a way to trigger it, such as MQTT, HTTP or FFmpeg motion detection.',
   prebufferWithoutRecording: () => 'prebuffer only works with recording, which is off for this camera.',
+  recordingCopyWithoutRecording: () => 'recordingCopy only works with recording, which is off for this camera.',
+  recordingCopyWithFilter: () => 'recordingCopy has no effect with the videoFilter of this camera: its recordings are converted, so that the filter applies to them.',
   nameDuplicate: () => 'Multiple cameras are configured with this name. Duplicate cameras will be skipped.',
   onvifNotObject: () => 'The onvif setting is not an object. ONVIF is not used for this camera.',
   onvifAddressInvalid: () => 'onvif.address is not the camera\'s ONVIF address, such as http://192.168.1.21/onvif/device_service. ONVIF is not used for this camera.',

@@ -5,6 +5,7 @@
  * Runs in the browser and in Node. Keep it free of Node and Homebridge imports.
  */
 import { splitArgs } from '../ffmpeg/splitArgs.js'
+import { softwareVideoFilters } from '../ffmpeg/videoFilters.js'
 import { talkbackRoute } from './talkback.js'
 
 export type CameraIssueCode
@@ -17,6 +18,8 @@ export type CameraIssueCode
     | 'acodecUnsupported'
     | 'recordingWithoutTrigger'
     | 'prebufferWithoutRecording'
+    | 'recordingCopyWithoutRecording'
+    | 'recordingCopyWithFilter'
     | 'nameDuplicate'
     | 'onvifNotObject'
     | 'onvifAddressInvalid'
@@ -93,6 +96,11 @@ export function checkCamera(camera: unknown): Array<CameraIssue> {
   }
   if (video.prebuffer && !video.recording) {
     warn('prebufferWithoutRecording')
+  }
+  if (video.recordingCopy === true && !video.recording) {
+    warn('recordingCopyWithoutRecording')
+  } else if (video.recordingCopy === true && typeof video.videoFilter === 'string' && softwareVideoFilters(video.videoFilter)) {
+    warn('recordingCopyWithFilter')
   }
   issues.push(...checkOnvif(camera))
   issues.push(...checkTalkback(camera))

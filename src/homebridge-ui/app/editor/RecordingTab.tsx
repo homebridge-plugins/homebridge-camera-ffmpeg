@@ -5,6 +5,8 @@ import type { Host } from '../host.js'
 import type { Store } from '../store.js'
 
 import { cameraAt, CONTROLS, isLinked, MQTT_KEYS, valueIn } from '../../../config/controls.js'
+import { homekitFormOf } from '../../../config/modernForm.js'
+import { softwareVideoFilters } from '../../../ffmpeg/videoFilters.js'
 import { Icon } from '../icons.js'
 import { recordingTabText as t } from '../strings.js'
 import { ModernCameraChoice } from './ModernCamera.js'
@@ -38,6 +40,9 @@ export function RecordingTab({ store, host, index, onCheckStream }: {
   const camera = cameraAt(draft, index)
   const recording = CONTROLS['recording.recording']
   const prebuffer = CONTROLS['recording.prebuffer']
+  const copy = CONTROLS['recording.recordingCopy']
+  const videoFilter = valueIn(camera, ['videoConfig', 'videoFilter'])
+  const filtered = typeof videoFilter === 'string' && softwareVideoFilters(videoFilter) !== ''
   const on = recording.read(camera)
   const sensor = valueIn(camera, ['motion']) === true || valueIn(camera, ['doorbell']) === true
   const states = { met: t.met, notMet: t.notMet, unknown: t.outside }
@@ -62,6 +67,16 @@ export function RecordingTab({ store, host, index, onCheckStream }: {
           checked={prebuffer.read(camera)}
           disabled={!prebuffer.usable(camera)}
           onChange={value => store.edit(next => prebuffer.write(next, index, value))}
+        />
+      )}
+      {/* The newer form always sends the camera's own video. */}
+      {on && homekitFormOf(camera) === 'legacy' && (
+        <SwitchRow
+          label={t.recordingCopy}
+          hint={filtered ? t.recordingCopyFilter : t.recordingCopyHint}
+          checked={copy.read(camera)}
+          disabled={!copy.usable(camera) || (filtered && !copy.read(camera))}
+          onChange={value => store.edit(next => copy.write(next, index, value))}
         />
       )}
       {on && (

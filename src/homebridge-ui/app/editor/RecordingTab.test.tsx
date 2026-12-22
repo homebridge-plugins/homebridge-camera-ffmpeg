@@ -40,6 +40,32 @@ describe('the Recording tab', () => {
     expect(page.camera().homekitForm).toBe('legacy')
   })
 
+  it('records the camera\'s own video when asked, but not with a filter, nor in the newer form, which always does', async () => {
+    const camera = (settings: Record<string, unknown>, form = 'legacy'): unknown => ({ ...CAMERA, homekitForm: form, motion: true, videoConfig: { ...CAMERA.videoConfig, recording: true, ...settings } })
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [camera({})] }])
+    await page.open('Front Door')
+    await page.tab('Recording')
+    expect(page.root.textContent).toContain(t.recordingCopyHint)
+    await page.click(switchFor(t.recordingCopy))
+    expect(page.videoConfig().recordingCopy).toBe(true)
+    await page.click(switchFor(t.recordingCopy))
+    expect(page.videoConfig()).not.toHaveProperty('recordingCopy')
+    await page.close()
+
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [camera({ videoFilter: 'hflip' })] }])
+    await page.open('Front Door')
+    await page.tab('Recording')
+    expect(page.root.textContent).toContain(t.recordingCopyFilter)
+    expect(switchFor(t.recordingCopy).disabled).toBe(true)
+    await page.close()
+
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [camera({}, 'modern')] }])
+    await page.open('Front Door')
+    await page.tab('Recording')
+    expect(page.root.textContent).toContain(t.prebuffer)
+    expect(page.root.textContent).not.toContain(t.recordingCopy)
+  })
+
   it('counts MQTT only with a broker, and video analysis only with a smaller stream', () => {
     expect(hasTrigger({}, { mqtt: { motionTopic: 'a' } })).toBe(false)
     expect(hasTrigger({ mqtt: '192.168.1.5' }, { mqtt: { motionTopic: 'a' } })).toBe(true)

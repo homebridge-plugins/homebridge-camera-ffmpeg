@@ -252,6 +252,7 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
   { tab: 'Motion & Doorbell', control: 'Send Test Motion, Ring Test Doorbell', keys: [], none: 'send an event to the running plugin as the saved config allows; write no key' },
   { tab: 'Recording', control: 'Record with HomeKit Secure Video', keys: ['videoConfig.recording'], by: ['recording.recording'] },
   { tab: 'Recording', control: 'Start clips a few seconds before the event', keys: ['videoConfig.prebuffer'], by: ['recording.prebuffer'] },
+  { tab: 'Recording', control: 'Record the camera\'s own video', keys: ['videoConfig.recordingCopy'], by: ['recording.recordingCopy'] },
   { tab: 'Recording', control: 'HomeKit camera type', keys: ['homekitForm'], by: ['recording.homekitForm'] },
   { tab: 'Recording', control: 'Use the checked streams (HomeKit camera type, Modern)', keys: ['videoConfig.tiers'], by: ['recording.tiers'] },
   { tab: 'Snapshots', control: 'Where still pictures come from', keys: ['videoConfig.stillImageSource'], by: ['snapshots.still'] },
@@ -308,7 +309,7 @@ describe('the control map', () => {
     const left = MAP.filter(row => 'none' in row && row.keys.length > 0).map(row => row.control)
     // Controls with keys that no entry writes yet, each for a later milestone.
     expect(left).toEqual([])
-    expect(covered).toBe(68)
+    expect(covered).toBe(69)
   })
 })
 

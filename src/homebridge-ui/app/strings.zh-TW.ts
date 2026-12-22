@@ -476,6 +476,9 @@ export const zhTW: Translation = {
     outside: '需在 Homebridge 以外設定',
     prebuffer: '從事件發生前幾秒開始錄製',
     prebufferHint: '「家庭」App 開啟錄影時，會持續讀取攝影機畫面。每台攝影機會多一個 FFmpeg 程序。',
+    recordingCopy: '直接錄製攝影機的原始影像',
+    recordingCopyHint: '不轉檔，可省下錄影所需的大部分 CPU。攝影機必須使用 H.264，畫面不超過 1920 × 1080，且至少每 4 秒有一個關鍵影格；不符合時仍會轉檔，原因會寫在記錄中。',
+    recordingCopyFilter: '這台攝影機設有影像濾鏡，因此這項設定不會生效：影片會轉檔，才能套用濾鏡。',
     afterSaving: '儲存後，請在「家庭」App 中為這台攝影機開啟錄影。',
   },
 

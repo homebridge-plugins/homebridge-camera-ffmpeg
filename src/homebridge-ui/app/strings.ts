@@ -516,6 +516,9 @@ export const recordingTabText = {
   outside: 'Set up outside Homebridge',
   prebuffer: 'Start clips a few seconds before the event',
   prebufferHint: 'Keeps reading the camera while recording is on in the Home app. One extra FFmpeg process per camera.',
+  recordingCopy: 'Record the camera\'s own video',
+  recordingCopyHint: 'Saves most of the CPU a recording takes, as nothing is converted. Needs H.264 no larger than 1920x1080, with a keyframe at least every 4 seconds. Otherwise clips are converted, and the log says why.',
+  recordingCopyFilter: 'Off while this camera has a video filter: clips are converted, so that the filter applies to them.',
   afterSaving: 'After saving, turn recording on for this camera in the Home app.',
 } as const
 

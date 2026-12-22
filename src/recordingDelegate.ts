@@ -15,6 +15,7 @@ import { APIEvent, AudioRecordingCodecType, H264Level, H264Profile } from 'homeb
 import { knownCapabilities, maxFrameRateOption } from './ffmpeg/capabilities.js'
 import { FfmpegRun } from './ffmpegRunner.js'
 import { PreBuffer } from './prebuffer.js'
+import { copyFault, fragmentStart, MAX_KEYFRAME_INTERVAL, readVideoTrack } from './recordingCopy.js'
 import { readInitSegment, silenceForTrack, silenceFragment } from './recordingSilence.js'
 import { ffmpegPathString, PREBUFFER_LENGTH, softwareVideoFilters } from './settings.js'
 
@@ -29,9 +30,10 @@ export const RECORDING_RETRY_DELAY = 1000
 
 /**
  * How one run of FFmpeg for a recording ended: `ended`, after it gave video or was stopped;
- * `nothing`, on its own before it gave any.
+ * `nothing`, on its own before it gave any; `unsuited`, before anything was sent, as the camera's
+ * own video does not fit the recording.
  */
-type RunOutcome = 'ended' | 'nothing'
+type RunOutcome = 'ended' | 'nothing' | 'unsuited'
 
 /** Waits, or until the signal aborts. */
 function pause(ms: number, signal?: AbortSignal): Promise<void> {
@@ -281,6 +283,10 @@ export class RecordingDelegate implements CameraRecordingDelegate {
   private recordAudioTurnedOff = 0
   private preBuffer?: PreBuffer
   private shuttingDown = false
+  /** Set once the camera's own video turned out not to fit a recording: they are converted until Homebridge restarts. */
+  private copyRefused = false
+  /** How many recordings in a row got nothing from the camera's own video, and something converted. */
+  private copyFailures = 0
 
   // Add fields for recording configuration and process management
   private currentRecordingConfiguration?: CameraRecordingConfiguration
@@ -426,27 +432,57 @@ export class RecordingDelegate implements CameraRecordingDelegate {
   }
 
   /**
+   * Whether recordings take the camera's own video as it is: `recordingCopy`, unless `videoFilter`
+   * changes the picture, as copying would leave out its crop or mask, or the video does not fit.
+   */
+  private copiesVideo(): boolean {
+    return this.videoConfig.recordingCopy === true && !this.copyRefused && softwareVideoFilters(this.videoConfig.videoFilter).length === 0
+  }
+
+  private refuseCopy(why: string): void {
+    if (!this.copyRefused) {
+      this.copyRefused = true
+      this.log.info(`HKSV: ${why}. Recordings are converted from now on, until Homebridge restarts, though recordingCopy is on.`, this.cameraName)
+    }
+  }
+
+  /**
    * The recording's initialization segment and fragments. One that got nothing from the camera asks
-   * once more, as a camera may refuse a connection made while it still closes the last one.
+   * once more, as a camera may refuse a connection made while it still closes the last one; and one
+   * of the camera's own video that does not fit starts again, converted. Neither has sent anything.
    */
   async* handleFragmentsRequests(configuration: CameraRecordingConfiguration, streamId: number, signal?: AbortSignal): AsyncGenerator<Buffer, void, unknown> {
     const over = (): boolean => !!signal?.aborted || this.shuttingDown
-    const outcome = yield* this.record(configuration, streamId, signal)
+    let copy = this.copiesVideo()
+    let copyGaveNothing = false
+    let outcome = yield* this.record(configuration, streamId, copy, signal)
+    if (outcome === 'unsuited' && !over()) {
+      copy = false
+      outcome = yield* this.record(configuration, streamId, copy, signal)
+    }
     if (outcome === 'nothing' && !over()) {
       this.log.info('HKSV: The recording got no video from the camera. Trying once more.', this.cameraName)
       await pause(RECORDING_RETRY_DELAY, signal)
       if (over()) {
         return
       }
-      const again = yield* this.record(configuration, streamId, signal)
-      if (again === 'nothing' && !over()) {
+      // FFmpeg may also be unable to copy what the camera sends.
+      copyGaveNothing = copy
+      copy = false
+      outcome = yield* this.record(configuration, streamId, copy, signal)
+      if (outcome === 'nothing' && !over()) {
         this.log.error('HKSV: The recording got no video from the camera a second time, so it is empty.', this.cameraName)
       }
+    }
+    if (copy) {
+      this.copyFailures = 0
+    } else if (copyGaveNothing && outcome === 'ended' && ++this.copyFailures >= 2) {
+      this.refuseCopy('FFmpeg could not record the camera\'s own video twice in a row, and could convert it')
     }
   }
 
   /** One run of FFmpeg for a recording. */
-  private async* record(configuration: CameraRecordingConfiguration, streamId: number, signal?: AbortSignal): AsyncGenerator<Buffer, RunOutcome, unknown> {
+  private async* record(configuration: CameraRecordingConfiguration, streamId: number, copy: boolean, signal?: AbortSignal): AsyncGenerator<Buffer, RunOutcome, unknown> {
     let moofBuffer: Buffer | null = null
     let fragmentCount = 0
 
@@ -478,8 +514,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     const keyFrameSeconds = Math.max(1, Math.round((configuration.videoCodec.parameters.iFrameInterval || 4000) / 1000))
 
     // HKSV-compatible H.264 parameters for recording
-    const videoArgs: Array<string> = [
-      '-sn', '-dn',
+    const converted: Array<string> = [
       '-vcodec', 'libx264',
       '-pix_fmt', 'yuv420p',
       '-profile:v', profile, // Use configuration profile
@@ -501,6 +536,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       // At most the frame rate HomeKit selected.
       maxFrameRateOption(knownCapabilities(this.videoProcessor)), `${fps}`,
     ]
+    const videoArgs = ['-sn', '-dn', ...(copy ? ['-vcodec', 'copy'] : converted)]
 
     // Get input configuration
     const ffmpegInput: Array<string> = []
@@ -544,6 +580,10 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     const audioOffAtStart = this.recordAudioTurnedOff
     const mustSilence = (): boolean => !!this.operatingMode && silenceInput === undefined && this.recordAudioTurnedOff !== audioOffAtStart
     let initSegment: Buffer | undefined
+    // The camera's own video: its track, and when the last fragment, or before it the recording, started.
+    let track: ReturnType<typeof readVideoTrack>
+    let fragmentStarted: number | undefined
+    let sentInit: number | undefined
     let outcome: RunOutcome = 'ended'
     let silence: ((fragment: Buffer) => Buffer) | undefined
 
@@ -591,6 +631,15 @@ export class RecordingDelegate implements CameraRecordingDelegate {
             const fragment = Buffer.concat(pending)
             pending = []
             isFirstFragment = false
+            if (copy) {
+              track = readVideoTrack(fragment)
+              const fault = copyFault(track, width, height)
+              if (fault) {
+                this.refuseCopy(`The camera sends ${fault}`)
+                return 'unsuited'
+              }
+              sentInit = Date.now()
+            }
             initSegment = fragment
             this.log.debug(`HKSV: Sending initialization segment, size: ${fragment.length}`, this.cameraName)
             yield fragment
@@ -612,6 +661,13 @@ export class RecordingDelegate implements CameraRecordingDelegate {
                 return outcome
               }
             }
+            if (track) {
+              const start = fragmentStart(fragment, track)
+              if (start !== undefined && fragmentStarted !== undefined) {
+                this.checkKeyframeInterval(start - fragmentStarted)
+              }
+              fragmentStarted = start
+            }
             this.log.debug(`HKSV: Fragment ${fragmentCount}, size: ${fragment.length}`, this.cameraName)
             yield fragment
           }
@@ -622,6 +678,9 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     } finally {
       if (!initSegment && !run.stopping) {
         outcome = 'nothing'
+      } else if (sentInit !== undefined && fragmentCount === 0 && !usePrebuffer) {
+        // It ended before the camera's second keyframe.
+        this.checkKeyframeInterval((Date.now() - sentInit) / 1000)
       }
       // Stop FFmpeg; the runner kills it if it is still running two seconds later.
       if (run) {
@@ -641,6 +700,13 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       }
     }
     return outcome
+  }
+
+  /** The time between two keyframes of the camera, or how long it has sent none after one. */
+  private checkKeyframeInterval(seconds: number): void {
+    if (seconds > MAX_KEYFRAME_INTERVAL) {
+      this.refuseCopy(`The camera's keyframes are ${seconds.toFixed(0)} seconds or more apart, and HomeKit asks for one every 4: set a shorter keyframe interval (I-frame interval, GOP) in the camera`)
+    }
   }
 
   /**

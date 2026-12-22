@@ -104,6 +104,7 @@ Each camera is published as its own accessory instead of through the Homebridge 
 - `debug`: Includes debugging output from the main FFmpeg process in the Homebridge log. Without it, the log still shows FFmpeg's first error messages when a live view fails. (Default: `false`)
 - `recording`: Enables HomeKit Secure Video recording for this camera. HomeKit records when the camera's motion sensor or doorbell is triggered, so also enable `motion` or `doorbell` and a way to trigger it (the camera's own detection through ONVIF, switches, MQTT, HTTP or FFmpeg motion detection). Requires a home hub and an iCloud+ plan. (Default: `false`)
 - `prebuffer`: Keeps reading the camera stream in the background, so recordings start a few seconds before the motion or doorbell event. This runs one extra FFmpeg process per camera while recording is on in the Home app. Snapshots can come from its newest keyframe: the Home app's periodic snapshots and the Homebridge UI's take it when it is at most 10 seconds old, an event's snapshot when it is at most 3 seconds old; otherwise a snapshot is fetched. Only used with `recording`. (Default: `false`)
+- `recordingCopy`: Records the camera's own H.264 as it is, instead of converting it, which takes most of the CPU a recording needs; its sound is still converted. The camera's video has to fit what HomeKit asks for: H.264 in Baseline, Main or High profile, no larger than the size the home hub selects, up to 1920x1080, and a keyframe at least every 4 seconds (I-frame interval or GOP in the camera's settings; each fragment of the recording lasts from one to the next). Recordings of a camera whose video does not fit are converted, until Homebridge restarts, and the log says why. They are converted too for a camera with a `videoFilter` other than filters for a graphics chip, so that a crop or a mask is never left out. The picture has the camera's size and bitrate, so clips can be larger. Only used with `recording`, in the standard camera form; the [newer form](#homekits-newer-camera-form-ios-27) always sends the camera's own video. (Default: `false`)
 - `debugReturn`: Includes debugging output from the FFmpeg used for return audio in the Homebridge log, and with `talkback`, each step of talking to the camera. (Default: `false`)
 - `tiers`: The camera's H.265 streams it offers HomeKit in its newer form, when `homekitForm` is `modern`. The settings page writes them. See [HomeKit's Newer Camera Form](#homekits-newer-camera-form-ios-27).
 
@@ -155,7 +156,7 @@ To decode on the GPU as well, add `-hwaccel vaapi -hwaccel_output_format vaapi` 
 
 For full control, start `videoFilter` with `none`. The plugin then adds no filters, and yours must upload the frames themselves, for example `none,format=nv12|vaapi,hwupload,scale_vaapi=w=1280:h=720`.
 
-HomeKit Secure Video recordings are still encoded with libx264.
+HomeKit Secure Video recordings are still encoded with libx264, or not converted at all with `recordingCopy`.
 
 On the settings page, Convert with the graphics chip on the Video tab offers the encoders the FFmpeg in use has, and Add the graphics chip to the stream address adds the device options above.
 
