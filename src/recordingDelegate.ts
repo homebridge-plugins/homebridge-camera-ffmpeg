@@ -21,6 +21,36 @@ import { ffmpegPathString, PREBUFFER_LENGTH, softwareVideoFilters } from './sett
 // FFmpeg's fragments are far smaller; a larger size means the stream is corrupt.
 export const MAX_MP4_BOX_SIZE = 50 * 1024 * 1024
 
+// How long a recording waits for the FFmpeg of the one before it to leave the camera, as motion can
+// start again within a second: some cameras refuse the new connection until the old one is gone.
+export const PREVIOUS_RECORDING_WAIT = 1000
+// How long after a recording that got nothing from the camera it asks once more.
+export const RECORDING_RETRY_DELAY = 1000
+
+/**
+ * How one run of FFmpeg for a recording ended: `ended`, after it gave video or was stopped;
+ * `nothing`, on its own before it gave any.
+ */
+type RunOutcome = 'ended' | 'nothing'
+
+/** Waits, or until the signal aborts. */
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      // eslint-disable-next-line ts/no-use-before-define
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    if (signal?.aborted) {
+      done()
+    } else {
+      signal?.addEventListener('abort', done, { once: true })
+    }
+  })
+}
+
 // The switches in the Home app that together allow a camera to record: recording itself, the
 // camera being on, and the camera not being disabled by hand.
 const RECORDING_SWITCHES: ReadonlySet<OperatingModeField> = new Set(['recordingActive', 'homeKitCameraActive', 'manuallyDisabled'])
@@ -155,7 +185,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
 
     try {
       // Use existing handleFragmentsRequests method but track the process
-      const fragmentGenerator = this.handleFragmentsRequests(this.currentRecordingConfiguration, streamId)
+      const fragmentGenerator = this.handleFragmentsRequests(this.currentRecordingConfiguration, streamId, abortController.signal)
 
       let fragmentCount = 0
       let totalBytes = 0
@@ -395,7 +425,28 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     }
   }
 
-  async* handleFragmentsRequests(configuration: CameraRecordingConfiguration, streamId: number): AsyncGenerator<Buffer, void, unknown> {
+  /**
+   * The recording's initialization segment and fragments. One that got nothing from the camera asks
+   * once more, as a camera may refuse a connection made while it still closes the last one.
+   */
+  async* handleFragmentsRequests(configuration: CameraRecordingConfiguration, streamId: number, signal?: AbortSignal): AsyncGenerator<Buffer, void, unknown> {
+    const over = (): boolean => !!signal?.aborted || this.shuttingDown
+    const outcome = yield* this.record(configuration, streamId, signal)
+    if (outcome === 'nothing' && !over()) {
+      this.log.info('HKSV: The recording got no video from the camera. Trying once more.', this.cameraName)
+      await pause(RECORDING_RETRY_DELAY, signal)
+      if (over()) {
+        return
+      }
+      const again = yield* this.record(configuration, streamId, signal)
+      if (again === 'nothing' && !over()) {
+        this.log.error('HKSV: The recording got no video from the camera a second time, so it is empty.', this.cameraName)
+      }
+    }
+  }
+
+  /** One run of FFmpeg for a recording. */
+  private async* record(configuration: CameraRecordingConfiguration, streamId: number, signal?: AbortSignal): AsyncGenerator<Buffer, RunOutcome, unknown> {
     let moofBuffer: Buffer | null = null
     let fragmentCount = 0
 
@@ -493,7 +544,16 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     const audioOffAtStart = this.recordAudioTurnedOff
     const mustSilence = (): boolean => !!this.operatingMode && silenceInput === undefined && this.recordAudioTurnedOff !== audioOffAtStart
     let initSegment: Buffer | undefined
+    let outcome: RunOutcome = 'ended'
     let silence: ((fragment: Buffer) => Buffer) | undefined
+
+    const previous = this.process
+    if (previous?.running && previous.stopping && !usePrebuffer) {
+      await Promise.race([previous.exited, pause(PREVIOUS_RECORDING_WAIT, signal)])
+    }
+    if (signal?.aborted || this.shuttingDown) {
+      return 'ended'
+    }
 
     // Start FFmpeg session with enhanced error handling
     let session, run, generator
@@ -505,6 +565,10 @@ export class RecordingDelegate implements CameraRecordingDelegate {
       // Track process for cleanup
       this.activeFFmpegProcesses.set(streamId, run)
       this.onRecordingChange?.()
+      if (signal?.aborted) {
+        // HomeKit closed the recording while FFmpeg started.
+        run.stop()
+      }
       this.log.debug(`HKSV: FFmpeg process started for stream ${streamId}, PID: ${run.process.pid}`, this.cameraName)
       if (usePrebuffer) {
         this.preBuffer!.feed(run.process.stdin!, configuration.mediaContainerConfiguration.fragmentLength ?? PREBUFFER_LENGTH)
@@ -545,7 +609,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
                 fragment = silence(fragment)
               } catch (error) {
                 this.log.error(`HKSV: Record Audio was turned off in the Home app, and the recording ends here, as its sound cannot be left out: ${(error as Error).message}.`, this.cameraName)
-                return
+                return outcome
               }
             }
             this.log.debug(`HKSV: Fragment ${fragmentCount}, size: ${fragment.length}`, this.cameraName)
@@ -556,6 +620,9 @@ export class RecordingDelegate implements CameraRecordingDelegate {
     } catch (e) {
       this.log.debug(`Recording completed: ${e}`, this.cameraName)
     } finally {
+      if (!initSegment && !run.stopping) {
+        outcome = 'nothing'
+      }
       // Stop FFmpeg; the runner kills it if it is still running two seconds later.
       if (run) {
         run.process.stdin?.destroy()
@@ -573,6 +640,7 @@ export class RecordingDelegate implements CameraRecordingDelegate {
         this.onRecordingChange?.()
       }
     }
+    return outcome
   }
 
   /**

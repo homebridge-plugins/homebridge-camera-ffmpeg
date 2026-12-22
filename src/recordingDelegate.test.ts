@@ -5,10 +5,13 @@ import type { VideoConfig } from './settings.js'
 
 import { Buffer } from 'node:buffer'
 import { EventEmitter } from 'node:events'
-import { readFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { execPath } from 'node:process'
 import { Readable } from 'node:stream'
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { parseFragmentedMP4, RecordingDelegate } from './recordingDelegate.js'
 import { readInitSegment, silenceFragment, silentAacFrame } from './recordingSilence.js'
@@ -260,7 +263,7 @@ describe('recording audio', () => {
     vi.spyOn(delegate as any, 'startFFMPegFragmetedMP4Session').mockImplementation(async (...args: any[]) => {
       const [, input, output, silentAudio] = args
       captured = [...input, ...(silentAudio ? ['-f', 'lavfi', '-i', 'anullsrc=cl=mono:r=32000'] : []), ...output]
-      return { run: { process: { pid: 1 }, running: false, stop: vi.fn(), kill: vi.fn() }, generator: (async function* () {})() }
+      return { run: { process: { pid: 1 }, running: false, stopping: true, stop: vi.fn(), kill: vi.fn() }, generator: (async function* () {})() }
     })
     const fragments = delegate.handleFragmentsRequests(recordingConfiguration, 1)
     while (!(await fragments.next()).done) {
@@ -442,5 +445,134 @@ describe('record audio turned off during a recording', () => {
     expect(yielded).toHaveLength(2)
     expect(stop).toHaveBeenCalled()
     expect(vi.mocked(log.error).mock.calls[0]![0]).toContain('the recording ends here')
+  })
+})
+
+describe('a recording that gets nothing from the camera', () => {
+  const recording = new URL('./ffmpeg/fixtures/recording.mp4', import.meta.url).pathname
+  const configuration = {
+    audioCodec: { type: 0, samplerate: 32, bitrate: 24, audioChannels: 1 },
+    videoCodec: { parameters: { profile: 0, level: 0, bitRate: 16 }, resolution: [96, 64, 10] },
+    mediaContainerConfiguration: { fragmentLength: 4000 },
+  } as unknown as CameraRecordingConfiguration
+  let dir: string
+  let log: Record<'info' | 'error' | 'warn' | 'debug', ReturnType<typeof vi.fn>>
+  let shutdown: () => void
+  let delegate: RecordingDelegate
+
+  /**
+   * Stands in for FFmpeg: notes when each run starts and ends, and does what the script says for
+   * it: `refuse`, as a camera that takes no connection; `record`, which goes on until it is stopped
+   * and then takes 300 ms to leave the camera; `finish`, a recording that ends on its own.
+   */
+  function ffmpeg(...runs: Array<'refuse' | 'record' | 'finish' | 'header'>): string {
+    const path = join(dir, 'ffmpeg')
+    writeFileSync(path, `#!${execPath}
+import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+// The questions about its options are no recording.
+if (process.argv.includes('-h')) {
+  process.exit(0)
+}
+const log = ${JSON.stringify(join(dir, 'runs'))}
+const count = existsSync(log) ? readFileSync(log, 'utf8').split('\\n').filter(line => line.startsWith('start')).length : 0
+const run = ${JSON.stringify(runs)}[count] ?? 'refuse'
+appendFileSync(log, 'start ' + count + ' ' + Date.now() + ' ' + (process.argv.includes('copy') ? 'copy' : 'convert') + '\\n')
+const leave = (code) => { appendFileSync(log, 'end ' + count + ' ' + Date.now() + '\\n'); process.exit(code) }
+process.on('SIGTERM', () => setTimeout(leave, 300, 255))
+if (run === 'refuse') {
+  process.stderr.write('Error opening input files: Connection refused\\n')
+  leave(1)
+} else {
+  const data = readFileSync(${JSON.stringify(recording)})
+  process.stdout.write(run === 'header' ? data.subarray(0, data.indexOf('moof', 0, 'latin1') - 4) : data)
+  if (run === 'record') {
+    setInterval(() => {}, 1000)
+  }
+}
+`)
+    chmodSync(path, 0o755)
+    return path
+  }
+  const runs = (): Array<{ start: number, end?: number, how: string }> => {
+    const lines = existsSync(join(dir, 'runs')) ? readFileSync(join(dir, 'runs'), 'utf8').trim().split('\n').map(line => line.split(' ')) : []
+    return lines.filter(line => line[0] === 'start').map(([, count, time, how]) => {
+      const end = lines.find(line => line[0] === 'end' && line[1] === count)
+      return { start: Number(time), how: how!, ...(end && { end: Number(end[2]) }) }
+    })
+  }
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'camera-ffmpeg-recording-'))
+    log = { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() }
+  })
+
+  afterEach(() => {
+    shutdown()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  async function create(path: string, videoConfig: Partial<VideoConfig> = {}): Promise<void> {
+    const api = { on: (_event: string, listener: () => void) => (shutdown = listener) } as unknown as API
+    delegate = new RecordingDelegate(log as unknown as Logger, 'TestCamera', { source: '-i rtsp://camera', audio: true, ...videoConfig }, api, {} as HAP, path)
+    await delegate.updateRecordingConfiguration(configuration)
+  }
+
+  async function collect(streamId: number, onPacket?: (count: number) => void): Promise<Array<{ data: Buffer, isLast: boolean }>> {
+    const packets: Array<{ data: Buffer, isLast: boolean }> = []
+    for await (const packet of delegate.handleRecordingStreamRequest(streamId)) {
+      packets.push(packet)
+      onPacket?.(packets.length)
+    }
+    return packets
+  }
+
+  it('asks once more, a second later, and sends HomeKit one whole recording', async () => {
+    await create(ffmpeg('refuse', 'finish'))
+    const packets = await collect(1)
+    expect(packets.map(packet => packet.isLast)).toEqual([false, false, false, false, true])
+    expect(Buffer.concat(packets.map(packet => packet.data))).toEqual(readFileSync(recording).subarray(0, Buffer.concat(packets.map(packet => packet.data)).length))
+    const [first, second] = runs()
+    expect(second!.start - first!.end!).toBeGreaterThanOrEqual(1000)
+    expect(log.info).toHaveBeenCalledWith('HKSV: The recording got no video from the camera. Trying once more.', 'TestCamera')
+  })
+
+  it('ends with one last packet when the camera gives nothing the second time either', async () => {
+    await create(ffmpeg('refuse', 'refuse', 'finish'))
+    expect((await collect(1)).map(packet => packet.isLast)).toEqual([true])
+    expect(runs()).toHaveLength(2)
+    expect(log.error).toHaveBeenCalledWith('HKSV: The recording got no video from the camera a second time, so it is empty.', 'TestCamera')
+  })
+
+  it('does not ask again once anything was sent, nor after HomeKit closed it or Homebridge shut down', async () => {
+    await create(ffmpeg('header', 'finish'))
+    expect((await collect(1)).map(packet => packet.isLast)).toEqual([false, true])
+    expect(runs()).toHaveLength(1)
+
+    for (const leave of [() => delegate.closeRecordingStream(1, 0 as any), () => shutdown()]) {
+      rmSync(join(dir, 'runs'))
+      await create(ffmpeg('refuse', 'finish'))
+      const asked = collect(1)
+      await vi.waitFor(() => expect(log.info).toHaveBeenCalledWith(expect.stringContaining('Trying once more'), 'TestCamera'), { timeout: 4000 })
+      log.info.mockClear()
+      leave()
+      await asked
+      expect(runs()).toHaveLength(1)
+    }
+  })
+
+  it('lets the FFmpeg of the recording before it leave the camera first', async () => {
+    await create(ffmpeg('record', 'finish'))
+    let next: Promise<Array<{ isLast: boolean }>> | undefined
+    await collect(1, (count) => {
+      if (count === 2) {
+        delegate.closeRecordingStream(1, 0 as any)
+        next = collect(2)
+      }
+    })
+    expect((await next!).length).toBeGreaterThan(1)
+    const [first, second] = runs()
+    // It ended as it was asked to, not killed, and the next one started after it.
+    expect(first!.end).toBeDefined()
+    expect(second!.start).toBeGreaterThanOrEqual(first!.end!)
   })
 })

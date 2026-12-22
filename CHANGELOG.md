@@ -63,6 +63,7 @@ All notable changes to this project will be documented in this file. This projec
 * FFmpeg motion detection starts again when it gets no picture from the camera for 30 seconds, longer for a camera whose keyframes are far apart, and the log says so: a camera that stopped sending without closing the connection ended it with no line in the log
 
 ### Documentation
+* a recording that starts just after the last one no longer comes out empty: some cameras refuse a new connection while the old one is still closing, and the plugin killed the last recording's FFmpeg before it could say goodbye to the camera. It now gets up to a second to leave, and a recording that still gets no video asks the camera once more, a second later
 
 * troubleshooting explains the start-up line about the FFmpeg that comes with the plugin, and how to install it with npm 12
 * the settings page guide describes HomeKit Camera Type on the Recording tab, what each item of its list checks, what switching asks and writes, and the preview's Stream choice
