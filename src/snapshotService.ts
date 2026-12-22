@@ -174,7 +174,12 @@ class Demand {
         this.controller.abort()
       }
     }
-    signal?.addEventListener('abort', leave, { once: true })
+    if (signal?.aborted) {
+      // It would never say so again.
+      leave()
+    } else {
+      signal?.addEventListener('abort', leave, { once: true })
+    }
     return leave
   }
 }
@@ -527,8 +532,13 @@ export class SnapshotService {
     if (ui) {
       this.poll(filter)
     }
+    if (context.signal?.aborted) {
+      throw new SnapshotAbandoned()
+    }
     const input = this.fetchInput(resolution)
-    const cachedSnapshot = this.fetched.has(input)
+    // One that everyone left is being stopped, and gives no picture.
+    const fetching = this.fetched.get(input)
+    const cachedSnapshot = fetching !== undefined && !fetching.demand.signal.aborted
     const started = Date.now()
     try {
       if (!cachedSnapshot) {
@@ -607,6 +617,7 @@ export class SnapshotService {
       cameraName: this.cameraName,
       videoProcessor: this.videoProcessor,
       input,
+      mayBeStill: this.stillForFfmpeg(),
       filter,
       debug: this.videoConfig.debug,
     })
@@ -617,7 +628,6 @@ export class SnapshotService {
   /** Keeps a running feed going for another FEED_IDLE_TIMEOUT, if it gives pictures with these filters. */
   private keepFeed(filter?: string): void {
     if (!this.feeder || this.feeder.filter !== filter) {
-      mayBeStill: this.stillForFfmpeg(),
       return
     }
     clearTimeout(this.feedIdle)

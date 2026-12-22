@@ -1012,20 +1012,6 @@ describe('the camera\'s own snapshot', () => {
     expect(log.warn).toHaveBeenCalledTimes(1)
   })
 
-  describe('in FFmpeg\'s form', () => {
-    const form = (options = ''): string => `${options} -i http://admin:S3ntinel@127.0.0.1:${camera.port}/snap.jpg`.trim()
-
-    it('is downloaded by the plugin first, signed in with the user name and password in it', async () => {
-      camera.auth = { scheme: 'digest', algorithms: ['SHA-256'] }
-      keyframe = { ...fresh, time: Date.now() }
-      const snapshots = service({ stillImageSource: form('-f mjpeg') })
-      expect(await ask(snapshots)).toEqual(JPEG)
-      expect(spawned).toEqual([])
-      expect(camera.requests.at(-1)!.authorization).toMatch(/^Digest username="admin", realm=.*algorithm=SHA-256/)
-      expect(snapshots.camera.origin).toBe('configured')
-    })
-
-    it('goes back to FFmpeg, as written, once the camera sends an MJPEG stream, and asks the camera no more itself', async () => {
   it('stays the camera\'s snapshot once it gave one, whatever it answers later, and is used again after a wait', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     let body: Buffer | string | undefined
@@ -1067,6 +1053,20 @@ describe('the camera\'s own snapshot', () => {
     }
   })
 
+  describe('in FFmpeg\'s form', () => {
+    const form = (options = ''): string => `${options} -i http://admin:S3ntinel@127.0.0.1:${camera.port}/snap.jpg`.trim()
+
+    it('is downloaded by the plugin first, signed in with the user name and password in it', async () => {
+      camera.auth = { scheme: 'digest', algorithms: ['SHA-256'] }
+      keyframe = { ...fresh, time: Date.now() }
+      const snapshots = service({ stillImageSource: form('-f mjpeg') })
+      expect(await ask(snapshots)).toEqual(JPEG)
+      expect(spawned).toEqual([])
+      expect(camera.requests.at(-1)!.authorization).toMatch(/^Digest username="admin", realm=.*algorithm=SHA-256/)
+      expect(snapshots.camera.origin).toBe('configured')
+    })
+
+    it('goes back to FFmpeg, as written, once the camera sends an MJPEG stream, and asks the camera no more itself', async () => {
       let closed = 0
       camera.respond = (request, response) => {
         if (request.url !== '/snap.jpg') {
@@ -1258,6 +1258,40 @@ describe('the FFmpegs a camera\'s snapshots start', () => {
     // One already gone is not started at all.
     spawned.splice(0)
     await expect(shared.handleRequest({ width: 640, height: 360 } as SnapshotRequest, { signal: AbortSignal.abort() })).rejects.toBeInstanceOf(SnapshotAbandoned)
+    expect(spawned).toHaveLength(0)
+  })
+
+  it('fetch anew for a request that comes while a fetch everyone left is being stopped', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    fetchTime = 10_000
+    const snapshots = service()
+    const gone = new AbortController()
+    const leaving = snapshots.handleRequest({ width: 640, height: 360, reason: PERIODIC } as SnapshotRequest, { signal: gone.signal })
+    await vi.advanceTimersByTimeAsync(0)
+    gone.abort()
+    // FFmpeg has not ended yet.
+    const next = snapshots.handleRequest({ width: 640, height: 360, reason: PERIODIC } as SnapshotRequest)
+    await expect(leaving).rejects.toBeInstanceOf(SnapshotAbandoned)
+    await vi.advanceTimersByTimeAsync(fetchTime)
+    expect((await next).toString()).toMatch(/^resize scale=/)
+    expect(spawned.filter(process => kind(process.args) === 'fetch')).toHaveLength(2)
+  })
+
+  it('do not fetch from the video for a request whose asker left while the camera\'s own snapshot failed', async () => {
+    const gone = new AbortController()
+    camera.respond = (request, response) => {
+      if (request.url !== '/snap.jpg') {
+        return false
+      }
+      gone.abort()
+      setTimeout(() => {
+        response.writeHead(500)
+        response.end()
+      }, 20)
+    }
+    const snapshots = service({ stillImageSource: `${camera.base}/snap.jpg` })
+    await expect(snapshots.handleRequest({ width: 640, height: 360 } as SnapshotRequest, { signal: gone.signal })).rejects.toBeInstanceOf(SnapshotAbandoned)
+    await new Promise(resolve => setTimeout(resolve, 60))
     expect(spawned).toHaveLength(0)
   })
 
