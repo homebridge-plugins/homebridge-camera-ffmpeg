@@ -5,6 +5,7 @@
  * shows button labels in capitals.
  */
 import type { Speaker } from '../../config/controls.js'
+import type { SettingsNoteCode } from '../../config/settingsCheck.js'
 import type { CameraAddress, CameraRow } from '../../config/summary.js'
 import type { SignInFrom, TalkbackType } from '../../config/talkback.js'
 import type { FailureKind, MqttFailureKind, PreviewMode, SnapshotFetchedBy, TestToneFailureKind, TriggerFailureKind } from '../protocol.js'
@@ -32,6 +33,8 @@ export const text = {
   notInHomeKit: 'This camera is left out of HomeKit until that is put right.',
   needsAttention: 'Needs attention',
   needsAttentionHint: 'Put this right before saving.',
+  /** A camera that works, with settings that need a look: open it to see them. */
+  toReview: (settings: number) => `${settings} to review`,
   pluginSettings: 'Plugin Settings',
 } as const
 
@@ -289,7 +292,7 @@ export const soundTabText = {
   format: 'Sound format',
   formats: { aac: 'AAC-ELD (default)', opus: 'Opus' },
   noAacEld: 'The FFmpeg Homebridge runs has no AAC-ELD encoder (libfdk_aac). Choose Opus.',
-  customFormat: (name: string) => `Custom sound encoder: ${name}`,
+  unknownFormat: (name: string) => `The settings name the sound format "${name}", which the plugin does not know: it sends AAC-ELD.`,
   track: 'Sound track',
   trackFirst: 'The first sound track',
   trackLine: (line: { file: number, stream: number, codec: string }) => `${line.file}:${line.stream} \u00B7 ${line.codec}`,
@@ -938,7 +941,6 @@ export const streamText = {
   keptAs: (reason: string) => `This camera's stream is set with FFmpeg options that cannot be shown as fields (${reason}). It works as before and is saved unchanged.`,
   keptReasons: {
     notText: 'it is not text',
-    noInput: 'it has no -i input',
     severalInputs: 'it has more than one input',
     inputWithoutValue: 'nothing follows -i',
     unknownOption: (option: string) => `it uses ${option}, which this page does not know`,
@@ -951,6 +953,7 @@ export const streamText = {
   confirmStartOverHint: 'The FFmpeg options stay until the new address is complete. Cancel or REVERT brings them back.',
   cancel: 'Cancel',
   rawLabel: 'FFmpeg options',
+  keptNoInput: 'This camera\'s FFmpeg options name no input: there is no -i in them. FFmpeg then has nothing to open, so the camera is unlikely to work. They are saved unchanged.',
   noInput: 'FFmpeg options name the input after -i, such as -i rtsp://192.168.1.20/stream.',
   result: 'What FFmpeg will be given',
   partLabel: (address: string, part: string) => `${address}: ${part}`,
@@ -1002,6 +1005,51 @@ export const editorText = {
   copied: 'Copied.',
   copyFailed: 'The browser did not let the page copy it.',
   changeMarks: { added: 'added', removed: 'removed', changed: 'changed' },
+} as const
+
+/** What in a camera's settings needs a look (config/settingsCheck.ts): the line under its name, and the list it opens. */
+export const checkText = {
+  count: (settings: number) => settings === 1 ? '1 setting here needs a look.' : `${settings} settings here need a look.`,
+  review: 'Review',
+  notes: {
+    nameMissing: name => `This camera has no name. The plugin calls it "${name}".`,
+    sourceWithoutInput: () => 'The FFmpeg options of the video name no input (-i), so FFmpeg has nothing to open.',
+    stillImageWithoutInput: () => 'The FFmpeg input for still pictures names no input (-i), so FFmpeg has nothing to take them from.',
+    videoFilterWithCopy: () => 'The camera\'s video is passed through, so video filters, such as turning the picture, do not reach live view. They apply to snapshots, and to recordings that Homebridge converts.',
+    acodecUnsupported: name => `The plugin does not know the sound format "${name}", and sends AAC-ELD.`,
+    recordingWithoutTrigger: () => 'Recording is on, but the motion sensor and the doorbell are off. HomeKit records only when one of them is triggered.',
+    prebufferWithoutRecording: () => '"Start clips a few seconds before the event" does nothing while recording is off.',
+    recordingCopyWithoutRecording: () => '"Record the camera\'s own video" does nothing while recording is off.',
+    recordingCopyWithFilter: () => '"Record the camera\'s own video" does nothing with this camera\'s video filter: clips are converted, so that the filter applies to them.',
+    onvifNotObject: () => 'The onvif setting is not a group of settings, so the plugin does not use ONVIF for this camera.',
+    onvifAddressInvalid: () => 'The ONVIF address is not one the plugin can use, such as http://192.168.1.21/onvif/device_service, so it does not use ONVIF for this camera.',
+    onvifEventsWithoutTrigger: () => 'The camera\'s own detection is on, but the motion sensor and the doorbell are off, so its events do nothing.',
+    onvifMotionEndUnknown: value => `The plugin does not know "${value}" as a way for motion to end, and chooses one itself.`,
+    onvifMotionHoldInvalid: value => `The time after which ONVIF motion ends, "${value}", is not a number of seconds above 0, so it is 30 seconds.`,
+    onvifMotionJoinInvalid: value => `The wait after the camera\'s stop event, "${value}", is not a number of seconds, so it is 10 seconds.`,
+    onvifTopicsInvalid: key => `${key} is not a list of events, so the plugin uses the camera's usual events.`,
+    talkbackIgnored: () => 'Talking back is set twice. The plugin uses the FFmpeg output (returnAudioTarget), not the camera speaker (talkback).',
+    talkbackTypeUnknown: type => `The plugin does not know the camera speaker "${type}", so talking back is off.`,
+    talkbackUnusable: problem => problem === 'not-rtsp'
+      ? 'Talking back is off: over ONVIF it needs a stream address that starts with rtsp://.'
+      : problem === 'not-object' ? 'Talking back is off: the talkback setting is not a group of settings.' : 'Talking back is off: the settings name no camera to talk to.',
+    stillRepeatsSource: () => 'Still pictures are set to come from the video\'s own address. Without that setting the plugin takes them from there too, and can also use the newest picture of a recording buffer that runs, or the picture address the camera gives through ONVIF.',
+    limitsWithCopy: () => 'The camera\'s video is passed through, so the limits for its size, frame rate and bitrate do nothing.',
+    forceMaxWithoutLimit: () => '"Always use these limits" is on, but no limit is set, so it does nothing.',
+    analysisWithEvents: () => 'Video analysis and the camera\'s own detection are both on. Video analysis keeps an FFmpeg running all the time, and the camera\'s own events cost far less. If they are enough, turn video analysis off.',
+    firmwareFixed: version => `The firmware version is written here as ${version}, so the Home app keeps showing that after the camera is updated.`,
+  } satisfies Record<SettingsNoteCode, (detail: string) => string> as Record<SettingsNoteCode, (detail: string) => string>,
+  /** The button that takes the setting out, for the notes that have one. */
+  changes: {
+    acodecUnsupported: 'Remove the Sound Format',
+    prebufferWithoutRecording: 'Turn It Off',
+    recordingCopyWithoutRecording: 'Turn It Off',
+    recordingCopyWithFilter: 'Turn It Off',
+    stillRepeatsSource: 'Remove the Setting',
+    limitsWithCopy: 'Remove the Limits',
+    forceMaxWithoutLimit: 'Turn It Off',
+    firmwareFixed: 'Use What the Camera Reports',
+  } as Partial<Record<SettingsNoteCode, string>>,
 } as const
 
 /** Plugin Settings (S23): the settings of the plugin as a whole. */
@@ -1399,6 +1447,7 @@ const texts = {
   streamText,
   fieldText,
   editorText,
+  checkText,
   settingsText,
   snapshotText,
   previewText,

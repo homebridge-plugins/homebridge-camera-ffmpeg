@@ -502,15 +502,13 @@ export type SoundFormat = 'aac' | 'opus'
 
 function soundFormat(): Control<SoundFormat> {
   const path: ConfigPath = ['videoConfig', 'acodec']
-  const formatOf = (camera: unknown): SoundFormat | undefined => {
-    const value = valueIn(camera, path)
-    return value === undefined || value === 'libfdk_aac' ? 'aac' : value === 'libopus' || value === 'opus' ? 'opus' : undefined
-  }
+  // As the plugin reads it: a format it does not know is AAC-ELD.
+  const formatOf = (camera: unknown): SoundFormat => ['libopus', 'opus'].includes(valueIn(camera, path) as string) ? 'opus' : 'aac'
   return owned<SoundFormat>({
     paths: [path],
-    read: camera => formatOf(camera)!,
+    read: formatOf,
     write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value === 'opus' ? 'libopus' : undefined),
-    usable: camera => formatOf(camera) !== undefined,
+    usable: () => true,
     others: camera => [formatOf(camera) === 'opus' ? 'aac' : 'opus'],
   })
 }

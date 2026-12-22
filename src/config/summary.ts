@@ -6,10 +6,12 @@
  * Runs in the browser and in Node. Keep it free of Node and Homebridge imports.
  */
 import type { CameraState, ConfigDraft } from './patch.js'
+import type { SettingsNote } from './settingsCheck.js'
 import type { CameraIssue } from './validate.js'
 
 import { changes } from './diff.js'
 import { cameraList, cameraState, NEW_BLOCK, originalAt, removedCameras } from './patch.js'
+import { settingsNotes } from './settingsCheck.js'
 import { parseSource } from './sourceParser.js'
 import { checkCameras } from './validate.js'
 
@@ -35,7 +37,8 @@ export interface CameraRow {
   bridged: boolean
   /** The camera has something to put right before the user can save. */
   attention?: boolean
-  issues: Array<CameraIssue>
+  /** What in its settings needs a look, although the plugin uses the camera. */
+  notes: Array<SettingsNote>
 }
 
 // A device or file name that is safe to show. Anything else could be an address with a password
@@ -74,7 +77,7 @@ export function listCameras(draft: ConfigDraft, bridgedNames: ReadonlyArray<stri
       address: addressOf(camera),
       state: cameraState(draft, index),
       bridged: bridgedNames.includes(String(name)),
-      issues,
+      notes: settingsNotes(camera, issues),
     }
     const blocking = issues.find(issue => issue.skipsCamera)
     if (blocking) {

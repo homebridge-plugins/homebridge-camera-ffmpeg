@@ -29,6 +29,7 @@ import { ConfigChanges } from './ConfigChanges.js'
 import { ModernBadge, takesModernForm } from './ModernCamera.js'
 import { MotionTab } from './MotionTab.js'
 import { RecordingTab } from './RecordingTab.js'
+import { SettingsCheck } from './SettingsCheck.js'
 import { SnapshotsTab } from './SnapshotsTab.js'
 import { SoundTab } from './SoundTab.js'
 import { tabOf, Tabs } from './Tabs.js'
@@ -142,6 +143,7 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
           <span>{editorText.hevc}</span>
         </div>
       )}
+      <SettingsCheck key={`c${index}`} store={store} index={index} notes={row.notes} onGo={go} title={title} />
       <PreviewPanel
         key={index}
         host={host}

@@ -11,7 +11,7 @@ import { DeletedLines } from './deletion.js'
 import { Icon } from './icons.js'
 import { Logo } from './logo.js'
 import { PLUGIN_SETTINGS } from './store.js'
-import { addressText, blockedText, text } from './strings.js'
+import { addressText, blockedText, checkText, text } from './strings.js'
 import { UnsavedBanner } from './UnsavedBanner.js'
 
 const INFO_DISMISSED = 'camera-ffmpeg.listInfoDismissed'
@@ -65,6 +65,14 @@ export function CameraState({ camera }: { camera: CameraRow }): JSX.Element | nu
     return <span class="cf-state cf-state-quiet" title={text.bridgedHint}>{text.bridged}</span>
   }
   return null
+}
+
+/** That a camera's settings need a look. Quiet, and not beside a state that matters more. */
+function NotesMark({ camera }: { camera: CameraRow }): JSX.Element | null {
+  if (camera.notes.length === 0 || camera.attention || camera.blockedBy || camera.state) {
+    return null
+  }
+  return <span class="cf-state cf-state-quiet cf-state-notes" title={checkText.count(camera.notes.length)}>{text.toReview(camera.notes.length)}</span>
 }
 
 // With a camera on the bridge in the list, the line says why that one is not an accessory of its own.
@@ -195,7 +203,10 @@ export function CameraList({ store, onOpen, onAdd, lastDelete }: {
               {onOpen
                 ? <button type="button" class="cf-camera-name cf-camera-open" title={camera.name} onClick={() => onOpen(camera.index)}>{camera.name}</button>
                 : <span class="cf-camera-name" title={camera.name}>{camera.name}</span>}
-              <span class="cf-camera-state"><CameraState camera={camera} /></span>
+              <span class="cf-camera-state">
+                <CameraState camera={camera} />
+                <NotesMark camera={camera} />
+              </span>
               <span class="cf-camera-address" title={address}>{address}</span>
             </li>
           )

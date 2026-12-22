@@ -19,14 +19,17 @@ export type AddressMode = 'guided' | 'paste' | 'raw'
 
 const MASK = '\u2022\u2022\u2022\u2022\u2022\u2022'
 
-/** Why FFmpeg options cannot be shown as fields, in words; undefined when they can. */
-export function keptReason(text: string | undefined): string | undefined {
+/** Why FFmpeg options cannot be shown as fields, and what that means, in words; undefined when they can. */
+function keptNote(text: string | undefined): string | undefined {
   const parsed = parseSource(text)
   if (parsed.fields) {
-    return parsed.fields.kind === 'device' ? streamText.keptReasons.device : undefined
+    return parsed.fields.kind === 'device' ? streamText.keptAs(streamText.keptReasons.device) : undefined
   }
   const { kept } = parsed
-  return kept.code === 'unknownOption' ? streamText.keptReasons.unknownOption(kept.option) : streamText.keptReasons[kept.code]
+  if (kept.code === 'noInput') {
+    return streamText.keptNoInput
+  }
+  return streamText.keptAs(kept.code === 'unknownOption' ? streamText.keptReasons.unknownOption(kept.option) : streamText.keptReasons[kept.code])
 }
 const SPACE = /\s/
 export const TRICKY_PASSWORD = /[@/:?#%]/
@@ -137,13 +140,13 @@ export function StreamAddress({ value, loaded, template, modes, held, hold, onAd
 
   let body: JSX.Element
   if (mode === 'raw') {
-    const reason = value && !guidedPossible ? keptReason(value) : undefined
+    const note = value && !guidedPossible ? keptNote(value) : undefined
     body = (
       <>
-        {reason && (
+        {note && (
           <div class="cf-kept" role="note">
             <Icon name="info" />
-            <span>{streamText.keptAs(reason)}</span>
+            <span>{note}</span>
           </div>
         )}
         <Field
@@ -158,7 +161,7 @@ export function StreamAddress({ value, loaded, template, modes, held, hold, onAd
           hold={entry => hold('raw', entry)}
           options={{ multiline: true, mono: true, placeholder: streamText.rawPlaceholder, mask: text => hidePasswords(text, MASK), label: streamText.rawLabel }}
         />
-        {reason && !confirming && (
+        {note && !confirming && (
           <button type="button" class="cf-link cf-start-over" ref={startOver} onClick={() => setConfirming(true)}>{streamText.startOver}</button>
         )}
         {confirming && (

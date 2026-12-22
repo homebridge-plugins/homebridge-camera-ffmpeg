@@ -16,6 +16,7 @@ Each row shows a camera's name, where its stream comes from, and its state:
 - **Edited** or **New**: changed or added since you opened the page.
 - **Needs attention**: something keeps the plugin from using the camera, such as a missing stream address or a name used twice. The camera is left out of HomeKit until that is put right.
 - **On the bridge**: an older version of the plugin put the camera on the Homebridge bridge, and it works from there as before. To make it an accessory of its own, remove its cached accessory in the Homebridge UI and add the camera to the Home app again. The Home app then treats it as a new camera, so its room, automations and recordings start over.
+- **3 to review**: the camera works, and that many of its settings need a look. Open the camera to see which; see [Settings That Need a Look](#settings-that-need-a-look).
 
 While there are unsaved changes, a banner above the list names them, with **REVIEW** and **DISCARD ALL…**. Closing the page keeps a draft: the next time it opens, it offers the changes again ("You have unsaved changes from 14:32.") with **RESTORE** and **DISCARD**. A problem that keeps SAVE off is listed as "Fix 1 problem before saving: …".
 
@@ -28,6 +29,18 @@ Select a camera to open its page. The row of chips at the top switches between *
 - **Config changes** at the bottom of the page shows the keys this visit changed, with **COPY JSON**. The copy includes passwords.
 
 ![The settings of a camera, with its preview playing]({{ site.baseurl }}/assets/settings-editor.png)
+
+### Settings That Need a Look
+
+When a camera has settings that do nothing or are likely wrong, a line under its name says so, such as "3 settings here need a look.", and **REVIEW** lists them. Each has a button to its tab, and where the setting can be taken out safely, a button that does it. Like any other change it stays a draft until you select SAVE, and REVERT undoes it. The check reads the settings only, and connects to nothing.
+
+It lists what the plugin warns about in the log when Homebridge starts, such as FFmpeg options without `-i`, or recording with neither the motion sensor nor the doorbell on, and:
+
+- Still pictures set to the video's own address (`stillImageSource` the same as `source`). Without the setting they come from there too, and the plugin can also use the newest picture of a running recording buffer or the picture address the camera gives through ONVIF.
+- Limits for size, frame rate and bitrate, or **Always use these limits**, on a camera whose video is passed through: they do nothing.
+- **Always use these limits** without a limit.
+- Video analysis beside the camera's own motion events, which cost far less.
+- A firmware version written in the settings of a camera linked to ONVIF: the Home app keeps showing it after the camera is updated.
 
 ### The Preview
 

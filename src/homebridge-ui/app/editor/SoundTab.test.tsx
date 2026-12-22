@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { TEST_TONE_PATH } from '../../protocol.js'
 import { rememberReport } from '../facts.js'
-import { soundTabText as t } from '../strings.js'
+import { editorText, soundTabText as t } from '../strings.js'
 import { mountPage } from './harness.test.helper.js'
 import { describeSound } from './SoundTab.js'
 
@@ -19,6 +19,17 @@ describe('the Sound tab', () => {
     [...page.root.querySelectorAll<HTMLElement>('.cf-row')].find(row => row.textContent?.includes(label))!.querySelector('input[role="switch"]')!
 
   afterEach(async () => page.close())
+
+  it('says what a sound format the plugin does not know comes to, and lets another be chosen', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [{ name: 'Front Door', videoConfig: { source: SOURCE, audio: true, acodec: 'aac' } }] }])
+    await page.open('Front Door')
+    await page.tab(editorText.tabs.sound)
+    expect(page.root.textContent).toContain(t.unknownFormat('aac'))
+    expect(page.button(t.formats.aac)!.className).toContain('btn-primary')
+    await page.click(page.button(t.formats.opus)!)
+    expect(page.videoConfig().acodec).toBe('libopus')
+    expect(page.root.textContent).not.toContain(t.unknownFormat('aac'))
+  })
 
   it('sends the camera\'s sound, in the format chosen, and says what the preview found', async () => {
     page = await mountPage(CONFIG)

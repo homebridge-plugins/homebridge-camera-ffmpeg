@@ -129,6 +129,13 @@ describe('the Camera tab', () => {
     expect(source(1)).toBe('-f v4l2 -i /dev/video1')
   })
 
+  it('does not say that options without an input work', async () => {
+    store.edit(draft => writeSourceText(draft, 1, 'source', 'rtsp://192.168.1.21/stream1'))
+    await open('Webcam')
+    expect(root.querySelector('.cf-kept')?.textContent).toBe(streamText.keptNoInput)
+    expect(root.textContent).toContain(streamText.noInput)
+  })
+
   it('keeps options it cannot show as fields, and starts over with guided setup only when asked', async () => {
     store.edit(draft => writeSourceText(draft, 1, 'source', '-re -i http://a/video.cgi -i http://a/audio.cgi'))
     await open('Webcam')

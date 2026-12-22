@@ -2376,6 +2376,38 @@ video.cf-preview-canvas {
   font-size: 13px;
 }
 
+/* What in a camera's settings needs a look, under its name. */
+.cf-check-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--cf-muted);
+}
+
+.cf-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 8px 0 0;
+  padding: 12px 16px;
+  list-style: none;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.cf-check-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.cf-state-quiet + .cf-state-notes {
+  margin-left: 10px;
+}
+
 .cf-banner-problems {
   display: flex;
   align-items: flex-start;
