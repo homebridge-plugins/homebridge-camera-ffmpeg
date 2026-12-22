@@ -5,9 +5,10 @@ import type { Page } from '../editor/harness.test.helper.js'
 import { act } from 'preact/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { ONVIF_EVENT, ONVIF_PATHS, TRIGGER_TEST_PATH } from '../../protocol.js'
+import { ONVIF_EVENT, ONVIF_PATHS } from '../../protocol.js'
 import { mountPage } from '../editor/harness.test.helper.js'
-import { onvifEventsText as t, triggerText } from '../strings.js'
+import { onvifEventsText as t } from '../strings.js'
+import { cameraRules, listedTopics, rulesWith } from './judge.js'
 
 const ADDRESS = 'http://192.168.1.40/onvif/device_service'
 const PORCH = {
@@ -22,6 +23,8 @@ const CONFIG = [{ platform: 'Camera-ffmpeg', cameras: [PORCH, GARAGE] }]
 const CELL = 'tns1:RuleEngine/CellMotionDetector/Motion'
 const VISITOR = 'tns1:RuleEngine/MyRuleDetector/Visitor'
 const INPUT = 'tns1:Device/Trigger/DigitalInput'
+const PEOPLE = 'tns1:RuleEngine/MyRuleDetector/PeopleDetect'
+const DARK = 'tns1:VideoSource/ImageTooDark/ImagingService'
 
 function event(topic: string, data: Record<string, string>, at: number, operation: 'Changed' | 'Initialized' = 'Changed'): ArrivedEvent {
   return { topic, operation, source: [{ name: 'VideoSourceConfigurationToken', value: 'VideoSource_1' }], data: Object.entries(data).map(([name, value]) => ({ name, value })), at }
@@ -32,10 +35,10 @@ describe('the camera\'s own detection', () => {
   let requests: Array<[string, any]>
   let tickets: Array<string>
 
-  async function open(name: string, answers: Partial<Record<string, (body: any) => unknown>> = {}): Promise<void> {
+  async function open(name: string, answers: Partial<Record<string, (body: any) => unknown>> = {}, config: Array<Record<string, unknown>> = CONFIG): Promise<void> {
     requests = []
     tickets = []
-    page = await mountPage(CONFIG, (homebridge) => {
+    page = await mountPage(config, (homebridge) => {
       vi.spyOn(homebridge, 'request').mockImplementation(async (path: string, body?: any) => {
         requests.push([path, body])
         if (path === ONVIF_PATHS.listen) {
@@ -66,6 +69,19 @@ describe('the camera\'s own detection', () => {
   }
   const view = (): HTMLElement => page.root.querySelector<HTMLElement>('.cf-events')!
   const rows = (): Array<string> => [...view().querySelectorAll('tbody tr')].map(row => [...row.querySelectorAll('td')].slice(1, 4).map(cell => cell.textContent).join(' | '))
+  /** The events listed, by name, with the sensors ticked for each. */
+  const choices = (): Record<string, string> => Object.fromEntries([...view().querySelectorAll('.cf-event-choice')].map(row => [
+    row.querySelector('.cf-event-choice-name')!.textContent!,
+    [...row.querySelectorAll<HTMLInputElement>('input')].filter(input => input.checked).map(input => input.getAttribute('aria-label')!.split(':')[0]).join(' '),
+  ]))
+  const box = (use: string, name: string): HTMLInputElement => page.field(t.tick(use, name))
+  const summary = (): Array<string | null> => [...view().querySelectorAll('.cf-event-summary dd')].map(line => line.textContent)
+  const listen = async (): Promise<void> => {
+    await page.click(page.button(t.chooseEvents)!)
+    await settle()
+    await send({ t: 'listening' })
+  }
+  const showLog = async (): Promise<void> => page.click([...view().querySelectorAll<HTMLElement>('.cf-collapse-toggle')].at(-1)!)
   const onvifOf = (index = 0): Record<string, unknown> => page.camera(index).onvif as Record<string, unknown>
 
   afterEach(async () => page.close())
@@ -96,80 +112,157 @@ describe('the camera\'s own detection', () => {
     expect(onvifOf().motion).toEqual({ hold: 20 })
   })
 
-  it('listens, shows what each event would do, and marks the rule it matched', async () => {
+  it('listens, lists each event once with what it counts for, and logs what each would do', async () => {
     await open('Porch')
     await page.click(page.button(t.chooseEvents)!)
     await settle()
     expect(requests.find(([path]) => path === ONVIF_PATHS.listen)?.[1]).toMatchObject({ address: ADDRESS, username: 'admin', password: 'Porch-pw', pluginListens: true, anyway: false })
     await send({ t: 'listening' })
     expect(view().textContent).toContain(t.waiting)
+    // What counts comes first, before anything arrived.
+    expect(choices()).toEqual({ 'Cell motion detection': t.motion, 'Doorbell pressed': t.doorbell, 'Digital input': '' })
+    expect(Object.keys(choices())).toEqual(['Cell motion detection', 'Doorbell pressed', 'Digital input'])
+    expect(summary()).toEqual([`Cell motion detection${t.automatic}`, `Doorbell pressed${t.automatic}`])
 
     const start = Date.now()
     await send({ t: 'events', events: [
       event(VISITOR, { State: 'true' }, start, 'Initialized'),
       event(CELL, { IsMotion: 'true' }, start + 1000),
-      event(VISITOR, { State: 'true' }, start + 2000),
       event(CELL, { IsMotion: 'false' }, start + 9000),
       event(INPUT, { LogicalState: 'true' }, start + 10_000),
     ] })
+    // A state the camera repeats is not seen as an event; the rest say when and what.
+    const lines = [...view().querySelectorAll('.cf-event-choice')].map(row => row.querySelector('.cf-event-choice-when')!.textContent)
+    expect(lines[0]).toMatch(/^Last seen .*Off$/)
+    expect(lines[1]).toBe(t.notSeen)
+    expect(lines[2]).toMatch(/^Last seen .*On$/)
+    expect(view().querySelectorAll('.cf-event-light')).toHaveLength(2)
 
+    await showLog()
+    await send({ t: 'events', events: [event(VISITOR, { State: 'true' }, start + 11_000)] })
     expect(rows()).toEqual([
+      `Doorbell pressed${VISITOR} | State trueVideoSource_1 | ${t.would.doorbell}`,
       `Digital input${INPUT} | LogicalState trueVideoSource_1 | ${t.would.none}`,
       `Cell motion detection${CELL} | IsMotion falseVideoSource_1 | ${t.would.timerEnds}`,
-      `Doorbell pressed${VISITOR} | State trueVideoSource_1 | ${t.would.doorbell}`,
       `Cell motion detection${CELL} | IsMotion trueVideoSource_1 | ${t.would.motionOn}`,
       `Doorbell pressed${t.initialized}${VISITOR} | State trueVideoSource_1 | ${t.would.repeatedState}`,
     ])
     expect(view().querySelectorAll('tbody tr.cf-event-hit')).toHaveLength(4)
-    const rules = [...view().querySelectorAll('.cf-event-rule')].map(rule => rule.textContent)
-    expect(rules[0]).toContain('Cell motion detection')
-    expect(rules[0]).toContain(t.chosenAutomatically)
-    expect(rules.every(rule => !rule!.includes(t.notSeen))).toBe(true)
     // The stop came 8 s after the start: the camera reports when motion stops.
     expect(view().textContent).toContain(t.stopsSeen([8]))
     await page.click(page.button(t.useStops)!)
     expect(onvifOf()).toMatchObject({ motion: { end: 'camera' } })
-    expect(rows()[1]).toContain(t.would.motionOff)
+    expect(rows()[2]).toContain(t.would.motionOff)
+    expect(view().textContent).toContain(t.usingStops)
 
-    // The digital input as the doorbell button.
-    await page.choose(page.field(t.useAsLabel('Digital input')) as unknown as HTMLSelectElement, 'doorbell')
+    // The digital input as the doorbell button, in place of the usual event.
+    await page.click(box(t.doorbell, 'Digital input'))
+    expect(onvifOf().doorbell).toEqual({ topics: [{ topic: 'RuleEngine/MyRuleDetector/Visitor', item: 'State' }, { topic: 'Device/Trigger/DigitalInput', item: 'LogicalState' }] })
+    await page.click(box(t.doorbell, 'Doorbell pressed'))
     expect(onvifOf().doorbell).toEqual({ topics: [{ topic: 'Device/Trigger/DigitalInput', item: 'LogicalState' }] })
-    expect(rows()[0]).toContain(t.would.doorbell)
-    expect(rows()[2]).toContain(t.would.none)
-    await page.click(page.button(t.useUsual)!)
+    expect(choices()).toEqual({ 'Cell motion detection': t.motion, 'Doorbell pressed': '', 'Digital input': t.doorbell })
+    expect(summary()[1]).toBe(`Digital input${t.useUsual}`)
+    expect(rows()[0]).toContain(t.would.none)
+    expect(rows()[1]).toContain(t.would.doorbell)
+    await page.click(page.field(t.useUsualLabel(t.doorbell)))
     expect(onvifOf().doorbell).toBeUndefined()
+    expect(choices()['Doorbell pressed']).toBe(t.doorbell)
 
     await page.click(page.button(t.done)!)
     expect(requests.at(-1)).toEqual([ONVIF_PATHS.listenStop, { ticket: tickets[0] }])
     expect(page.button(t.chooseEvents)).toBeDefined()
   })
 
-  it('sends a trigger\'s event to HomeKit through the running plugin', async () => {
-    requests = []
-    tickets = []
-    page = await mountPage([{ ...CONFIG[0], porthttp: 8080 }], (homebridge) => {
-      vi.spyOn(homebridge, 'request').mockImplementation(async (path: string, body?: any) => {
-        requests.push([path, body])
-        if (path === ONVIF_PATHS.listen) {
-          tickets.push(body.ticket)
-          return { ok: true, state: 'listening', topics: [CELL.slice(5), VISITOR.slice(5)] }
-        }
-        return path === TRIGGER_TEST_PATH ? { ok: true, via: 'http', message: body.kind === 'motion' ? 'Motion switched on.' : 'Doorbell switched on.' } : { ok: true }
-      })
-    })
-    await page.open('Porch')
-    await page.tab('Motion & Doorbell')
-    await page.click(page.button(t.chooseEvents)!)
-    await settle()
-    const sendButtons = (): Array<HTMLButtonElement> => [...view().querySelectorAll<HTMLButtonElement>('.cf-event-rule button')].filter(button => button.textContent === triggerText.sendToHomeKit)
-    expect(sendButtons().length).toBeGreaterThanOrEqual(2)
-    await page.click(sendButtons()[0])
-    await settle()
-    expect(requests.filter(([path]) => path === TRIGGER_TEST_PATH)).toEqual([[TRIGGER_TEST_PATH, { name: 'Porch', kind: 'motion' }]])
-    expect(view().querySelector('.cf-test-result')?.textContent).toBe(triggerText.sentHttp('Motion switched on.'))
-    await page.click(sendButtons().at(-1)!)
-    await settle()
-    expect(requests.filter(([path]) => path === TRIGGER_TEST_PATH).at(-1)).toEqual([TRIGGER_TEST_PATH, { name: 'Porch', kind: 'doorbell' }])
+  it('turns a sensor on when an event is ticked for it, and says so', async () => {
+    await open('Porch', {}, [{ platform: 'Camera-ffmpeg', cameras: [{ ...PORCH, motion: false, doorbell: false }] }])
+    expect(page.root.textContent).toContain(t.needsSensor)
+    await listen()
+    expect(Object.values(choices())).toEqual(['', '', ''])
+    expect(summary()).toEqual([t.sensorOff.motion, t.sensorOff.doorbell])
+
+    await page.click(box(t.motion, 'Cell motion detection'))
+    expect(page.camera()).toMatchObject({ motion: true, onvif: { motion: { topics: [{ topic: 'RuleEngine/CellMotionDetector/Motion', item: 'IsMotion' }] } } })
+    expect(page.camera().doorbell).toBe(false)
+    expect(choices()['Cell motion detection']).toBe(t.motion)
+    expect(summary()).toEqual([`Cell motion detection${t.useUsual}${t.turnedOn.motion}`, t.sensorOff.doorbell])
+  })
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['with no key for the sensor', {}, {}],
+    ['with the sensor set off', { doorbell: false }, {}],
+    ['with a rule of its own', {}, { doorbell: { topics: [{ topic: 'Some/Other' }] } }],
+  ])('leaves a camera as it was when the tick that turned a sensor on is taken back, %s', async (_name, sensor, rules) => {
+    const camera: Record<string, unknown> = { ...PORCH, ...sensor, onvif: { ...PORCH.onvif, ...rules } }
+    if (!('doorbell' in sensor)) {
+      delete camera.doorbell
+    }
+    await open('Porch', {}, [{ platform: 'Camera-ffmpeg', cameras: [camera] }])
+    await listen()
+    await page.click(box(t.doorbell, 'Digital input'))
+    expect(page.camera().doorbell).toBe(true)
+    await page.click(box(t.doorbell, 'Digital input'))
+    expect(page.camera()).toEqual(camera)
+    expect(summary()[1]).toBe(t.sensorOff.doorbell)
+  })
+
+  it('counts no event once the last one is unticked, until the usual ones are asked for', async () => {
+    await open('Porch')
+    await listen()
+    await page.click(box(t.motion, 'Cell motion detection'))
+    expect(onvifOf().motion).toEqual({ topics: [] })
+    expect(page.camera().motion).toBe(true)
+    expect(choices()['Cell motion detection']).toBe('')
+    expect(summary()[0]).toBe(`${t.noneCounts.motion}${t.useUsual}`)
+    await page.click(page.button(t.done)!)
+    expect(page.root.textContent).toContain(`${t.motionTrigger}${t.noEvent}`)
+
+    await listen()
+    expect(choices()['Cell motion detection']).toBe('')
+    await page.click(page.field(t.useUsualLabel(t.motion)))
+    expect(onvifOf().motion).toBeUndefined()
+    expect(choices()['Cell motion detection']).toBe(t.motion)
+  })
+
+  it('keeps each row in its place and its element as events pour in', async () => {
+    await open('Porch', { [ONVIF_PATHS.listen]: () => ({ ok: true, state: 'listening', topics: [DARK, CELL, INPUT].map(topic => topic.slice(5)) }) })
+    await listen()
+    expect(Object.keys(choices())).toEqual(['Cell motion detection', 'Digital input'])
+    const before = box(t.motion, 'Digital input')
+    const start = Date.now()
+    // The same time for all: the camera may send several at once.
+    await send({ t: 'events', events: [event(PEOPLE, { State: 'true' }, start), event(CELL, { IsMotion: 'true' }, start), event(CELL, { IsMotion: 'true' }, start), event(INPUT, { LogicalState: 'true' }, start)] })
+    expect(Object.keys(choices())).toEqual(['Cell motion detection', 'Digital input', 'Person detected'])
+    expect(box(t.motion, 'Digital input')).toBe(before)
+
+    // The rest of what the camera offers comes in at the end, and goes again.
+    await page.click(page.button(t.showMore(1))!)
+    expect(Object.keys(choices())).toEqual(['Cell motion detection', 'Digital input', 'Person detected', 'Image too dark'])
+    await page.click(page.button(t.showFewer)!)
+    expect(Object.keys(choices())).toHaveLength(3)
+    // Once ticked it stays.
+    await page.click(page.button(t.showMore(1))!)
+    await page.click(box(t.motion, 'Image too dark'))
+    expect(Object.keys(choices())).toHaveLength(4)
+    expect(page.button(t.showFewer)).toBeUndefined()
+  })
+
+  it('lists and takes out rules written by hand', async () => {
+    const byHand = [{ topic: 'MyRuleDetector', match: 'contains', source: 'VideoSource_1' }, { topic: 'tns1:Some/Other' }]
+    await open('Porch', { [ONVIF_PATHS.listen]: () => ({ ok: true, state: 'listening', topics: [CELL, PEOPLE, VISITOR].map(topic => topic.slice(5)) }) }, [{ platform: 'Camera-ffmpeg', cameras: [{ ...PORCH, onvif: { ...PORCH.onvif, motion: { topics: byHand } } }] }])
+    await listen()
+    expect(choices()).toMatchObject({ 'Person detected': t.motion, 'Doorbell pressed': `${t.motion} ${t.doorbell}`, 'Some/Other': t.motion, 'Cell motion detection': '' })
+    await page.click(box(t.motion, 'Doorbell pressed'))
+    // The rule for a part of the topic goes on taking the others it took.
+    expect(onvifOf().motion).toEqual({ topics: [{ topic: 'RuleEngine/MyRuleDetector/PeopleDetect', item: 'State', source: 'VideoSource_1' }, { topic: 'tns1:Some/Other' }] })
+    await page.click(box(t.motion, 'Some/Other'))
+    expect(onvifOf().motion).toEqual({ topics: [{ topic: 'RuleEngine/MyRuleDetector/PeopleDetect', item: 'State', source: 'VideoSource_1' }] })
+  })
+
+  it('writes an event that already counts only once', () => {
+    const camera = { motion: true, onvif: { motion: { topics: [{ topic: 'Motion', match: 'contains' }] } } }
+    const rules = cameraRules(camera, [])
+    const listed = listedTopics(rules, [CELL], [])
+    expect(rulesWith('motion', listed[0], true, { rules, picked: rules.motion, listed, latest: new Map() })).toEqual(rules.motion)
   })
 
   it('asks first when the camera allows one listener, and says when listening stopped', async () => {
@@ -190,7 +283,7 @@ describe('the camera\'s own detection', () => {
     expect(page.button(t.listenAgain)).toBeDefined()
   })
 
-  it('holds events while paused, keeps the page\'s heartbeat, and stops when the camera refuses the password', async () => {
+  it('holds the log while paused, keeps the page\'s heartbeat, and stops when the camera refuses the password', async () => {
     await open('Porch', { [ONVIF_PATHS.listen]: () => ({ ok: false, error: { kind: 'auth', message: 'The camera refused the user name or password.' } }) })
     await page.click(page.button(t.chooseEvents)!)
     await settle()
@@ -202,12 +295,18 @@ describe('the camera\'s own detection', () => {
     await page.click(page.button(t.chooseEvents)!)
     await settle()
     await send({ t: 'listening' })
+    await showLog()
     await page.click(page.button(t.pause)!)
     await send({ t: 'events', events: [event(CELL, { IsMotion: 'true' }, Date.now())] })
     expect(view().textContent).toContain(t.pausedCount(1))
     expect(rows()).toEqual([])
+    // The list goes on: only the log is held.
+    expect(view().querySelectorAll('.cf-event-choice-seen')).toHaveLength(1)
     await page.click(page.button(t.resume)!)
     expect(rows()).toHaveLength(1)
+    await page.click(page.button(t.clear)!)
+    expect(rows()).toEqual([])
+    expect(view().textContent).toContain(t.logEmpty)
     await settle(5000)
     expect(requests.filter(([path]) => path === ONVIF_PATHS.listenBeat)).toHaveLength(1)
   })

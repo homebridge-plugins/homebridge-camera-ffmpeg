@@ -8,11 +8,11 @@ For that it loads a WebAssembly build of [libav.js](https://github.com/Yahweasel
 which contains decoders from [FFmpeg](https://ffmpeg.org) 9.0.2 and
 [Opus](https://opus-codec.org) 1.6.1. Nothing else in the plugin uses it, and the browser fetches it only when a preview starts.
 
-| Part     | Licence                                                   |
-| -------- | --------------------------------------------------------- |
-| libav.js | LGPL-2.1                                                  |
-| FFmpeg   | LGPL-2.1 or later (only LGPL parts are in this build)     |
-| Opus     | BSD 3-clause                                              |
+| Part     | Licence                                               |
+| -------- | ----------------------------------------------------- |
+| libav.js | LGPL-2.1                                              |
+| FFmpeg   | LGPL-2.1 or later (only LGPL parts are in this build) |
+| Opus     | BSD 3-clause                                          |
 
 The files are in `dist/homebridge-ui/public/vendor/libav/` in the package, as the libav.js build
 wrote them, with the licence texts (`COPYING.LGPLv2.1`, `COPYING.opus`, and the headers at the
@@ -48,3 +48,12 @@ License (0BSD).
 > WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
 > NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE
 > OF THIS SOFTWARE.
+
+## The voice of PLAY TEST TONE
+
+The two recordings the settings page plays through a camera's speaker
+(`dist/homebridge-ui/public/sounds/mic-check.wav` and `testing.wav`) are synthesized speech, made
+with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) v1.0, voice `af_heart`, through
+[kokoro-js](https://www.npmjs.com/package/kokoro-js/v/1.2.1) 1.2.1, then trimmed, levelled and
+resampled to 16 kHz with FFmpeg. Kokoro-82M and kokoro-js are licensed under the Apache License 2.0.
+Neither is in the package.

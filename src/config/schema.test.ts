@@ -35,6 +35,8 @@ describe('the onvif block', () => {
       motion: { topics: [{ topic: 'RuleEngine/CellMotionDetector/Motion', item: 'IsMotion', source: 'VideoSource_1', match: 'exact' }], end: 'auto', hold: 30 },
       doorbell: { topics: [{ topic: 'Visitor', match: 'contains' }] },
     }))).toEqual([])
+    // An empty list: no event counts.
+    expect(errors(camera({ motion: { topics: [] }, doorbell: { topics: [] } }))).toEqual([])
   })
 
   it('refuses what the plugin cannot use', () => {

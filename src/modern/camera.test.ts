@@ -22,7 +22,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { modernPlan } from '../config/modernForm.js'
 import { Logger } from '../logger.js'
 import { JPEG, startSnapshotCamera } from '../snapshotServer.test.helper.js'
-import { LAST_SNAPSHOT_MAX_AGE, LAST_SNAPSHOT_SIZES, ModernCamera, sensorUUID, smallStreamFor, SNAPSHOT_DEADLINE } from './camera.js'
+import { keyframeFits, LAST_SNAPSHOT_MAX_AGE, LAST_SNAPSHOT_SIZES, ModernCamera, sensorUUID, smallStreamFor, SNAPSHOT_DEADLINE } from './camera.js'
 import { modernHap } from './gate.js'
 
 // A camera in HomeKit's newer form on HAP-NodeJS 2.4's own camera controller, driven through its API.
@@ -379,6 +379,29 @@ describe('the snapshots of a camera in HomeKit\'s newer form', () => {
     expect(await snapshot(1, 8000)).toBe('fetched')
     expect(await snapshot(1, 2000)).toBe('decoded')
     expect(await snapshot(0, 11_000)).toBe('fetched')
+  })
+
+  it('leave out a keyframe of the small stream when they have video filters, which are written for the main stream', async () => {
+    const tiers = [MAIN, SMALL] as any
+    const cropped = { videoFilter: 'crop=1280:720:0:0' }
+    expect(keyframeFits(cropped, tiers, 1920, 1080)).toBe(true)
+    expect(keyframeFits(cropped, tiers, 640, 360)).toBe(false)
+    // One tier alone needs no telling apart, whatever size the camera sends it at.
+    expect(keyframeFits(cropped, [MAIN] as any, 1920, 1088)).toBe(true)
+    expect(keyframeFits(cropped, [SMALL] as any, 640, 360)).toBe(false)
+    expect(keyframeFits({}, tiers, 640, 360)).toBe(true)
+    expect(keyframeFits({ videoFilter: 'none' }, tiers, 640, 360)).toBe(true)
+
+    const built = build(config({}, cropped))
+    const service = built.camera.snapshots as any
+    const decode = vi.spyOn(service, 'decodeKeyframe').mockResolvedValue(Buffer.from('decoded'))
+    const fetch = vi.spyOn(service, 'fetchFfmpegSnapshot').mockResolvedValue(Buffer.from('fetched'))
+    vi.spyOn(service, 'resizeSnapshot').mockImplementation(async (image: any) => image)
+    const snapshot = async (width: number, height: number): Promise<string> => (await built.options.cameraCapabilities.snapshot({ width: 640, height: 360, reason: 0, sensorUUID: 'x', keyframe: { movie: Buffer.from(`${width}`), age: 100, width, height } as any }, new AbortController().signal)).toString()
+    expect(await snapshot(640, 360)).toBe('fetched')
+    expect(fetch.mock.calls[0]![0]).toBe('-i rtsp://192.0.2.10/main')
+    expect(decode).not.toHaveBeenCalled()
+    expect(await snapshot(1920, 1080)).toBe('decoded')
   })
 
   it('keep the last one sent for the few sizes asked most recently, and hand the service HAP-NodeJS\'s keyframe and signal', async () => {

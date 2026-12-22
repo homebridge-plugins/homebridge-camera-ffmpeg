@@ -126,7 +126,7 @@ export type TriggerTestAnswer
     | { ok: false, kind: Exclude<TriggerFailureKind, 'mqtt'>, port?: number, message?: string }
     | { ok: false, kind: 'mqtt', mqtt: MqttTestAnswer & { ok: false } }
 
-/** Play Test Tone: a beep through the draft's speaker output, as talking from the Home app sends sound. */
+/** Play Test Tone: a recorded voice through the draft's speaker output, as talking from the Home app sends sound. */
 export const TEST_TONE_PATH = '/test/tone'
 
 export interface TestToneBody {
@@ -142,7 +142,7 @@ export interface TestToneBody {
 }
 
 /**
- * Why no beep went: no speaker output (`no-target`), another tone is playing (`busy`), FFmpeg could
+ * Why no voice went out: no speaker output (`no-target`), another tone is playing (`busy`), FFmpeg could
  * not be started (`no-ffmpeg`), FFmpeg failed (`failed`, its last line), or it did not finish
  * (`timeout`). Through a camera the plugin talks to itself, which the answer's `speaker` names:
  * nothing answered (`unreachable`), the camera refused the sign-in (`auth`), it does not take

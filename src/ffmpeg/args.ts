@@ -341,38 +341,37 @@ export function returnTalkback(opus: boolean, codec: G711, debug?: boolean, inpu
   ]
 }
 
-/** Play Test Tone: how long the beep lasts, and its pitch. */
-export const TEST_TONE_SECONDS = 2
-export const TEST_TONE_HZ = 880
+/** Play Test Tone: the longest of its recordings, rounded up. */
+export const TEST_TONE_SECONDS = 3
 
 /**
- * Play Test Tone: a beep, in place of the Home app's voice, out through the same returnAudioTarget
- * as {@link returnAudio}. It plays at its own speed, as a voice would arrive, at the 16 kHz mono of
- * the talk-back stream.
+ * Play Test Tone: a recorded voice, in place of the Home app's, out through the same
+ * returnAudioTarget as {@link returnAudio}. It plays at its own speed, as a voice would arrive, at
+ * the 16 kHz mono of the talk-back stream, which the recording has.
  */
-export function testTone(videoConfig: VideoConfig): Array<string> {
+export function testTone(videoConfig: VideoConfig, recording: string): Array<string> {
   return [
     '-hide_banner',
     '-re',
     '-f',
-    'lavfi',
+    'wav',
     '-i',
-    `sine=frequency=${TEST_TONE_HZ}:sample_rate=16000:duration=${TEST_TONE_SECONDS}`,
+    recording,
     ...splitArgs(videoConfig.returnAudioTarget),
     '-loglevel',
     'level+warning',
   ]
 }
 
-/** Play Test Tone through a camera the plugin talks to itself: the beep, made at 8 kHz, in its G.711. */
-export function testToneG711(codec: G711): Array<string> {
+/** Play Test Tone through a camera the plugin talks to itself: the recorded voice, in its G.711. */
+export function testToneG711(codec: G711, recording: string): Array<string> {
   return [
     '-hide_banner',
     '-re',
     '-f',
-    'lavfi',
+    'wav',
     '-i',
-    `sine=frequency=${TEST_TONE_HZ}:sample_rate=8000:duration=${TEST_TONE_SECONDS}`,
+    recording,
     ...g711Output(codec),
     '-loglevel',
     'level+warning',

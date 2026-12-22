@@ -286,10 +286,10 @@ export const soundTabText = {
   fromScript: (brand: string) => `This speaker output sends to a ${brand} camera through a script. The plugin now talks to it itself, with no script.`,
   useBuiltIn: (label: string) => `Use "${label}" instead`,
   testTone: 'Play Test Tone',
-  testToneHint: 'Plays a 2-second beep through the speaker output above, saved or not.',
-  testToneSpeakerHint: 'Plays a 2-second beep through the camera\'s speaker, as set above, saved or not.',
-  tonePlaying: 'Playing the tone…',
-  toneSent: 'Sent. You should hear a beep from the camera.',
+  testToneHint: 'A voice says "Mic check, 1, 2, 3" through the speaker output above, saved or not, and "Testing, testing, 1, 2, 3" the next time.',
+  testToneSpeakerHint: 'A voice says "Mic check, 1, 2, 3" through the camera\'s speaker, as set above, saved or not, and "Testing, testing, 1, 2, 3" the next time.',
+  tonePlaying: 'Playing…',
+  toneSent: 'Sent. You should hear a voice from the camera.',
   toneFailed: {
     'no-target': () => 'Enter the speaker output first.',
     'busy': () => 'A tone is still playing. Try again in a moment.',
@@ -365,12 +365,13 @@ export const onvifEventsText = {
   needsLink: 'Link this camera to ONVIF on the Camera tab to use its own motion detection.',
   useIt: 'Use the camera\'s own detection',
   useItHint: 'The camera tells the plugin about motion and presses of its doorbell button through ONVIF events.',
-  needsSensor: 'Turn on the motion sensor or the doorbell above for it to report to.',
+  needsSensor: 'Turn on the motion sensor or the doorbell above, or choose the events for them below.',
   motionTrigger: 'Motion trigger',
   doorbellTrigger: 'Doorbell trigger',
   usual: 'The camera\'s usual events',
+  noEvent: 'No event',
   chooseEvents: 'Choose Events\u2026',
-  chooseHint: 'Listen to what the camera sends, and pick the events that count.',
+  chooseHint: 'See what the camera sends, and tick the events that count.',
   motionEnds: 'Motion ends',
   ends: {
     auto: 'Automatically',
@@ -393,11 +394,10 @@ export const onvifEventsText = {
   clearAfterNote: 'Motion from the camera\'s own detection ends as set above, not with Clear motion after.',
   // The live event view.
   eventsFrom: (name: string) => `Events from ${name}`,
-  intro: 'Walk in front of the camera, or press its doorbell button, and watch what arrives.',
+  intro: 'Tick what each event should do. To find the right one, walk in front of the camera or press its doorbell button: the event that arrives lights up.',
   state: {
     connecting: 'Connecting',
     listening: 'Listening',
-    paused: 'Paused',
     lost: 'Reconnecting',
     stopped: 'Stopped',
   } as Record<string, string>,
@@ -411,26 +411,31 @@ export const onvifEventsText = {
   hideRepeats: 'Hide repeats',
   askStates: 'Ask for Current States',
   askStatesRefused: 'This camera does not support it.',
-  triggers: 'Triggers',
+  eventList: 'Events',
   motion: 'Motion',
   doorbell: 'Doorbell',
-  motionOff: 'The motion sensor is off.',
-  doorbellOff: 'The doorbell is off.',
-  noDoorbellYet: 'None yet. Press the doorbell button and pick the event that appears.',
-  noMotionYet: 'None yet. Walk in front of the camera and pick the event that appears.',
-  chosenAutomatically: 'Chosen automatically',
-  everyEvent: 'every event',
-  isTrue: (item: string) => `${item} = true`,
-  anyItem: 'on',
+  tick: (use: string, name: string) => `${use}: ${name}`,
+  byHand: 'Written by hand in the config in a form the page cannot change.',
   lastSeen: (time: string) => `Last seen ${time}`,
   notSeen: 'Not seen yet',
-  remove: 'Remove',
+  on: 'On',
+  off: 'Off',
+  showMore: (count: number) => `Show ${count} more ${count === 1 ? 'event' : 'events'} this camera can send`,
+  showFewer: 'Show fewer events',
+  // What counts now, under the list.
+  summary: 'What counts now',
+  sensorOff: { motion: 'The motion sensor is off. Tick Motion on an event to turn it on.', doorbell: 'The doorbell is off. Tick Doorbell on an event to turn it on.' },
+  turnedOn: { motion: 'The motion sensor was off. It is now on.', doorbell: 'The doorbell was off. It is now on.' },
+  automatic: 'Automatic',
+  usualWhenSeen: 'The camera\'s usual events, once it sends one.',
+  noneCounts: { motion: 'No event. The camera\'s events never report motion.', doorbell: 'No event. The camera\'s events never ring the doorbell.' },
+  useUsualLabel: (use: string) => `Use the usual events for ${use}`,
+  everyEvent: 'every event',
+  isTrue: (item: string) => `${item} = true`,
   useUsual: 'Use the Usual Events',
+  log: (count: number) => count === 0 ? 'Event log' : `Event log (${count})`,
+  logEmpty: 'Nothing yet.',
   columns: { time: 'Time', event: 'Event', source: 'Source', data: 'Data', would: 'Would trigger' },
-  useAs: 'Use as',
-  useAsLabel: (name: string) => `Use ${name} as`,
-  useAsMotion: 'Motion trigger',
-  useAsDoorbell: 'Doorbell trigger',
   initialized: 'State',
   repeated: (count: number) => `\u00D7${count}`,
   would: {
@@ -456,11 +461,11 @@ export const onvifEventsText = {
   listenAnyway: 'Listen Anyway',
   cancel: 'Cancel',
   stopsSeen: (times: Array<number>) => `This camera reports when motion stops (seen ${times.length} ${times.length === 1 ? 'time' : 'times'}, ${times.map(time => `${time} s`).join(times.length === 2 ? ' and ' : ', ')} after it started).`,
-  noStopsYet: 'No reliable stop events seen yet. Keep the timer.',
   useStops: 'Use the Camera\'s Stop Events',
   usingStops: 'Motion ends when the camera says it has stopped.',
-  digitalInputHint: 'A digital input is often a doorbell button wired to the camera.',
-  peopleHint: 'To count only people as motion, use a person event as the motion trigger.',
+  // Under the event they are about.
+  digitalInputHint: 'Often a doorbell button wired to the camera.',
+  peopleHint: 'To count only people as motion, tick Motion here and untick it on the others.',
   topicNames: {
     'VideoSource/MotionAlarm': 'Motion alarm',
     'RuleEngine/CellMotionDetector/Motion': 'Cell motion detection',
@@ -1070,6 +1075,7 @@ export const previewText = {
   modeHints: {
     homekit: 'Runs the same FFmpeg command as a live view in the Home app.',
     camera: 'Shows the camera\'s own stream, passed through, with nothing converted.',
+    passedThrough: 'This camera is Modern: HomeKit gets its H.265 as it is, so this shows the camera\'s own stream, with nothing converted.',
   },
   stream: 'Stream',
   streams: {
@@ -1165,8 +1171,11 @@ const failureTexts = {
   other: 'The preview failed.',
 }
 
-/** Why a preview failed, and what to do about it. */
-export function failureText(failure: { kind: FailureKind, host?: string, encoder?: string, codec?: string, path?: string }, mode: PreviewMode, player?: PlayerName): { title: string, hint?: string } {
+/**
+ * Why a preview failed, and what to do about it. Where the camera's video is passed through to
+ * HomeKit as well, there is no converted one to look at instead.
+ */
+export function failureText(failure: { kind: FailureKind, host?: string, encoder?: string, codec?: string, path?: string }, mode: PreviewMode, player?: PlayerName, passedThrough = false): { title: string, hint?: string } {
   const t = failureTexts
   switch (failure.kind) {
     case 'auth':
@@ -1183,7 +1192,7 @@ export function failureText(failure: { kind: FailureKind, host?: string, encoder
     case 'not-h264': {
       const codec = failure.kind === 'h265' ? 'H.265' : codecName(failure.codec ?? '')
       const texts = mode === 'camera' ? t.codecCamera : t.codecCopied
-      return { title: texts.title(codec), hint: texts.hint }
+      return { title: texts.title(codec), hint: passedThrough ? undefined : texts.hint }
     }
     case 'no-sound':
       return { ...t.noSound }
@@ -1198,7 +1207,7 @@ export function failureText(failure: { kind: FailureKind, host?: string, encoder
     case 'no-player':
       return { ...t.noPlayer }
     case 'undecodable':
-      return { ...(mode === 'camera' ? t.undecodableCamera : t.undecodable) }
+      return passedThrough ? { title: t.undecodableCamera.title } : { ...(mode === 'camera' ? t.undecodableCamera : t.undecodable) }
     default:
       return { title: t.other }
   }
@@ -1228,7 +1237,6 @@ export function codecName(codec: string): string {
 export const triggerText = {
   motion: 'Send Test Motion',
   doorbell: 'Ring Test Doorbell',
-  sendToHomeKit: 'Send to HomeKit',
   hint: 'Tests the running plugin. Save and restart first if this camera is new.',
   saveFirst: 'Save and restart Homebridge first. The running plugin does not know this camera yet.',
   noChannel: 'Turn on Events over HTTP in Plugin Settings, save and restart to test from here.',

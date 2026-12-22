@@ -16,7 +16,7 @@ import { ruleCondition, topicName } from './judge.js'
 
 /** The triggers of one kind as the summary shows them: the picked ones, or the usual ones. */
 function triggerSummary(rules: ReadonlyArray<{ topic: string, item?: string }> | undefined): string {
-  return rules ? rules.map(rule => `${topicName(rule.topic)} (${ruleCondition(rule)})`).join(', ') : t.usual
+  return !rules ? t.usual : rules.length === 0 ? t.noEvent : rules.map(rule => `${topicName(rule.topic)} (${ruleCondition(rule)})`).join(', ')
 }
 
 /**

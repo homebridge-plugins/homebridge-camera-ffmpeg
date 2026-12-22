@@ -34,6 +34,7 @@ Select a camera to open its page. The row of chips at the top switches between *
 **START PREVIEW** opens one connection to the camera for up to 60 seconds. **+60 S** adds a minute, up to five minutes in all, and **STOP** ends it. The preview also stops when the page goes to the background or another preview starts. Sound starts muted: the speaker button turns it on, and the meter shows its level.
 
 - **What HomeKit gets** runs the same FFmpeg command as a live view in the Home app. **Simulate** picks the size a device asks for: iPhone or iPad · 1920 × 1080, Away from home · 1280 × 720, Small view · 640 × 360, or Apple Watch · 320 × 240.
+- For a camera in [Modern](#homekit-camera-type), What HomeKit gets shows the camera's own H.265, main or small, as HomeKit gets it: nothing is converted, so there is no Simulate.
 - **Camera stream only** shows the camera's own stream, passed through, with nothing converted. For a camera with a small stream, **Stream** picks the **Main stream** or the **Small stream**. While it shows a stream as it is, the preview measures the stream's bitrate, which [HomeKit camera type](#homekit-camera-type) uses.
 
 Beside the picture, **Input** and **Input sound** describe what the camera sends, **Output** and **Encoder** what FFmpeg makes of it and how fast, **First picture** how long the first picture took, **Dropped** what was left out to keep up, and **Player** which player plays it, at what frame rate, and how long a picture takes from its arrival to the screen.
@@ -66,7 +67,7 @@ The figures beside the picture are still those of the real encoder, and **Why?**
 
 HomeKit live view plays H.264 only. A camera that sends H.265 needs **Convert in Homebridge** or **Convert with the graphics chip** on the Video tab; with the video passed through, the camera's page says "HomeKit cannot play this camera's H.265 video as it is." In HomeKit's newer camera form, for iOS 27, the camera's H.265 is passed through instead: see [HomeKit Camera Type](#homekit-camera-type).
 
-In the preview, What HomeKit gets shows the converted H.264. Camera stream only shows the camera's H.265 itself: with the Hardware decoder where the browser has an H.265 decoder, otherwise with the Browser decoder, which decodes H.265 as well as H.264. The Compatibility view plays only when neither decoder loads, or the device is too slow.
+In the preview, What HomeKit gets shows the converted H.264, unless the camera is in Modern, which converts nothing. Camera stream only shows the camera's H.265 itself: with the Hardware decoder where the browser has an H.265 decoder, otherwise with the Browser decoder, which decodes H.265 as well as H.264. The Compatibility view plays only when neither decoder loads, or the device is too slow.
 
 ### The Tabs
 
@@ -91,7 +92,7 @@ In the preview, What HomeKit gets shows the converted H.264. Camera stream only 
 - **Talk back through the camera's speaker** (Experimental), with the **Camera speaker** it talks through:
   - **ONVIF camera**, **TP-Link**, **TP-Link, older firmware (port 8800)** and **Hikvision**: the plugin talks to the camera's speaker itself. A line says where it talks and whose sign-in it uses, the stream address's or the ONVIF link's, without showing the password. **Use another address or sign-in** takes the speaker's own host, port, user name and password, for a stream that comes through a recorder or a relay, and for Hikvision the two-way audio channel and HTTPS. Turning talking back on picks ONVIF camera for a camera linked to ONVIF.
   - **Other (FFmpeg output)**: the **Speaker output** sends sound from the Home app to the camera as FFmpeg output options. They differ by brand; **Start from a template** offers RTP with G.711 and the Mobotix pager. A speaker output that sends to a TP-Link or Hikvision camera through a script gets a button that switches to the built-in type, keeping only the host and sign-in that differ from the stream address's.
-  - **PLAY TEST TONE** plays a 2-second beep through the camera speaker, as set on the page.
+  - **PLAY TEST TONE** plays a voice through the camera speaker, as set on the page: "Mic check, 1, 2, 3", and "Testing, testing, 1, 2, 3" the next time.
 
 **Motion & Doorbell**
 
@@ -147,18 +148,17 @@ For a camera in Modern, **What HomeKit gets** lists its tiers, and says:
 - when the lowest tier states more than 225 kbit/s, the most an Apple Watch away from home plays;
 - that the camera has a speaker in HomeKit only with talking back set up on the Sound tab, and that a speaker output gets the voice at 48 kHz, so it needs its own `-ar`.
 
-A preview never changes the tiers. When the streams checked differ from them, **USE THE CHECKED STREAMS** writes them again, keeping `keepRunning` and a `peakBitrate` still at least the bitrate. The camera's title shows **Modern**, and the Video tab says that its settings apply only if the camera stays Standard. The choice takes effect after you save and restart Homebridge.
+A preview never changes the tiers. When the streams checked differ from them, **USE THE CHECKED STREAMS** writes them again, keeping `keepRunning` and a `peakBitrate` still at least the bitrate; a stream not checked keeps its tier. A bitrate within a fifth of the one written is not a difference, as the measured one moves with the picture, unless it settles a warning above. The camera's title shows **Modern**, and the Video tab says that its settings apply only if the camera stays Standard. The choice takes effect after you save and restart Homebridge.
 
 ### Test Actions
 
 - **TEST SNAPSHOT**, beside the preview and on the Snapshots tab: takes a snapshot with the settings on the page, saved or not.
 - **TEST SOUND**, on the Sound tab: starts the preview and shows the sound level.
-- **PLAY TEST TONE**, on the Sound tab: plays a 2-second beep through the camera speaker or the speaker output, saved or not.
+- **PLAY TEST TONE**, on the Sound tab: plays a voice through the camera speaker or the speaker output, saved or not. It says "Mic check, 1, 2, 3" and "Testing, testing, 1, 2, 3" in turn, so that you can tell a second press from the first.
 - **SEND TEST MOTION** and **RING TEST DOORBELL**, on the Motion & Doorbell tab: send the event to the running plugin, through its HTTP server on this computer or its MQTT broker.
-- **SEND TO HOMEKIT**, in Choose Events…: sends the chosen trigger's event to the running plugin in the same way.
 - **TEST CONNECTION**, under MQTT in Plugin Settings: connects to the broker once with the settings on the page, saved or not.
 
-SEND TEST MOTION, RING TEST DOORBELL and SEND TO HOMEKIT test the running plugin, so they use the saved config: turn on **Events over HTTP** or set an MQTT broker in Plugin Settings, save, and restart Homebridge first. A camera added since Homebridge started needs the same.
+SEND TEST MOTION and RING TEST DOORBELL test the running plugin, so they use the saved config: turn on **Events over HTTP** or set an MQTT broker in Plugin Settings, save, and restart Homebridge first. A camera added since Homebridge started needs the same.
 
 ### Plugin Settings
 

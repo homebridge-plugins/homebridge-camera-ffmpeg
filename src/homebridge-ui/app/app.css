@@ -2423,48 +2423,157 @@ video.cf-preview-canvas {
   margin-left: auto;
 }
 
-.cf-events-triggers {
-  padding: 12px 16px;
+.cf-event-choices {
   border: 1px solid var(--cf-card-line);
   border-radius: 8px;
+  background: var(--cf-card);
+  overflow: hidden;
 }
 
-.cf-event-trigger {
+.cf-event-choice {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 10px 16px;
+  border-left: 3px solid transparent;
+}
+
+.cf-event-choice + .cf-event-choice {
+  border-top: 1px solid var(--cf-line);
+}
+
+.cf-event-choice-seen {
+  border-left-color: var(--cf-accent);
+}
+
+/* Lights the row up when its event arrives. */
+.cf-event-light {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgba(var(--cf-accent-rgb), 0.28);
+  opacity: 0;
+  pointer-events: none;
+  animation: cf-event-light 2.4s ease-out;
+}
+
+@keyframes cf-event-light {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+.cf-event-choice-what {
+  display: flex;
+  flex-direction: column;
+}
+
+.cf-event-choice-name {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.cf-event-choice-when {
+  color: var(--cf-muted);
+  font-size: 0.875rem;
+}
+
+.cf-event-choice-uses {
+  display: flex;
+  gap: 8px;
+}
+
+.cf-event-use {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--cf-line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.cf-event-use:has(input:disabled) {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.cf-event-use .form-check-input {
+  float: none;
+  flex: none;
+  margin: 0;
+}
+
+.cf-event-use-on {
+  border-color: var(--cf-accent);
+  background: rgba(var(--cf-accent-rgb), 0.12);
+}
+
+.cf-event-more {
+  align-self: flex-start;
+}
+
+.cf-event-summary dl {
+  margin: 0;
+}
+
+.cf-event-summary dl > div {
   display: grid;
   grid-template-columns: 110px 1fr;
   gap: 4px 12px;
-  padding: 6px 0;
+  padding: 4px 0;
 }
 
-.cf-event-trigger-kind {
+.cf-event-summary dt {
   font-weight: 500;
 }
 
-.cf-event-rules {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.cf-event-rule {
+.cf-event-summary dd {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
-  padding: 2px 0 2px 8px;
-  border-left: 3px solid transparent;
+  margin: 0;
 }
 
-.cf-event-rule-seen {
-  border-left-color: var(--cf-accent);
+.cf-event-summary .cf-tag {
+  margin-left: 0;
+  background: var(--cf-card);
 }
 
-.cf-event-rule-seen-at {
-  margin-left: auto;
+.cf-event-summary-note {
+  flex-basis: 100%;
+  color: var(--cf-good);
 }
 
-.cf-short-select {
-  max-width: 340px;
+.cf-event-stops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+@media (max-width: 575.98px) {
+  .cf-event-choice {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cf-event-choice-uses > .cf-event-use {
+    flex: 1;
+  }
+
+  .cf-event-summary dl > div {
+    grid-template-columns: 1fr;
+  }
 }
 
 .cf-events-tools {
@@ -2524,10 +2633,6 @@ video.cf-preview-canvas {
   text-align: left;
   text-decoration: underline dotted;
   cursor: pointer;
-}
-
-.cf-use-as {
-  min-width: 120px;
 }
 
 /* Plugin Settings (S23). */

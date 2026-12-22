@@ -64,6 +64,11 @@ function run(camera: OnvifEventsCamera, onDevice?: OnvifEventSourceOptions['onDe
   return { source, motion, rings, lines }
 }
 
+/** The events the camera sent as news. It repeats a state it sent before the plugin asked for the states. */
+function news(lines: Array<string>): Array<string> {
+  return lines.filter(line => /^debug ONVIF event \S+ Changed /.test(line))
+}
+
 function linked(device: FakeDevice, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return { address: device.address, username: 'admin', password: PASSWORD, events: true, ...extra }
 }
@@ -131,7 +136,7 @@ describe('the ONVIF event source', () => {
 
     device.emit({ topic: CELL, data: { IsMotion: 'true' } })
     device.emit({ topic: ALARM, data: { State: 'true' } })
-    await vi.waitFor(() => expect(lines.filter(line => line.startsWith('debug ONVIF event tns1'))).toHaveLength(2))
+    await vi.waitFor(() => expect(news(lines)).toHaveLength(2))
     expect(motion).toEqual([true])
     expect(lines.find(line => line.startsWith('debug ONVIF event tns1'))).toContain('CellMotionDetector')
   })
@@ -143,8 +148,18 @@ describe('the ONVIF event source', () => {
 
     device.emit({ topic: ALARM, data: { State: 'true' } })
     device.emit({ topic: CELL, data: { IsMotion: 'true' } })
-    await vi.waitFor(() => expect(lines.filter(line => line.startsWith('debug ONVIF event tns1'))).toHaveLength(2))
+    await vi.waitFor(() => expect(news(lines)).toHaveLength(2))
     await vi.waitFor(() => expect(motion).toEqual([true]))
+  })
+
+  it('takes no event for a sensor whose list is empty', async () => {
+    const device = await fake([CELL])
+    const { motion, lines } = run({ name: 'Porch', motion: true, onvif: linked(device, { motion: { topics: [] } }) })
+    await vi.waitFor(() => expect(device.pullPoints()).toBe(1))
+
+    device.emit({ topic: CELL, data: { IsMotion: 'true' } })
+    await vi.waitFor(() => expect(news(lines)).toHaveLength(1))
+    expect(motion).toEqual([])
   })
 
   it('says once that the camera refused the password, without the password', async () => {

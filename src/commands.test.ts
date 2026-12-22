@@ -419,11 +419,11 @@ describe('background processes', () => {
 
 describe('play test tone', () => {
   it('through the speaker output of two-way audio', () => {
-    expect(testTone({ source: '-i rtsp://camera/stream', returnAudioTarget: '-codec:a pcm_mulaw -ar 8000 -ac 1 -f rtp rtp://192.168.1.21:5656' })).toMatchSnapshot()
+    expect(testTone({ source: '-i rtsp://camera/stream', returnAudioTarget: '-codec:a pcm_mulaw -ar 8000 -ac 1 -f rtp rtp://192.168.1.21:5656' }, '/plugin/sounds/mic-check.wav')).toMatchSnapshot()
   })
 
   it('to the speaker of a camera the plugin talks to itself, in A-law and in \u00B5-law', () => {
-    expect([testToneG711('PCMA'), testToneG711('PCMU')]).toMatchSnapshot()
+    expect([testToneG711('PCMA', '/plugin/sounds/mic-check.wav'), testToneG711('PCMU', '/plugin/sounds/mic-check.wav')]).toMatchSnapshot()
   })
 })
 
