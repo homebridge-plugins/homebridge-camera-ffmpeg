@@ -47,5 +47,11 @@ describe('the Recording tab', () => {
     expect(hasTrigger({}, { ffmpegMotionDetection: true, videoConfig: { subSource: '-i x' } })).toBe(true)
     expect(hasTrigger({ porthttp: 8080 }, {})).toBe(true)
     expect(hasTrigger({}, { switches: true })).toBe(true)
+    const onvif = { address: 'http://192.168.1.40/onvif/device_service', events: true }
+    expect(hasTrigger({}, { motion: true, onvif })).toBe(true)
+    expect(hasTrigger({}, { doorbell: true, onvif: { ...onvif, motion: { topics: [] } } })).toBe(true)
+    expect(hasTrigger({}, { motion: true, onvif: { ...onvif, motion: { topics: [] } } })).toBe(false)
+    expect(hasTrigger({}, { onvif })).toBe(false)
+    expect(hasTrigger({}, { motion: true, onvif: { ...onvif, events: false } })).toBe(false)
   })
 })

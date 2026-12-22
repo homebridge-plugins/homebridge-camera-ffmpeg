@@ -4,7 +4,7 @@ import type { TierStreamKey } from '../../../config/modernForm.js'
 import type { Host } from '../host.js'
 import type { Store } from '../store.js'
 
-import { cameraAt, CONTROLS, MQTT_KEYS, valueIn } from '../../../config/controls.js'
+import { cameraAt, CONTROLS, isLinked, MQTT_KEYS, valueIn } from '../../../config/controls.js'
 import { Icon } from '../icons.js'
 import { recordingTabText as t } from '../strings.js'
 import { ModernCameraChoice } from './ModernCamera.js'
@@ -12,13 +12,18 @@ import { Need, SwitchRow } from './rows.js'
 
 /**
  * Whether something in the config can trigger the camera's motion sensor or doorbell: an MQTT
- * topic, the HTTP server, video analysis, or switches in the Home app.
+ * topic, the HTTP server, video analysis, switches in the Home app, or the camera's own detection.
  */
 export function hasTrigger(block: unknown, camera: unknown): boolean {
   const mqtt = valueIn(block, ['mqtt']) && [MQTT_KEYS.motion[0], MQTT_KEYS.doorbell[0]].some(key => valueIn(camera, ['mqtt', key]))
   const http = valueIn(block, ['porthttp'])
   const analysis = valueIn(camera, ['ffmpegMotionDetection']) === true && valueIn(camera, ['videoConfig', 'subSource']) !== undefined
-  return Boolean(mqtt || http || analysis || valueIn(camera, ['switches']) === true)
+  const onvif = isLinked(camera) && valueIn(camera, ['onvif', 'events']) === true
+    && ['motion', 'doorbell'].some((kind) => {
+      const topics = valueIn(camera, ['onvif', kind, 'topics'])
+      return valueIn(camera, [kind]) === true && !(Array.isArray(topics) && topics.length === 0)
+    })
+  return Boolean(mqtt || http || analysis || onvif || valueIn(camera, ['switches']) === true)
 }
 
 /** The Recording tab: HomeKit Secure Video, with what it needs checked as the user goes. */
