@@ -10,8 +10,10 @@
  * | 80 % of the granted lifetime is gone  | Renews; a failed renewal makes a new pull point            |
  * | The camera cuts a wait short twice    | Halves the wait (not below 5 s) for 10 minutes, as some    |
  * |                                       | cameras cut idle connections                               |
- * | The connection fails otherwise        | Waits 60 s, then signs in and makes a new pull point:      |
- * |                                       | asking too often upsets some cameras                       |
+ * | The connection fails otherwise        | Signs in and makes a new pull point: after 1 to 2 s when   |
+ * |                                       | it had listened for a minute or more, as after a moment's  |
+ * |                                       | loss; else after 60 s, as asking too often upsets some     |
+ * |                                       | cameras                                                    |
  * | The camera refuses (a SOAP fault, as  | Ends the old pull point and makes a new one at once; when  |
  * | after it restarted)                   | that fails, waits 1 s, 2 s, 4 s … up to 60 s, with jitter  |
  * | The camera refuses the password       | Waits 10 minutes: cameras lock out after a few refusals    |
@@ -61,6 +63,9 @@ export const EVENT_LOOP = {
   againMs: 1000,
   /** The pause after the connection failed. */
   lostWaitMs: 60_000,
+  /** The pause after it failed once it had held for `healthyMs`: no events are heard meanwhile. */
+  soonWaitMs: 2000,
+  healthyMs: 60_000,
   /** The pause after the camera refused the password. */
   authWaitMs: 10 * 60_000,
   firstBackoffMs: 1000,
@@ -216,6 +221,7 @@ export class EventLoop {
         return
       }
       this.subscription = subscription
+      const began = this.now()
       const { failure, pulled } = await this.listen(subscription)
       if (this.stopped || !failure) {
         return
@@ -224,7 +230,12 @@ export class EventLoop {
       await this.release()
       if (failure.kind === 'unreachable' || failure.kind === 'timeout') {
         await this.disconnect()
-        await this.sleep(EVENT_LOOP.lostWaitMs)
+        if (pulled && this.now() - began >= EVENT_LOOP.healthyMs) {
+          backoff = EVENT_LOOP.firstBackoffMs
+          await this.sleep(this.jitter(EVENT_LOOP.soonWaitMs))
+        } else {
+          await this.sleep(EVENT_LOOP.lostWaitMs)
+        }
       } else if (failure.kind === 'auth') {
         await this.disconnect()
         await this.sleep(EVENT_LOOP.authWaitMs)
