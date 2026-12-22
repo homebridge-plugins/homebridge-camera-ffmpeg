@@ -262,6 +262,7 @@ export function PluginSettings({ store, host, onList, onOpen, onAdd }: {
                 <Icon name="external" size={14} />
               </button>
             </div>
+            <p class="cf-muted cf-note">{t.classicFormHint}</p>
             {classicFormOpen && <p class="cf-muted cf-note" role="status">{t.classicFormOpen}</p>}
           </>
         )}

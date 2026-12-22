@@ -11,7 +11,7 @@ export const zhTW: Translation = {
     cameras: '攝影機',
     openClassicForm: '開啟傳統表單',
     closeClassicForm: '關閉傳統表單',
-    classicFormOpen: '傳統表單已在下方開啟。您在那裡所做的變更會同步顯示在這份清單中。',
+    classicFormOpen: '傳統表單已在下方開啟。您在那裡所做的變更會同步顯示在這份清單中。請先關閉表單再選擇「儲存」，才能保留表單不認得的設定。',
     listInfo: '每台攝影機都是獨立的 HomeKit 配件。請使用 Homebridge 日誌中顯示的設定碼，將它加入「家庭」App。',
     listInfoBridged: '標示「經由橋接器」的攝影機，是舊版外掛放在 Homebridge 橋接器上的，透過橋接器出現在「家庭」App。現在加入的攝影機則是獨立的 HomeKit 配件：請使用 Homebridge 日誌中顯示的設定碼，將它加入「家庭」App。',
     dismiss: '關閉',
@@ -966,6 +966,7 @@ export const zhTW: Translation = {
     openClassicForm: '開啟傳統表單',
     closeClassicForm: '關閉傳統表單',
     classicFormOpen: '傳統表單已在下方開啟。您在那裡所做的變更會同步顯示在本頁。',
+    classicFormHint: '這份表單由 Homebridge UI 產生。開啟時，它會填入預設值，並移除它不認得的設定。請先關閉表單再選擇「儲存」：本頁會還原那些設定，並保留您的變更。',
   },
 
   snapshotText: {

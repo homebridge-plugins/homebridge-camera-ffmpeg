@@ -14,7 +14,7 @@ export const text = {
   cameras: 'Cameras',
   openClassicForm: 'Open the Classic Form',
   closeClassicForm: 'Close the Classic Form',
-  classicFormOpen: 'The classic form is open below. This list follows what you change there.',
+  classicFormOpen: 'The classic form is open below. This list follows what you change there. Close it before you select SAVE, so that the settings it does not know are kept.',
   listInfo: 'Each camera is its own HomeKit accessory. Add it to the Home app with the setup code shown in the Homebridge log.',
   listInfoBridged: 'Cameras marked On the bridge reach the Home app through the Homebridge bridge, where an older version of the plugin put them. A camera you add now is its own HomeKit accessory: add it to the Home app with the setup code shown in the Homebridge log.',
   dismiss: 'Dismiss',
@@ -1031,6 +1031,7 @@ export const settingsText = {
   openClassicForm: 'Open the Classic Form',
   closeClassicForm: 'Close the Classic Form',
   classicFormOpen: 'The classic form is open below. This page follows what you change there.',
+  classicFormHint: 'The Homebridge UI makes this form. While it is open, it fills in defaults and drops the settings it does not know. Close it before you select SAVE: the page then puts those back and keeps your changes.',
 } as const
 
 /** The preview panel's words. */

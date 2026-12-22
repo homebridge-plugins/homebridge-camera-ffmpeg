@@ -164,4 +164,118 @@ describe('the draft', () => {
     expect(update).not.toHaveBeenCalled()
     expect(saveEnabled()).toBe(true)
   })
+
+  describe('the classic form', () => {
+    /** The form as the Homebridge UI 5.31 has it: it rewrites the config after it is drawn, and says nothing. */
+    function classicForm(): void {
+      let shown = false
+      const draw = (): void => {
+        setTimeout(() => {
+          if (shown) {
+            const block = structuredClone(homebridge.mockPluginConfig[0]) as Record<string, any>
+            delete block.platform
+            for (const camera of block.cameras) {
+              delete camera.mine
+              camera.doorbell ??= false
+              camera.videoConfig = { forceMax: false, acodec: 'libfdk_aac', ...camera.videoConfig }
+            }
+            homebridge.mockPluginConfig = [{ tlsmqtt: false, ...block }] as never
+          }
+        }, 250)
+      }
+      update.mockImplementation(async (blocks: any) => {
+        homebridge.mockPluginConfig = [JSON.parse(JSON.stringify({ ...homebridge.mockPluginConfig[0], ...blocks[0] }))] as never
+        draw()
+        return homebridge.mockPluginConfig
+      })
+      vi.spyOn(homebridge, 'showSchemaForm').mockImplementation(() => {
+        shown = true
+        draw()
+      })
+      vi.spyOn(homebridge, 'hideSchemaForm').mockImplementation(() => {
+        shown = false
+      })
+    }
+    const ATTIC = { source: '-i rtsp://192.168.1.22/live' }
+    const LOADED = [{ ...CONFIG[0], cameras: [{ ...CONFIG[0].cameras[0], mine: 1 }, { name: 'Attic', videoConfig: ATTIC }] }]
+    const sorted = (value: unknown): unknown => Array.isArray(value)
+      ? value.map(sorted)
+      : typeof value === 'object' && value !== null ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, inner]) => [key, sorted(inner)])) : value
+    const change = async (edit: (block: Record<string, any>) => void): Promise<void> => {
+      const blocks = structuredClone(homebridge.mockPluginConfig)
+      edit(blocks[0])
+      homebridge.mockPluginConfig = blocks
+      await vi.advanceTimersByTimeAsync(250)
+      homebridge.dispatchEvent(new MessageEvent('configChanged', { data: blocks }))
+    }
+
+    it('leaves the config as it was when it is opened and closed again', async () => {
+      await open(LOADED)
+      classicForm()
+      store.showClassicForm(true)
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(homebridge.mockPluginConfig[0]).not.toHaveProperty('platform')
+      expect(homebridge.mockPluginConfig[0].cameras[0]).not.toHaveProperty('mine')
+      expect(store.changed.value).toBe(false)
+      expect(update).not.toHaveBeenCalled()
+
+      store.showClassicForm(false)
+      expect(saveEnabled()).toBe(false)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(saveEnabled()).toBe(true)
+      expect(sorted(homebridge.mockPluginConfig)).toEqual(sorted(LOADED))
+      expect(store.changed.value).toBe(false)
+    })
+
+    it('puts the config back also when it is closed at once', async () => {
+      await open(LOADED)
+      classicForm()
+      store.showClassicForm(true)
+      await vi.advanceTimersByTimeAsync(260)
+      store.showClassicForm(false)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(sorted(homebridge.mockPluginConfig)).toEqual(sorted(LOADED))
+      expect(store.changed.value).toBe(false)
+    })
+
+    it('takes over what the user changes in it, and the page\'s own changes meanwhile', async () => {
+      await open(LOADED)
+      classicForm()
+      store.showClassicForm(true)
+      await vi.advanceTimersByTimeAsync(3000)
+      await change((block) => {
+        block.cameras[1].name = 'Loft'
+      })
+      expect(store.cameras.value.map(row => [row.name, row.state])).toEqual([['Front Door', undefined], ['Loft', 'edited']])
+      // The Homebridge UI has it, and a handover would draw the form again.
+      await vi.advanceTimersByTimeAsync(PUSH_DELAY_MS * 2)
+      expect(update).not.toHaveBeenCalled()
+      expect(saveEnabled()).toBe(true)
+
+      store.edit(draft => setValue(draft, ['cameras', 0, 'motion'], true))
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(update).toHaveBeenCalledTimes(1)
+      await change((block) => {
+        block.cameras[0].doorbell = true
+      })
+      const meant = [{ ...LOADED[0], cameras: [{ ...LOADED[0].cameras[0], motion: true, doorbell: true }, { name: 'Loft', videoConfig: ATTIC }] }]
+      expect(sorted(store.draft.value.blocks)).toEqual(sorted(meant))
+      store.showClassicForm(false)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(sorted(homebridge.mockPluginConfig)).toEqual(sorted(meant))
+    })
+
+    it('takes a change the form had not told of yet when it is closed', async () => {
+      await open(LOADED)
+      classicForm()
+      store.showClassicForm(true)
+      await vi.advanceTimersByTimeAsync(3000)
+      const blocks = structuredClone(homebridge.mockPluginConfig) as Array<Record<string, any>>
+      blocks[0].cameras[0].motion = true
+      homebridge.mockPluginConfig = blocks as never
+      store.showClassicForm(false)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(homebridge.mockPluginConfig[0].cameras[0]).toEqual({ ...LOADED[0].cameras[0], motion: true })
+    })
+  })
 })

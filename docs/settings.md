@@ -179,4 +179,4 @@ When a camera works, share its settings so that others with the same model set t
 
 #### The Classic Form
 
-**OPEN THE CLASSIC FORM** under Help shows the form the Homebridge UI makes from the plugin's config schema, below the page. The page follows what you change there. Its **HomeKit Camera Type (iOS 27)** section, closed until opened, has `homekitForm` and the tiers, for writing them by hand.
+**OPEN THE CLASSIC FORM** under Help shows the form the Homebridge UI makes from the plugin's config schema, below the page. The page follows what you change there. While it is open, the form fills in defaults and drops the settings it does not know, so close it with **CLOSE THE CLASSIC FORM** before you select SAVE: the page then puts those settings back, leaves out the defaults, and keeps only your own changes. A config saved with the form still open is saved the way the form has it. Its **HomeKit Camera Type (iOS 27)** section, closed until opened, has `homekitForm` and the tiers, for writing them by hand.
