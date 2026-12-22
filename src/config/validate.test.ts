@@ -33,6 +33,8 @@ describe('checkCamera', () => {
     expect(codes({ videoConfig: { source: '-i x', recordingCopy: true } })).toEqual(['recordingCopyWithoutRecording'])
     expect(codes({ motion: true, videoConfig: { source: '-i x', recording: true, recordingCopy: true, videoFilter: 'hflip' } })).toEqual(['recordingCopyWithFilter'])
     expect(codes({ motion: true, videoConfig: { source: '-i x', recording: true, recordingCopy: true, videoFilter: 'none' } })).toEqual([])
+    // HomeKit's newer form takes the camera's own video whatever this says, without the filter.
+    expect(codes({ motion: true, homekitForm: 'modern', videoConfig: { source: '-i x', recording: true, recordingCopy: true, videoFilter: 'hflip' } })).toEqual([])
     expect(codes({ videoConfig: { source: 'x', stillImageSource: 'y', vcodec: 'copy', videoFilter: 'z', acodec: 'aac', recording: true, prebuffer: true } }))
       .toEqual(['sourceWithoutInput', 'stillImageWithoutInput', 'videoFilterWithCopy', 'acodecUnsupported', 'recordingWithoutTrigger'])
   })

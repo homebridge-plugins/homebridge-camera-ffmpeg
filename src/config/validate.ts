@@ -68,7 +68,7 @@ export function checkCamera(camera: unknown): Array<CameraIssue> {
   const warn = (code: CameraIssueCode, detail?: string): void => {
     issues.push(detail === undefined ? { code, skipsCamera: false } : { code, skipsCamera: false, detail })
   }
-  const { videoConfig, motion, doorbell } = section(camera)
+  const { videoConfig, motion, doorbell, homekitForm } = section(camera)
   if (!videoConfig) {
     return [{ code: 'videoConfigMissing', skipsCamera: true }]
   }
@@ -99,7 +99,7 @@ export function checkCamera(camera: unknown): Array<CameraIssue> {
   }
   if (video.recordingCopy === true && !video.recording) {
     warn('recordingCopyWithoutRecording')
-  } else if (video.recordingCopy === true && typeof video.videoFilter === 'string' && softwareVideoFilters(video.videoFilter)) {
+  } else if (video.recordingCopy === true && homekitForm !== 'modern' && typeof video.videoFilter === 'string' && softwareVideoFilters(video.videoFilter)) {
     warn('recordingCopyWithFilter')
   }
   issues.push(...checkOnvif(camera))
