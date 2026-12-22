@@ -71,6 +71,20 @@ describe('a camera opened from the list', () => {
     expect(root.querySelectorAll('.cf-camera')).toHaveLength(2)
   })
 
+  it('gives its name the focus that the list\'s button had, and leaves a chip\'s where it is', async () => {
+    const open = async (name: string): Promise<void> => act(async () => {
+      button(name)!.focus()
+      button(name)!.click()
+    })
+    await open('Garage')
+    expect(document.activeElement).toBe(root.querySelector('.cf-editor-title'))
+    expect(document.activeElement!.textContent).toBe('Garage')
+    // The chips stay as another camera opens, so the keyboard goes on from the one used.
+    await open('Front Door')
+    expect(root.querySelector('.cf-editor-title')!.textContent).toBe('Front Door')
+    expect(document.activeElement).toBe(button('Front Door'))
+  })
+
   it('goes back to the list when the camera is removed in the classic form', async () => {
     await act(async () => {
       button('Garage')!.click()

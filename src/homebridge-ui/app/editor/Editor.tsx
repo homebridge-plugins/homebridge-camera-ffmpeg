@@ -99,6 +99,12 @@ export function Editor({ store, host, index, tab, onTab, onList, onOpen, onAdd, 
       onList()
     }
   }, [gone])
+  // What opened the camera, such as its row in the list, is gone, and the focus with it.
+  useEffect(() => {
+    if (!document.activeElement || document.activeElement === document.body) {
+      title.current?.focus()
+    }
+  }, [])
   if (gone) {
     return null
   }
