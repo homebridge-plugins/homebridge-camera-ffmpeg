@@ -5,7 +5,7 @@ import type { Page } from './harness.test.helper.js'
 import { act } from 'preact/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { ONVIF_PATHS } from '../../protocol.js'
+import { CAMERA_STATUS_PATH, ONVIF_PATHS } from '../../protocol.js'
 import { cameraTabText, onvifAddText, onvifPanelText as t } from '../strings.js'
 import { mountPage } from './harness.test.helper.js'
 
@@ -44,7 +44,7 @@ describe('the ONVIF panel', () => {
     page = await mountPage(config, (homebridge) => {
       vi.spyOn(homebridge, 'request').mockImplementation(async (path: string, body?: any) => {
         // What the running plugin wrote reaches no camera; the tests follow what does.
-        if (path === '/runtime') {
+        if (path === '/runtime' || path === CAMERA_STATUS_PATH) {
           return answers[path]?.(body) ?? {}
         }
         requests.push([path, body])
@@ -240,7 +240,7 @@ describe('the ONVIF panel', () => {
     await settle()
     // Named as the camera reported itself, and nothing reached the camera.
     expect(panel().textContent).toContain('Hikvision DS-2CD2143G2-I \u00B7 192.168.1.21')
-    expect(asked).toEqual(['/runtime'])
+    expect(asked).toEqual([CAMERA_STATUS_PATH, '/runtime'])
     await page.click(page.button(cameraTabText.homeApp)!)
     expect(page.field(cameraTabText.manufacturer).placeholder).toBe('Hikvision')
     expect(page.field(cameraTabText.serialNumber).placeholder).toBe('DS-1')

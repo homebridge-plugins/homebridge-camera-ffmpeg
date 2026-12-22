@@ -914,7 +914,7 @@ export class FfmpegPlatform implements DynamicPlatformPlugin {
     const broken = (): void => {
       status.broken()
       if (++runs === BROKEN_RUNS && tcpMayHelp(cameraConfig.videoConfig?.source)) {
-        this.log.warn(`The camera's video has arrived with parts missing ${BROKEN_RUNS} times, as when the network loses packets. TCP sends those again: choose it for this camera on the settings page, under Video, or put -rtsp_transport tcp before -i in its source.`, cameraConfig.name)
+        this.log.warn(`The camera's video has arrived with parts missing ${BROKEN_RUNS} times, as when the network loses packets. TCP sends those again: choose it for this camera's stream address on the settings page, or put -rtsp_transport tcp before -i in its source.`, cameraConfig.name)
       }
     }
     delegate.onBrokenVideo = broken

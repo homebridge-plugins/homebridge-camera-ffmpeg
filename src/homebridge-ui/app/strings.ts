@@ -128,6 +128,43 @@ export const cameraTabText = {
   firmwareRevision: 'Firmware version',
 } as const
 
+/** How the camera is doing, on the Camera tab. */
+export const statusText = {
+  title: 'Status',
+  fine: 'No problems',
+  look: 'Needs a look',
+  since: (time: string) => `Since Homebridge started: ${time}.`,
+  snapshotFrom: {
+    address: 'From the camera\'s own picture address.',
+    still: 'From the FFmpeg input under Snapshots.',
+    posted: 'A picture sent to the plugin.',
+    running: 'From video that is running anyway, which costs the camera nothing more.',
+    feed: 'From the snapshot feed.',
+    video: 'From the video, with a connection to the camera for each one.',
+  },
+  snapshotFailing: (time: string) => `The Home app has had none since ${time}.`,
+  noSnapshot: 'The Home app has not asked for one yet.',
+  motion: 'Motion',
+  doorbell: 'Doorbell',
+  last: (time: string) => `Last: ${time}.`,
+  never: 'None yet.',
+  eventsLabel: 'Camera events',
+  events: {
+    'connecting': () => 'Connecting to the camera.',
+    'listening': (time: string) => `Listening since ${time}.`,
+    'lost': (time: string) => `Connection lost: ${time}. The plugin keeps trying.`,
+    'no-events': () => 'The camera offers no events.',
+    'stopped': () => 'Stopped.',
+  },
+  losses: (count: number) => count === 1 ? 'Lost once.' : `Lost ${count} times.`,
+  recorded: (count: number, time: string) => count === 1 ? `1 recording: ${time}.` : `${count} recordings, the last: ${time}.`,
+  empty: (count: number, time: string) => count === 1 ? `1 stayed empty: ${time}.` : `${count} stayed empty, the last: ${time}.`,
+  broken: (count: number, time: string) => `Arrived with parts missing in ${count} recordings or live views, the last: ${time}.`,
+  tcpHint: 'The stream comes over UDP, which does not send lost packets again. TCP does.',
+  brokenHint: 'The network loses packets, or the camera sends broken video. Check its Wi-Fi signal or its cable.',
+  useTcp: 'Use TCP',
+} as const
+
 /** The ONVIF panel of the Camera tab, and what a linked camera fills in on other tabs. */
 export const onvifPanelText = {
   linked: 'Linked to ONVIF',
@@ -1037,6 +1074,8 @@ export const settingsText = {
   mainBridge: 'Runs on the main bridge',
   // The names the Homebridge UI gives them.
   childBridgeHint: 'To change it, select Child Bridge Config in the plugin\'s menu on the Plugins page of the Homebridge UI.',
+  childBridgeUnnamed: 'It has no name, so Homebridge gives it the plugin\'s package name, and the log warns at each start that the Home app may not take it.',
+  nameChildBridge: (name: string) => `Name it ${name}`,
   mainBridgeHint: 'To give it a child bridge, select Set Up Child Bridge by the plugin on the Plugins page of the Homebridge UI.',
   more: 'More',
   name: 'Name',
@@ -1074,8 +1113,6 @@ export const snapshotText = {
   },
   signedIn: (scheme: 'basic' | 'digest') => `signed in with ${scheme === 'digest' ? 'Digest' : 'Basic'}`,
   handedOver: 'Not the camera\'s own snapshot, so FFmpeg fetched it, as the plugin then does:',
-  childBridgeUnnamed: 'It has no name, so Homebridge gives it the plugin\'s package name, and the log warns at each start that the Home app may not take it.',
-  nameChildBridge: (name: string) => `Name it ${name}`,
   fellBack: 'A frame of the video, as the plugin takes while the camera\'s picture address cannot be used:',
 }
 
@@ -1343,6 +1380,7 @@ const texts = {
   blockedTexts,
   offerText,
   cameraTabText,
+  statusText,
   onvifPanelText,
   videoTabText,
   soundTabText,

@@ -7,6 +7,7 @@ import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { setValue } from '../../../config/patch.js'
+import { CAMERA_STATUS_PATH } from '../../protocol.js'
 import { App } from '../App.js'
 import { connectHost } from '../host.js'
 import { createStore } from '../store.js'
@@ -61,8 +62,8 @@ describe('a camera opened from the list', () => {
     expect(root.querySelector('h5')?.textContent).toBe('Garage')
     expect(button('Start Preview')).toBeDefined()
     expect(root.querySelector('.cf-cameras')).toBeNull()
-    // Only what the running plugin wrote, which reads a file and reaches no camera.
-    expect(request.mock.calls.map(([path]) => path)).toEqual(['/runtime'])
+    // Only what the running plugin wrote, which reads files and reaches no camera.
+    expect(request.mock.calls.map(([path]) => path)).toEqual([CAMERA_STATUS_PATH, '/runtime'])
     // The other cameras are a chip away; All Cameras goes back to the list.
     expect([...root.querySelectorAll('.cf-chipbar button')].map(chip => chip.textContent || chip.getAttribute('aria-label'))).toEqual([editorText.allCameras, 'Front Door', 'Garage', editorText.add, text.pluginSettings])
     await act(async () => button('Front Door')!.click())

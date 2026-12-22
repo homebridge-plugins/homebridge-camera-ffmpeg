@@ -16,6 +16,7 @@ import { pendingKey } from '../store.js'
 import { modelText, cameraTabText as t } from '../strings.js'
 import { OnvifPanel, UseCameraDetails, UseCameraSmallStream } from './OnvifPanel.js'
 import { Collapsible, isHeld, letGo, SettingRow, SwitchRow, TextField } from './rows.js'
+import { StatusPanel } from './StatusPanel.js'
 import { asAddress, blankAddress, partLabel, StreamAddress } from './StreamAddress.js'
 
 /** The stream address of one key of a camera, bound to the draft. */
@@ -138,6 +139,7 @@ export function CameraTab({ store, host, index }: { store: Store, host: Host, in
         {!hasSmall && !isHeld(store, index, 'camera.small.host') && <div class="cf-info-line" role="status">{t.smallStreamPath}</div>}
       </SwitchRow>
       <OnvifPanel store={store} host={host} index={index} />
+      <StatusPanel store={store} host={host} index={index} />
       <Collapsible title={t.homeApp}>
         <div class="cf-row-hint">{t.homeAppHint}</div>
         <UseCameraDetails store={store} host={host} index={index} />

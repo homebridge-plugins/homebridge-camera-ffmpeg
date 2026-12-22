@@ -12,7 +12,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { pictureArgs, previewCommand } from '../../ffmpeg/preview.js'
 import { killAllFfmpeg, runningFfmpegCount } from '../../ffmpegRunner.js'
-import { ONVIF_PATHS } from '../protocol.js'
+import { CAMERA_STATUS_PATH, ONVIF_PATHS } from '../protocol.js'
 import { MatroskaSoundReader } from './bitstream.js'
 import { configuredFfmpeg, packetFormat, PreviewRequestError, PreviewService, quietRepeatedRequests } from './preview.js'
 
@@ -466,6 +466,7 @@ describe('the server\'s log', () => {
     quietRepeatedRequests(target)
     target.log('Incoming Request:', '/preview/ack')
     target.log('Incoming Request:', ONVIF_PATHS.listenBeat)
+    target.log('Incoming Request:', CAMERA_STATUS_PATH)
     target.log('Incoming Request:', ONVIF_PATHS.listen)
     target.log('Incoming Request:', '/runtime')
     target.log('something else')

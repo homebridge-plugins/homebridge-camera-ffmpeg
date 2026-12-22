@@ -1603,6 +1603,39 @@ video.cf-preview-canvas {
   display: block;
 }
 
+.cf-status {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+
+.cf-status > div {
+  display: grid;
+  grid-template-columns: minmax(110px, 160px) 1fr;
+  gap: 12px;
+}
+
+.cf-status dt {
+  font-weight: 500;
+}
+
+.cf-status dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.cf-status dd > .cf-small-button {
+  margin-top: 6px;
+}
+
+@media (max-width: 575.98px) {
+  .cf-status > div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
 .cf-note-line {
   gap: 8px;
   padding-top: 12px;
