@@ -6,6 +6,7 @@
  *
  * Types and constants only: both sides import this file.
  */
+import type { CameraStatus } from '../cameraStatusTypes.js'
 import type { TalkbackSettings, TalkbackType } from '../config/talkback.js'
 import type { Progress, StreamReport } from '../ffmpeg/probeTypes.js'
 import type { DiscoveredDevice, OnvifFailureKind, OnvifSession, OnvifStep } from '../onvif/client.js'
@@ -53,6 +54,13 @@ export const PREVIEW_PATHS = {
   extend: '/preview/extend',
   stop: '/preview/stop',
 } as const
+
+/** How each camera is doing, as the running plugin last wrote it; no `status` when that is not known. */
+export const CAMERA_STATUS_PATH = '/cameraStatus'
+
+export interface CameraStatusAnswer {
+  status?: { startedAt: string, cameras: Record<string, CameraStatus> }
+}
 
 /** Test Snapshot: the camera's snapshot, taken as the plugin takes it for HomeKit. */
 export const SNAPSHOT_TEST_PATH = '/snapshot/test'
@@ -126,7 +134,7 @@ export type TriggerTestAnswer
     | { ok: false, kind: Exclude<TriggerFailureKind, 'mqtt'>, port?: number, message?: string }
     | { ok: false, kind: 'mqtt', mqtt: MqttTestAnswer & { ok: false } }
 
-/** Play Test Tone: a beep through the draft's speaker output, as talking from the Home app sends sound. */
+/** Play Test Tone: a recorded voice through the draft's speaker output, as talking from the Home app sends sound. */
 export const TEST_TONE_PATH = '/test/tone'
 
 export interface TestToneBody {
@@ -142,7 +150,7 @@ export interface TestToneBody {
 }
 
 /**
- * Why no beep went: no speaker output (`no-target`), another tone is playing (`busy`), FFmpeg could
+ * Why no voice went out: no speaker output (`no-target`), another tone is playing (`busy`), FFmpeg could
  * not be started (`no-ffmpeg`), FFmpeg failed (`failed`, its last line), or it did not finish
  * (`timeout`). Through a camera the plugin talks to itself, which the answer's `speaker` names:
  * nothing answered (`unreachable`), the camera refused the sign-in (`auth`), it does not take
@@ -160,7 +168,7 @@ export type TestToneAnswer
  * How the snapshot came: downloaded from a picture address (`address`), by FFmpeg from
  * stillImageSource (`ffmpeg`), or as a frame of the video stream (`stream`).
  */
-export type SnapshotFetchedBy = 'address' | 'ffmpeg' | 'stream'
+export type SnapshotFetchedBy = 'address' | 'onvif' | 'ffmpeg' | 'stream'
 
 interface SnapshotTestCommon {
   /** From the start of the request to the last byte. */
@@ -168,11 +176,17 @@ interface SnapshotTestCommon {
   how: SnapshotFetchedBy
   /** Host and port, never a user name or password. */
   host?: string
+  /** Why FFmpeg fetched a plain picture address: it is not the camera's snapshot, as the plugin then finds too. */
+  handedOver?: string
+  /** Why the camera's picture address, or the one it gives through ONVIF, was not used, for a frame of the video. */
+  fellBack?: string
 }
 
 export type SnapshotTestAnswer
   = | SnapshotTestCommon & {
     ok: true
+    /** How the camera was signed in to, when it asked. */
+    auth?: 'basic' | 'digest'
     /** The picture, base64. */
     image: string
     type: string
@@ -391,6 +405,8 @@ export type OnvifAddressesAnswer = OnvifAnswer<{
   /** Each profile's RTSP address, as the camera gives it: with no user name or password. */
   streams: Record<string, string>
   snapshot?: string
+  /** The camera gave a snapshot address that is not on its host, as the plugin reads it: none is used. */
+  unusableSnapshot?: boolean
 }>
 
 export interface OnvifListenBody extends OnvifTargetBody {

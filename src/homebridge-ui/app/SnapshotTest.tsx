@@ -54,6 +54,9 @@ export function resultLine(answer: SnapshotTestAnswer): string {
     parts.push(snapshotText.bytes(answer.bytes))
   }
   parts.push(snapshotText.how(answer.how, answer.host))
+  if (answer.ok && answer.auth) {
+    parts.push(snapshotText.signedIn(answer.auth))
+  }
   return parts.join(' \u00B7 ')
 }
 
@@ -78,7 +81,7 @@ export function SnapshotTest({ host, camera }: { host: Host, camera: PreviewCame
     const mine = ++run.current
     setState({ phase: 'running' })
     try {
-      const answer = await host.request<SnapshotTestAnswer>(SNAPSHOT_TEST_PATH, { videoConfig: camera.videoConfig })
+      const answer = await host.request<SnapshotTestAnswer>(SNAPSHOT_TEST_PATH, { videoConfig: camera.videoConfig, ...(camera.onvif !== undefined && { onvif: camera.onvif }) })
       if (mine === run.current) {
         setState({ phase: 'done', answer })
       }
@@ -102,6 +105,8 @@ export function SnapshotTest({ host, camera }: { host: Host, camera: PreviewCame
             <p class="cf-snapshot-result">{resultLine(answer)}</p>
           </>
         )}
+        {answer?.handedOver && <p class="cf-snapshot-result">{`${snapshotText.handedOver} ${answer.handedOver}`}</p>}
+        {answer?.fellBack && <p class="cf-snapshot-result">{`${snapshotText.fellBack} ${answer.fellBack}`}</p>}
         {answer && !answer.ok && (
           <>
             <p class="cf-snapshot-result cf-snapshot-failed">{`${snapshotText.failed} ${answer.error}`}</p>

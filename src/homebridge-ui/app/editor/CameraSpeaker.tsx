@@ -9,9 +9,8 @@ import { useId } from 'preact/hooks'
 
 import { cameraAt, CONTROLS, speakerOf, SPEAKERS, TALKBACK_TEMPLATES, talkbackOptions, useBuiltInTalkback, valueIn } from '../../../config/controls.js'
 import { defaultPort, streamAddress, talkbackFromTarget, talkbackRoute, targetAddress } from '../../../config/talkback.js'
-import { pendingKey } from '../store.js'
 import { soundTabText as t } from '../strings.js'
-import { Collapsible, SettingRow, SwitchRow, TextField, wholeNumber } from './rows.js'
+import { Collapsible, isHeld, letGo, SettingRow, SwitchRow, TextField, wholeNumber } from './rows.js'
 import { ToneTest } from './ToneTest.js'
 
 /** The fields of the camera speaker that hold text back while it does not make sense. */
@@ -19,9 +18,7 @@ export const SPEAKER_FIELDS = ['sound.speaker', 'sound.speakerHost', 'sound.spea
 
 /** Lets go of what the speaker's fields hold back, when the speaker changes or talking back goes off. */
 export function dropSpeakerFields(store: Store, index: number): void {
-  for (const field of SPEAKER_FIELDS) {
-    store.setPending(index, field, undefined)
-  }
+  letGo(store, index, ...SPEAKER_FIELDS)
 }
 
 function text(value: unknown): string | undefined {
@@ -114,7 +111,7 @@ function SpeakerOutput({ store, host, index }: { store: Store, host: Host, index
       <ToneTest
         host={host}
         body={{ returnAudioTarget: speaker.read(camera) }}
-        disabled={speaker.read(camera).trim() === '' || store.pending.value.has(pendingKey(index, 'sound.speaker'))}
+        disabled={speaker.read(camera).trim() === '' || isHeld(store, index, 'sound.speaker')}
       />
     </>
   )
@@ -141,7 +138,7 @@ function BuiltInSpeaker({ store, host, index, type }: { store: Store, host: Host
     || (hikvision && (channel.read(camera) !== 1 || https.read(camera)))
   const source = valueIn(camera, ['videoConfig', 'source'])
   const onvif = valueIn(camera, ['onvif'])
-  const held = SPEAKER_FIELDS.some(field => store.pending.value.has(pendingKey(index, field)))
+  const held = isHeld(store, index, ...SPEAKER_FIELDS)
   const number = (value: number | undefined): string => value === undefined ? '' : String(value)
 
   let line: string
@@ -153,7 +150,7 @@ function BuiltInSpeaker({ store, host, index, type }: { store: Store, host: Host
   return (
     <>
       <div class={route.way === 'built-in' ? 'cf-info-line' : 'cf-info-line cf-warning-line'} role="status">{line}</div>
-      <Collapsible title={t.overrides} open={own || route.way !== 'built-in'} state={{ on: own, label: own ? t.overridesInUse : t.overridesNotInUse }}>
+      <Collapsible title={t.overrides} open={own || route.way !== 'built-in'} held={held} state={{ on: own, label: own ? t.overridesInUse : t.overridesNotInUse }}>
         <div class="cf-row-hint">{t.overridesHint}</div>
         <SettingRow label={t.speakerHost} htmlFor={`${id}-host`}>
           <TextField

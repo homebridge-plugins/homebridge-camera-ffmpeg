@@ -3,6 +3,7 @@ import type { Buffer } from 'node:buffer'
 import type { PlatformAccessory, PlatformIdentifier, PlatformName, SRTPCryptoSuites } from 'homebridge'
 import type { Type } from 'pick-port'
 
+import type { HomekitForm, TierSettings } from './config/modernForm.js'
 import type { TalkbackSettings } from './config/talkback.js'
 import type { FfmpegRun } from './ffmpegRunner.js'
 import type { OnvifTopicRule } from './onvif/topics.js'
@@ -15,8 +16,26 @@ export const PLUGIN_NAME = '@homebridge-plugins/homebridge-camera-ffmpeg'
 
 export const PLATFORM_NAME = 'Camera-ffmpeg'
 
+// The FFmpeg that ffmpeg-for-homebridge installed, or undefined when its install script did not
+// download it, which npm 12 and later skip unless they are allowed to run it.
+export const bundledFfmpeg: string | undefined = ffmpegForHomebridge || undefined
+
 // The FFmpeg that ffmpeg-for-homebridge installed, or the one on the PATH where it has none.
-export const ffmpegPathString: string = ffmpegForHomebridge || 'ffmpeg'
+export const ffmpegPathString: string = bundledFfmpeg || 'ffmpeg'
+
+/**
+ * What the log says at start-up when the plugin runs the FFmpeg on the PATH because the one that
+ * comes with it is missing; nothing when another FFmpeg is set up (videoProcessor).
+ */
+export function missingBundledFfmpegNotice(bundled: string | undefined, videoProcessor: string | undefined): string | undefined {
+  if (bundled || videoProcessor) {
+    return undefined
+  }
+  return 'The FFmpeg that comes with the plugin (ffmpeg-for-homebridge) is not installed, so the ffmpeg on the PATH is used, '
+    + 'which may lack the AAC-ELD encoder (libfdk_aac) that live audio uses by default. An install script downloads it, which npm 12 and later '
+    + 'skip unless it is allowed: add "allowScripts": { "ffmpeg-for-homebridge": true } to the package.json in the Homebridge storage folder, '
+    + 'then reinstall the plugin.'
+}
 
 // Kept here for the modules that import them from settings; they live in ffmpeg/args.ts.
 export { softwareVideoFilters, withInputOptions } from './ffmpeg/args.js'
@@ -65,6 +84,12 @@ export interface CameraConfig {
   mqtt?: MqttCameraConfig
   videoConfig?: VideoConfig
   onvif?: OnvifCameraConfig
+  /**
+   * The form the camera takes in HomeKit: `legacy`, the standard one, which works with every Apple
+   * device, or `modern`, HomeKit's newer form for iOS 27, from `videoConfig.tiers`. Without it, or
+   * with any other value, the standard one.
+   */
+  homekitForm?: HomekitForm
 }
 
 /**
@@ -82,6 +107,11 @@ export interface OnvifCameraConfig {
   /** The profile tokens of the streams in `source` and `subSource`. */
   profile?: string
   subProfile?: string
+  /**
+   * Leaves out the snapshot address the camera gives through ONVIF, which a camera without
+   * `stillImageSource` otherwise takes its snapshots from: for a camera whose own picture is wrong.
+   */
+  ignoreSnapshot?: boolean
   /** Trigger motion and the doorbell from the camera's events. */
   events?: boolean
   motion?: {
@@ -98,6 +128,7 @@ export interface OnvifCameraConfig {
   }
 }
 
+export type { HomekitForm, TierSettings }
 export type { OnvifTopicRule }
 export type { TalkbackSettings }
 
@@ -125,7 +156,11 @@ export interface VideoConfig {
   debug?: boolean
   debugReturn?: boolean
   recording?: boolean
+  /** Records the camera's own H.264 without converting it, where it fits what HomeKit asks for. */
+  recordingCopy?: boolean
   prebuffer?: boolean
+  /** The tiers a camera in HomeKit's newer form offers, written by the settings page from its probe. */
+  tiers?: Array<TierSettings>
 }
 
 export interface MqttCameraConfig {

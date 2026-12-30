@@ -9,6 +9,8 @@
  */
 import { MockHomebridgePluginUi } from '@homebridge/plugin-ui-utils/ui.mock'
 
+import { CAMERA_STATUS_PATH } from '../protocol.js'
+
 const CONFIGS: Record<string, unknown> = {
   cameras: [{
     name: 'Camera FFmpeg',
@@ -43,6 +45,19 @@ const homebridge = new MockHomebridgePluginUi()
 const lang = params.get('lang') ?? 'en'
 homebridge.i18nCurrentLang = async () => lang
 homebridge.mockPluginConfig = CONFIGS[params.get('config') ?? 'cameras'] as never
+const request = homebridge.request.bind(homebridge)
+const hoursAgo = (hours: number): string => new Date(Date.now() - hours * 3_600_000).toISOString()
+homebridge.request = async (path: string, body?: unknown) => path !== CAMERA_STATUS_PATH
+  ? request(path, body)
+  : {
+      status: {
+        startedAt: hoursAgo(30),
+        cameras: {
+          'Front Door': { snapshot: { from: 'address', since: hoursAgo(30) }, motion: hoursAgo(1), recordings: { recorded: 12, empty: 1, last: hoursAgo(1), lastEmpty: hoursAgo(20) } },
+          'Driveway': { snapshot: { from: 'video', since: hoursAgo(30), failing: hoursAgo(2) }, broken: { runs: 7, last: hoursAgo(3) } },
+        },
+      },
+    } as never
 homebridge.getCachedAccessories = async () => [{ displayName: 'Garage' }] as never
 // The Homebridge UI shows its form under the page.
 const form = document.createElement('div')

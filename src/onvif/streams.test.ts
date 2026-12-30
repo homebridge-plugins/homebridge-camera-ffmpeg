@@ -3,7 +3,7 @@ import type { OnvifProfile } from './client.js'
 import { describe, expect, it, vi } from 'vitest'
 
 import { checkCamera } from '../config/validate.js'
-import { atReachedHost, isAdded, linkOf, offersDoorbell, offersMotion, onlyH265, onvifCamera, pickMain, pickSmall, profileOfSource, readsStream, refreshedSource, snapshotSource, streamSource, suggestedName, withCredentials, withNewPassword } from './streams.js'
+import { atReachedHost, isAdded, linkOf, offersDoorbell, offersMotion, onlyH265, onvifCamera, pickMain, pickSmall, pinnedSnapshotAddress, profileOfSource, readsStream, refreshedSource, snapshotSource, streamSource, suggestedName, withCredentials, withNewPassword } from './streams.js'
 
 // The settings page runs this module in the browser.
 vi.mock('homebridge', () => {
@@ -46,9 +46,9 @@ describe('addresses', () => {
     expect(withCredentials('http://192.168.1.21/snap.jpg')).toBe('http://192.168.1.21/snap.jpg')
   })
 
-  it('fetches a snapshot that needs a password through FFmpeg, which answers Digest', () => {
-    expect(snapshotSource('http://192.168.1.21/onvif-http/snapshot?Profile_1', 'admin', 'pw')).toBe('-i http://admin:pw@192.168.1.21/onvif-http/snapshot?Profile_1')
-    expect(snapshotSource('http://192.168.1.21/snap.jpg')).toBe('http://192.168.1.21/snap.jpg')
+  it('writes the snapshot address plain, for the plugin to sign in with the camera\'s ONVIF user name and password', () => {
+    expect(snapshotSource('http://192.168.1.21/onvif-http/snapshot?Profile_1')).toBe('http://192.168.1.21/onvif-http/snapshot?Profile_1')
+    expect(snapshotSource('http://admin:pw@192.168.1.21/snap.jpg')).toBe('http://192.168.1.21/snap.jpg')
   })
 
   it('makes an RTSP source over TCP, as the manual route does', () => {
@@ -60,6 +60,63 @@ describe('addresses', () => {
     expect(atReachedHost('rtsp://0.0.0.0:554/live', 'http://192.168.1.21/onvif/device_service')).toEqual({ uri: 'rtsp://192.168.1.21:554/live', given: '0.0.0.0' })
     expect(atReachedHost('rtsp://10.0.0.5/live', 'http://203.0.113.7:8000/onvif/device_service')).toEqual({ uri: 'rtsp://203.0.113.7/live', given: '10.0.0.5' })
     expect(atReachedHost('rtsp://192.168.1.21/live', 'http://192.168.1.21/onvif/device_service')).toEqual({ uri: 'rtsp://192.168.1.21/live' })
+    // An IPv6 host keeps one pair of brackets, given or reached.
+    expect(atReachedHost('rtsp://10.0.0.5:554/live', 'http://[fd00::21]/onvif/device_service')).toEqual({ uri: 'rtsp://[fd00::21]:554/live', given: '10.0.0.5' })
+    expect(atReachedHost('rtsp://[FD00::21]/live', 'http://[fd00::21]/onvif/device_service')).toEqual({ uri: 'rtsp://[FD00::21]/live' })
+  })
+
+  it('uses no address that its readers could take for another host, nor one they cannot read', () => {
+    const device = 'http://192.168.1.21/onvif/device_service'
+    for (const uri of [
+      // A backslash: the WHATWG parser ends an http host there, FFmpeg and the plugin's readers do not.
+      'http://192.168.1.21\\@evil.invalid/snap.jpg',
+      'http://evil.invalid\\::@192.168.1.21/snap.jpg',
+      'rtsp://192.168.1.21\\@evil.invalid/live',
+      // Whitespace and control characters.
+      'http://192.168.1.21 @evil.invalid/snap.jpg',
+      'http://192.168.1.21\t@evil.invalid/snap.jpg',
+      'http://192.168.1.21/snap.jpg\u0000',
+      // Not an address at all.
+      'http://',
+      'http://[::1/snap.jpg',
+      'snapshot.jpg',
+    ]) {
+      expect(atReachedHost(uri, device), uri).toBeUndefined()
+      expect(pinnedSnapshotAddress(uri, device), uri).toBeUndefined()
+    }
+    // A device address with no host to put in.
+    expect(atReachedHost('rtsp://10.0.0.5/live', 'not an address')).toBeUndefined()
+  })
+})
+
+describe('the snapshot address a camera gives through ONVIF, as the plugin takes it', () => {
+  const device = 'http://192.168.1.21:8000/onvif/device_service'
+
+  it('is at the host the camera was reached at, with the port it gave, without user info or a fragment', () => {
+    expect(pinnedSnapshotAddress('http://192.168.1.21/onvif-http/snapshot?Profile_1', device)).toBe('http://192.168.1.21/onvif-http/snapshot?Profile_1')
+    expect(pinnedSnapshotAddress('http://10.0.0.5:8080/snap.jpg#x', device)).toBe('http://192.168.1.21:8080/snap.jpg')
+    expect(pinnedSnapshotAddress('https://admin:pw@192.168.1.21/snap.jpg', device)).toBe('https://192.168.1.21/snap.jpg')
+    // Mixed case, as one URL writes it.
+    expect(pinnedSnapshotAddress('HTTP://Camera.LOCAL/Snap.jpg', device)).toBe('http://192.168.1.21/Snap.jpg')
+    expect(pinnedSnapshotAddress('http://192.168.1.21/snap.jpg', 'HTTP://192.168.1.21/onvif/device_service')).toBe('http://192.168.1.21/snap.jpg')
+    // IPv6, reached or given.
+    expect(pinnedSnapshotAddress('http://10.0.0.5/snap.jpg', 'http://[fd00::21]/onvif/device_service')).toBe('http://[fd00::21]/snap.jpg')
+    expect(pinnedSnapshotAddress('http://[fd00::99]:81/snap.jpg', device)).toBe('http://192.168.1.21:81/snap.jpg')
+  })
+
+  it('is at the camera\'s host whatever an @ in it says', () => {
+    // User info naming the camera's host, before another.
+    expect(pinnedSnapshotAddress('http://192.168.1.21@evil.invalid/snap.jpg', device)).toBe('http://192.168.1.21/snap.jpg')
+    expect(pinnedSnapshotAddress('http://a@b@evil.invalid/snap.jpg', device)).toBe('http://192.168.1.21/snap.jpg')
+    expect(pinnedSnapshotAddress('http://evil.invalid@192.168.1.21/snap.jpg', device)).toBe('http://192.168.1.21/snap.jpg')
+    // An @ in the path or query is not user info.
+    expect(pinnedSnapshotAddress('http://192.168.1.21/snap@evil.invalid?to=a@evil.invalid', device)).toBe('http://192.168.1.21/snap@evil.invalid?to=a@evil.invalid')
+  })
+
+  it('is http or https only', () => {
+    for (const uri of ['rtsp://192.168.1.21/snap', 'ftp://192.168.1.21/snap.jpg', 'file:///etc/passwd', 'javascript:alert(1)', 'data:image/jpeg;base64,AA==']) {
+      expect(pinnedSnapshotAddress(uri, device), uri).toBeUndefined()
+    }
   })
 })
 
@@ -70,7 +127,6 @@ describe('the camera the add flow puts into the draft', () => {
     username: 'admin',
     password: 'pw',
     deviceId: 'urn:uuid:1',
-    device: { manufacturer: 'Acme', model: 'Cam 1000', firmwareVersion: '5.7', serialNumber: '', hardwareId: '88' },
     main: { profile: 'Profile_1', uri: 'rtsp://192.168.1.21:554/main' },
     small: { profile: 'Profile_2', uri: 'rtsp://192.168.1.21:554/sub' },
     snapshot: 'http://192.168.1.21/snap.jpg',
@@ -82,16 +138,14 @@ describe('the camera the add flow puts into the draft', () => {
   }
 
   it('writes what was chosen and what the camera said, in the schema\'s order, and nothing at its default', () => {
+    // Not the camera's manufacturer, model, serial number or firmware: left empty, they follow the camera.
     expect(JSON.stringify(onvifCamera(choice))).toBe(JSON.stringify({
       name: 'Porch',
-      manufacturer: 'Acme',
-      model: 'Cam 1000',
-      firmwareRevision: '5.7',
       motion: true,
       videoConfig: {
         source: '-rtsp_transport tcp -i rtsp://admin:pw@192.168.1.21:554/main',
         subSource: '-rtsp_transport tcp -i rtsp://admin:pw@192.168.1.21:554/sub',
-        stillImageSource: '-i http://admin:pw@192.168.1.21/snap.jpg',
+        stillImageSource: 'http://192.168.1.21/snap.jpg',
         audio: true,
       },
       onvif: { address: 'http://192.168.1.21/onvif/device_service', username: 'admin', password: 'pw', deviceId: 'urn:uuid:1', profile: 'Profile_1', subProfile: 'Profile_2', events: true },
@@ -99,8 +153,14 @@ describe('the camera the add flow puts into the draft', () => {
     expect(checkCamera(onvifCamera(choice))).toEqual([])
   })
 
+  it('takes snapshots from the video when the snapshot address was not wanted', () => {
+    const camera = onvifCamera({ ...choice, snapshot: undefined, ignoreSnapshot: true }) as { videoConfig: object, onvif: object }
+    expect(camera.videoConfig).not.toHaveProperty('stillImageSource')
+    expect(Object.keys(camera.onvif)).toEqual(['address', 'username', 'password', 'deviceId', 'profile', 'subProfile', 'ignoreSnapshot', 'events'])
+  })
+
   it('writes the least for a camera with no password, one stream and nothing turned on', () => {
-    const plain = onvifCamera({ ...choice, username: undefined, password: undefined, deviceId: undefined, small: undefined, snapshot: undefined, sound: false, motion: false, events: false, device: { manufacturer: '', model: '', firmwareVersion: '', serialNumber: '', hardwareId: '' } })
+    const plain = onvifCamera({ ...choice, username: undefined, password: undefined, deviceId: undefined, small: undefined, snapshot: undefined, sound: false, motion: false, events: false })
     expect(plain).toEqual({ name: 'Porch', videoConfig: { source: '-rtsp_transport tcp -i rtsp://192.168.1.21:554/main' }, onvif: { address: 'http://192.168.1.21/onvif/device_service', profile: 'Profile_1' } })
   })
 

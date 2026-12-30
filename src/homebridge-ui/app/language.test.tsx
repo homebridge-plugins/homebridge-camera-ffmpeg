@@ -109,7 +109,8 @@ describe('the page in Traditional Chinese', () => {
     for (const sentence of englishSentences()) {
       expect(all, sentence).not.toContain(sentence)
     }
-    const latin = new Set(all.match(/[A-Za-zµ]+/g) ?? [])
+    // What the voice of PLAY TEST TONE says is English, whatever the page's language.
+    const latin = new Set(all.replace(/Mic check, 1, 2, 3|Testing, testing, 1, 2, 3/g, '').match(/[A-Za-zµ]+/g) ?? [])
     expect([...latin].filter(word => !KEPT.has(word)).sort()).toEqual([])
   })
 })

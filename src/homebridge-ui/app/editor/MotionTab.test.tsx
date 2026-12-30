@@ -5,7 +5,7 @@ import { act } from 'preact/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { TRIGGER_TEST_PATH } from '../../protocol.js'
-import { settingsText, motionTabText as t, triggerText as tt } from '../strings.js'
+import { editorText, onvifEventsText, settingsText, motionTabText as t, triggerText as tt } from '../strings.js'
 import { mountPage } from './harness.test.helper.js'
 import { automationUrls } from './MotionTab.js'
 
@@ -37,6 +37,94 @@ describe('the Motion & Doorbell tab', () => {
     expect(page.camera().motionTimeout).toBe(0)
     await page.click(page.field(t.never))
     expect(page.camera()).not.toHaveProperty('motionTimeout')
+  })
+
+  it('has a button to what each trigger is missing, and to the sensors for recording', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [CAMERA] }])
+    await page.open('Front Door')
+    const toCamera = editorText.openTab(editorText.tabs.camera)
+    const focused = (): string | undefined => document.activeElement?.textContent ?? undefined
+    for (const title of [onvifEventsText.title, t.analysis]) {
+      await page.tab(editorText.tabs.motion)
+      await section(title)
+      await page.click(page.button(toCamera)!)
+      expect(page.root.querySelector('[role="tab"][aria-selected="true"]')?.id).toBe('cf-tab-camera')
+      expect(focused()).toBe(editorText.tabs.camera)
+    }
+    for (const title of [t.mqtt, t.http]) {
+      await page.tab(editorText.tabs.motion)
+      await section(title)
+      await page.click(page.button(editorText.openSettings)!)
+      expect(focused()).toBe(settingsText.title)
+      await page.open('Front Door')
+    }
+
+    // The Recording tab: a sensor first, then what triggers it.
+    const toMotion = editorText.openTab(editorText.tabs.motion)
+    await page.tab(editorText.tabs.recording)
+    await page.click(page.button(toMotion)!)
+    await page.click(switchFor(t.motion))
+    await page.tab(editorText.tabs.recording)
+    await page.click(page.button(toMotion)!)
+    expect(focused()).toBe(editorText.tabs.motion)
+    await section(t.switches)
+    await page.click(switchFor(t.switchesSwitch))
+    await page.tab(editorText.tabs.recording)
+    expect(page.button(toMotion)).toBeUndefined()
+  })
+
+  it('shows a switch written as text as the plugin reads it, and lets it be turned', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [{ ...CAMERA, motion: 'true', doorbell: 'false', switches: '' }] }])
+    await page.open('Front Door')
+    await page.tab(editorText.tabs.motion)
+    // Any text is on for the plugin, also "false"; only empty text is off.
+    expect([switchFor(t.motion), switchFor(t.doorbell)].map(input => [input.checked, input.disabled])).toEqual([[true, false], [true, false]])
+    expect(page.root.textContent).not.toContain(t.triggersNeedSensor)
+    await section(t.switches)
+    expect(switchFor(t.switchesSwitch).checked).toBe(false)
+    await page.click(switchFor(t.switchesSwitch))
+    expect(page.camera().switches).toBe(true)
+    await page.click(switchFor(t.doorbell))
+    expect(page.camera()).not.toHaveProperty('doorbell')
+    await page.tab(editorText.tabs.recording)
+    expect(page.root.querySelector('.cf-need')!.classList.contains('cf-need-met')).toBe(true)
+  })
+
+  it('brings back the time motion took to clear when Never is taken away', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [{ ...CAMERA, motionTimeout: 5 }, { ...CAMERA, name: 'Garage', motionTimeout: 0 }] }])
+    await page.open('Front Door')
+    await page.tab('Motion & Doorbell')
+    await page.click(page.field(t.never))
+    await page.tab('Camera')
+    await page.tab('Motion & Doorbell')
+    await page.click(page.field(t.never))
+    expect(page.camera().motionTimeout).toBe(5)
+    await page.type(page.root.querySelector<HTMLInputElement>('input[id$="-timeout"]')!, '20')
+    await page.click(page.field(t.never))
+    await page.click(page.field(t.never))
+    expect(page.camera().motionTimeout).toBe(20)
+    await page.type(page.root.querySelector<HTMLInputElement>('input[id$="-timeout"]')!, '')
+    await page.click(page.field(t.never))
+    await page.click(page.field(t.never))
+    expect(page.camera()).not.toHaveProperty('motionTimeout')
+    // Never as loaded: there is no time to bring back, so the plugin's own applies.
+    await page.open('Garage')
+    await page.click(page.field(t.never))
+    expect(page.camera(1)).not.toHaveProperty('motionTimeout')
+  })
+
+  it('writes the 1 second the user types, which is not the same as nothing for video analysis', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [CAMERA] }])
+    await page.open('Front Door')
+    await page.tab('Motion & Doorbell')
+    const seconds = (): HTMLInputElement => page.root.querySelector<HTMLInputElement>('input[id$="-timeout"]')!
+    expect(seconds().value).toBe('')
+    expect(seconds().placeholder).toBe('1')
+    await page.type(seconds(), '1')
+    expect(page.camera().motionTimeout).toBe(1)
+    await page.type(seconds(), '')
+    expect(page.camera()).not.toHaveProperty('motionTimeout')
+    expect(page.root.textContent).toContain(t.clearAfterHint)
   })
 
   it('asks for the smaller stream before video analysis', async () => {
@@ -120,6 +208,74 @@ describe('the Motion & Doorbell tab', () => {
       expect((page.button(tt.motion) as HTMLButtonElement).disabled).toBe(true)
       expect(asked).toEqual([])
     })
+  })
+
+  it('keeps a sensitivity that has to be put right in sight, and lets go of it with video analysis', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [{ ...CAMERA, motion: true, ffmpegMotionDetection: true, videoConfig: { ...CAMERA.videoConfig, subSource: '-i rtsp://192.168.1.21/stream2' } }] }])
+    await page.open('Front Door')
+    await page.tab('Motion & Doorbell')
+    await section(t.analysis)
+    await page.type(page.field(t.sensitivity), '5')
+    await page.tab('Camera')
+    await page.tab('Motion & Doorbell')
+    expect(page.field(t.sensitivity).value).toBe('5')
+    await page.click(switchFor(t.analysisSwitch))
+    expect(page.store.problems.value).toEqual([])
+  })
+
+  it('lets go of the time after the camera\'s last event with what it belongs to', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [{ ...CAMERA, motion: true, onvif: { address: '192.168.1.21', events: true } }] }])
+    await page.open('Front Door')
+    await page.tab('Motion & Doorbell')
+    const hold = async (): Promise<void> => {
+      await page.type(page.field(onvifEventsText.hold), '0')
+      expect(page.store.problems.value).toHaveLength(1)
+    }
+    await hold()
+    await page.choose(page.field(onvifEventsText.motionEnds) as unknown as HTMLSelectElement, 'camera')
+    expect(page.store.problems.value).toEqual([])
+    await page.choose(page.field(onvifEventsText.motionEnds) as unknown as HTMLSelectElement, 'auto')
+    await hold()
+    await page.click(switchFor(t.motion))
+    expect(page.store.problems.value).toEqual([])
+    await page.click(switchFor(t.motion))
+    await hold()
+    await page.click(page.field(onvifEventsText.useIt))
+    expect(page.store.problems.value).toEqual([])
+  })
+
+  it('says On only for a trigger that does something', async () => {
+    const all = { ...CAMERA, switches: true, ffmpegMotionDetection: true, mqtt: { motionTopic: 'front' }, onvif: { address: '192.168.1.21', events: true } }
+    page = await mountPage([{ platform: 'Camera-ffmpeg', porthttp: 8080, cameras: [all] }])
+    await page.open('Front Door')
+    await page.tab('Motion & Doorbell')
+    const states = (): Array<string | null> => [...page.root.querySelectorAll('.cf-collapse-state')].map(state => state.textContent)
+    // Without a sensor nothing in the list has anything to trigger.
+    expect(page.root.textContent).toContain(t.triggersNeedSensor)
+    expect(states()).toEqual([t.needsSensor, t.needsSensor, t.needsSensor, t.needsSensor, t.needsSensor])
+    await page.click(switchFor(t.motion))
+    expect(page.root.textContent).not.toContain(t.triggersNeedSensor)
+    // MQTT has no broker, and video analysis no smaller stream.
+    expect(states()).toEqual([t.on, onvifEventsText.needsSetup, t.on, onvifEventsText.needsSetup, t.on])
+    await page.click(switchFor(t.motion))
+    await page.click(switchFor(t.doorbell))
+    expect(states()).toEqual([t.on, onvifEventsText.needsSetup, t.on, t.needsSensor, t.on])
+  })
+
+  it('rings the doorbell on motion only for a camera that has one', async () => {
+    page = await mountPage([{ platform: 'Camera-ffmpeg', cameras: [{ ...CAMERA, motion: true }] }])
+    await page.open('Front Door')
+    await page.tab('Motion & Doorbell')
+    expect(switchFor(t.motionDoorbell).disabled).toBe(true)
+    expect(page.root.textContent).toContain(t.motionDoorbellNeedsDoorbell)
+    await page.click(switchFor(t.doorbell))
+    await page.click(switchFor(t.motionDoorbell))
+    expect(page.camera().motionDoorbell).toBe(true)
+    expect(page.root.textContent).toContain(t.motionDoorbellHint)
+    // One that is on can always be turned off.
+    await page.click(switchFor(t.doorbell))
+    expect(page.root.textContent).toContain(t.motionDoorbellNeedsDoorbell)
+    expect(switchFor(t.motionDoorbell).disabled).toBe(false)
   })
 
   it('gives the URLs the plugin\'s HTTP server answers', () => {

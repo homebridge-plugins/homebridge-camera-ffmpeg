@@ -12,11 +12,13 @@
  * Runs in the browser and in Node. Keep it free of Node and Homebridge imports.
  */
 import type { OnvifTopicRule } from '../onvif/topics.js'
+import type { HomekitForm, TierSettings } from './modernForm.js'
 import type { ConfigDraft, ConfigPath } from './patch.js'
 import type { SourceFields, UrlSource } from './sourceParser.js'
 import type { TalkbackSettings, TalkbackType } from './talkback.js'
 
 import { splitArgs } from '../ffmpeg/splitArgs.js'
+import { HOMEKIT_FORMS, homekitFormOf } from './modernForm.js'
 import { cameraList, NEW_BLOCK, originalAt, platformBlock, removeValue, setValue, valueAt } from './patch.js'
 import { parseSource, serializeSource, transportOf, withTransport } from './sourceParser.js'
 import { TALKBACK_TYPES, talkbackSet } from './talkback.js'
@@ -113,17 +115,26 @@ function owned<V>(control: Control<V>, scope: Scope = inCamera): Control<V> {
   }
 }
 
-/** A switch, off by default. */
-function flag(path: ConfigPath, defaultValue = false, scope: Scope = inCamera): Control<boolean> {
+/** A switch as most of the plugin reads it: any text that is not empty is on, also "false". */
+export function isOn(camera: unknown, path: ConfigPath): boolean {
+  return Boolean(valueIn(camera, path))
+}
+
+/**
+ * A switch, off by default, as the plugin reads it: on for anything but false, 0, nothing and empty
+ * text, or where the plugin is `strict` for true alone. Turned on it writes true, turned off no key.
+ */
+function flag(path: ConfigPath, scope: Scope = inCamera, strict = false): Control<boolean> {
+  const read = (camera: unknown): boolean => strict ? valueIn(camera, path) === true : isOn(camera, path)
   return owned({
     paths: [path],
-    read: (camera) => {
+    read,
+    write: (draft, index, value) => setValue(draft, [...scope(index), ...path], value || undefined),
+    usable: (camera) => {
       const value = valueIn(camera, path)
-      return typeof value === 'boolean' ? value : defaultValue
+      return value === null || typeof value !== 'object'
     },
-    write: (draft, index, value) => setValue(draft, [...scope(index), ...path], value === defaultValue ? undefined : value),
-    usable: camera => ['boolean', 'undefined'].includes(typeof valueIn(camera, path)),
-    others: camera => [!(valueIn(camera, path) ?? defaultValue)],
+    others: camera => [!read(camera)],
   }, scope)
 }
 
@@ -359,6 +370,20 @@ function urlControls(key: SourceKey, prefix: string): Record<string, Control<str
 /** The graphics chip encoders for H.264 the page offers, when this FFmpeg has them. */
 export const HARDWARE_ENCODERS = ['h264_videotoolbox', 'h264_vaapi', 'h264_qsv', 'h264_v4l2m2m', 'h264_omx']
 
+/**
+ * The H.265 encoders the page names, graphics chips first and then libx265, in software, among
+ * what the FFmpeg in use can do. The plugin converts no video to H.265: HomeKit's newer camera form
+ * takes a camera's own H.265, passed through. The graphics chips are the families the plugin uses
+ * for H.264. hevc_v4l2m2m is left out: FFmpeg's
+ * Linux builds include it, but no Raspberry Pi has an H.265 encoder behind it.
+ */
+export const HEVC_ENCODERS = ['hevc_videotoolbox', 'hevc_vaapi', 'hevc_qsv', 'libx265']
+
+/** The H.265 encoders of {@link HEVC_ENCODERS} an FFmpeg has, in that order; none is an empty list. */
+export function hevcEncoders(encoders: ReadonlyArray<string>): Array<string> {
+  return HEVC_ENCODERS.filter(encoder => encoders.includes(encoder))
+}
+
 /** How video reaches HomeKit: `copy`, `libx264` (the plugin's default), or a graphics chip encoder. */
 function encoder(): Control<string> {
   const path: ConfigPath = ['videoConfig', 'vcodec']
@@ -477,15 +502,13 @@ export type SoundFormat = 'aac' | 'opus'
 
 function soundFormat(): Control<SoundFormat> {
   const path: ConfigPath = ['videoConfig', 'acodec']
-  const formatOf = (camera: unknown): SoundFormat | undefined => {
-    const value = valueIn(camera, path)
-    return value === undefined || value === 'libfdk_aac' ? 'aac' : value === 'libopus' || value === 'opus' ? 'opus' : undefined
-  }
+  // As the plugin reads it: a format it does not know is AAC-ELD.
+  const formatOf = (camera: unknown): SoundFormat => ['libopus', 'opus'].includes(valueIn(camera, path) as string) ? 'opus' : 'aac'
   return owned<SoundFormat>({
     paths: [path],
-    read: camera => formatOf(camera)!,
+    read: formatOf,
     write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value === 'opus' ? 'libopus' : undefined),
-    usable: camera => formatOf(camera) !== undefined,
+    usable: () => true,
     others: camera => [formatOf(camera) === 'opus' ? 'aac' : 'opus'],
   })
 }
@@ -667,7 +690,10 @@ function isRule(value: unknown): boolean {
     && (value.match === undefined || value.match === 'exact' || value.match === 'contains')
 }
 
-/** The topics of motion or the doorbell, written whole; none means the built-in rules. */
+/**
+ * The topics of motion or the doorbell, written whole. Without the key the plugin uses its built-in
+ * rules; an empty list means that no event counts.
+ */
 function topicRules(kind: 'motion' | 'doorbell'): Control<TopicRules> {
   const path: ConfigPath = ['onvif', kind, 'topics']
   return linkedOnly(owned<TopicRules>({
@@ -676,14 +702,14 @@ function topicRules(kind: 'motion' | 'doorbell'): Control<TopicRules> {
       const value = valueIn(camera, path)
       return Array.isArray(value) ? value as Array<OnvifTopicRule> : undefined
     },
-    write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value === undefined || value.length === 0 ? undefined : value),
+    write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value),
     usable: (camera) => {
       const value = valueIn(camera, path)
       return value === undefined || (Array.isArray(value) && value.every(isRule))
     },
     others: camera => valueIn(camera, path) === undefined
-      ? [[{ topic: kind === 'motion' ? 'VideoSource/MotionAlarm' : 'Device/Trigger/DigitalInput', item: kind === 'motion' ? 'State' : 'LogicalState' }]]
-      : [undefined, [{ topic: 'RuleEngine/MyRuleDetector/PeopleDetect' }]],
+      ? [[{ topic: kind === 'motion' ? 'VideoSource/MotionAlarm' : 'Device/Trigger/DigitalInput', item: kind === 'motion' ? 'State' : 'LogicalState' }], []]
+      : [undefined, [{ topic: 'RuleEngine/MyRuleDetector/PeopleDetect' }], []],
   }))
 }
 
@@ -708,23 +734,56 @@ function motionEnd(): Control<MotionEndChoice> {
   }))
 }
 
+/**
+ * The form the camera takes in HomeKit: the standard one by default, which writes no key, or
+ * HomeKit's newer form for iOS 27. A value the plugin does not know is kept as it was found.
+ */
+function homekitForm(): Control<HomekitForm> {
+  const path: ConfigPath = ['homekitForm']
+  return owned<HomekitForm>({
+    paths: [path],
+    read: homekitFormOf,
+    write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value === 'legacy' ? undefined : value),
+    usable: camera => valueIn(camera, path) === undefined || HOMEKIT_FORMS.includes(valueIn(camera, path) as HomekitForm),
+    others: camera => HOMEKIT_FORMS.filter(form => form !== homekitFormOf(camera)),
+  })
+}
+
+/**
+ * The tiers of HomeKit's newer camera form, as a whole: the page writes them from the streams its
+ * preview checked, never one by one. None writes no key.
+ */
+function tiers(): Control<Array<TierSettings> | undefined> {
+  const path: ConfigPath = ['videoConfig', 'tiers']
+  const sample: Array<TierSettings> = [{ stream: 'source', codec: 'hevc', width: 2560, height: 1440, fps: 20, bitrate: 2900, use: 'both' }]
+  return owned<Array<TierSettings> | undefined>({
+    paths: [path],
+    read: (camera) => {
+      const value = valueIn(camera, path)
+      return Array.isArray(value) ? value as Array<TierSettings> : undefined
+    },
+    write: (draft, index, value) => setValue(draft, ['cameras', index, ...path], value === undefined || value.length === 0 ? undefined : value),
+    usable: camera => valueIn(camera, path) === undefined || Array.isArray(valueIn(camera, path)),
+    others: camera => valueIn(camera, path) === undefined ? [sample] : [undefined, sample].filter(value => !same(value, valueIn(camera, path))),
+  })
+}
+
 // Settings the page does not show.
 
 /** The keys of a camera the plugin reads, by section, as config.schema.json lists them. */
 const CAMERA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   '': new Set(['name', 'manufacturer', 'model', 'serialNumber', 'firmwareRevision', 'motion', 'doorbell', 'switches', 'motionTimeout', 'motionDoorbell', 'ffmpegMotionDetection', 'ffmpegMotionSensitivity', 'videoConfig', 'mqtt', 'onvif', 'template', 'homekitForm']),
-  'videoConfig': new Set(['source', 'subSource', 'stillImageSource', 'returnAudioTarget', 'talkback', 'maxStreams', 'maxWidth', 'maxHeight', 'maxFPS', 'maxBitrate', 'forceMax', 'vcodec', 'acodec', 'packetSize', 'videoFilter', 'encoderOptions', 'mapvideo', 'mapaudio', 'audio', 'debug', 'debugReturn', 'recording', 'prebuffer']),
+  'videoConfig': new Set(['source', 'subSource', 'stillImageSource', 'returnAudioTarget', 'talkback', 'maxStreams', 'maxWidth', 'maxHeight', 'maxFPS', 'maxBitrate', 'forceMax', 'vcodec', 'acodec', 'packetSize', 'videoFilter', 'encoderOptions', 'mapvideo', 'mapaudio', 'audio', 'debug', 'debugReturn', 'recording', 'prebuffer', 'recordingCopy', 'tiers']),
   'videoConfig.talkback': new Set(['type', 'host', 'port', 'username', 'password', 'channel', 'https']),
   'mqtt': new Set(Object.values(MQTT_KEYS).flat()),
-  'onvif': new Set(['address', 'username', 'password', 'deviceId', 'profile', 'subProfile', 'events', 'motion', 'doorbell']),
-  'onvif.motion': new Set(['topics', 'end', 'hold']),
+  'onvif': new Set(['address', 'username', 'password', 'deviceId', 'profile', 'subProfile', 'ignoreSnapshot', 'events', 'motion', 'doorbell']),
+  'onvif.motion': new Set(['topics', 'end', 'hold', 'join']),
   'onvif.doorbell': new Set(['topics']),
 }
 
 /**
  * The settings of a camera the page does not know, such as keys of other plugins or of a later
- * version, with where they are. They are kept as they are. `homekitForm` is reserved for a later
- * release and counts as known.
+ * version, with where they are. They are kept as they are.
  */
 export function unknownSettings(camera: unknown): Array<{ path: Array<string>, value: unknown }> {
   const found: Array<{ path: Array<string>, value: unknown }> = []
@@ -784,30 +843,36 @@ export const CONTROLS = {
   'sound.speakerUsername': speakerSetting(text([...TALKBACK, 'username'], 'talker')),
   'sound.speakerPassword': speakerSetting(text([...TALKBACK, 'password'], 'talk-pass')),
   'sound.speakerChannel': speakerSetting(number([...TALKBACK, 'channel'], [2, 3], 1), ['hikvision']),
-  'sound.speakerHttps': speakerSetting(flag([...TALKBACK, 'https']), ['hikvision']),
+  'sound.speakerHttps': speakerSetting(flag([...TALKBACK, 'https'], inCamera, true), ['hikvision']),
   'motion.motion': flag(['motion']),
   'motion.doorbell': flag(['doorbell']),
   ...mqttControls(),
   'motion.analysis': flag(['ffmpegMotionDetection']),
   'motion.sensitivity': number(['ffmpegMotionSensitivity'], [0.05, 0.1], 0.03),
   'motion.switches': flag(['switches']),
-  'motion.timeout': number(['motionTimeout'], [0, 30], 1),
+  // No default here: 1 second and nothing differ for video analysis, which waits 15 seconds between two motions without it.
+  'motion.timeout': number(['motionTimeout'], [0, 30]),
   'motion.motionDoorbell': flag(['motionDoorbell']),
-  'motion.onvif.events': linkedOnly(flag(['onvif', 'events'])),
+  'motion.onvif.events': linkedOnly(flag(['onvif', 'events'], inCamera, true)),
   'motion.onvif.motionTopics': topicRules('motion'),
   'motion.onvif.doorbellTopics': topicRules('doorbell'),
   'motion.onvif.end': motionEnd(),
   'motion.onvif.hold': linkedOnly(number(['onvif', 'motion', 'hold'], [20, 60], 30)),
+  'motion.onvif.join': linkedOnly(number(['onvif', 'motion', 'join'], [0, 20], 10)),
   'recording.recording': flag(['videoConfig', 'recording']),
   'recording.prebuffer': flag(['videoConfig', 'prebuffer']),
+  'recording.recordingCopy': flag(['videoConfig', 'recordingCopy'], inCamera, true),
+  'recording.homekitForm': homekitForm(),
+  'recording.tiers': tiers(),
   'snapshots.still': sourceText('stillImageSource'),
+  'snapshots.ignoreOnvif': linkedOnly(flag(['onvif', 'ignoreSnapshot'], inCamera, true)),
   'advanced.debug': flag(['videoConfig', 'debug']),
   'advanced.debugReturn': flag(['videoConfig', 'debugReturn']),
   'advanced.source': sourceText('source'),
   'advanced.subSource': sourceText('subSource'),
   'advanced.videoFilter': text(['videoConfig', 'videoFilter'], 'hflip'),
   'advanced.vcodec': text(['videoConfig', 'vcodec'], 'libx264'),
-} satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize> | Control<SoundFormat> | Control<OnvifBlock> | Control<TopicRules> | Control<MotionEndChoice> | Control<Speaker>>
+} satisfies Record<string, Control<string> | Control<boolean> | Control<number | undefined> | Control<PictureSize> | Control<SoundFormat> | Control<OnvifBlock> | Control<TopicRules> | Control<MotionEndChoice> | Control<Speaker> | Control<HomekitForm> | Control<Array<TierSettings> | undefined>>
 
 export type ControlId = keyof typeof CONTROLS
 
@@ -832,13 +897,25 @@ function eventsOverHttp(): Control<boolean> {
   }, inBlock)
 }
 
-/** The plugin's name in the Homebridge log; empty text, or the default, writes no key. */
+/**
+ * Whether the plugin runs on a child bridge that has no name: Homebridge then takes the package's,
+ * which starts with an @, and HAP-NodeJS warns of it at each start.
+ */
+export function childBridgeUnnamed(block: unknown): boolean {
+  const bridge = valueIn(block, ['_bridge'])
+  return typeof bridge === 'object' && bridge !== null && !valueIn(block, ['_bridge', 'name']) && !valueIn(block, ['name'])
+}
+
+/**
+ * The plugin's name in the Homebridge log; empty text writes no key, nor does the default, unless
+ * it names a child bridge.
+ */
 function platformName(): Control<string> {
   const path: ConfigPath = ['name']
   const control = text(path, 'Cameras', inBlock)
   return owned({
     ...control,
-    write: (draft, _index, value) => setValue(draft, path, value === '' ? undefined : value, { defaultValue: NEW_BLOCK.name }),
+    write: (draft, _index, value) => setValue(draft, path, value === '' ? undefined : value, childBridgeUnnamed(draft.blocks[0]) ? {} : { defaultValue: NEW_BLOCK.name }),
   }, inBlock)
 }
 
@@ -849,11 +926,11 @@ function platformName(): Control<string> {
 export const PLUGIN_CONTROLS = {
   'settings.http': eventsOverHttp(),
   'settings.httpPort': number(['porthttp'], [8080, 18080], undefined, inBlock),
-  'settings.localhttp': flag(['localhttp'], false, inBlock),
+  'settings.localhttp': flag(['localhttp'], inBlock),
   'settings.token': text(['tokenhttp'], 'n3w-t0ken', inBlock),
   'settings.broker': text(['mqtt'], '192.0.2.5', inBlock),
   'settings.mqttPort': number(['portmqtt'], [1884, 8883], MQTT_PORT, inBlock),
-  'settings.mqttTls': flag(['tlsmqtt'], false, inBlock),
+  'settings.mqttTls': flag(['tlsmqtt'], inBlock),
   'settings.mqttUser': text(['usermqtt'], 'homebridge', inBlock),
   'settings.mqttPassword': text(['passmqtt'], 'n3w-pass', inBlock),
   'settings.videoProcessor': text(['videoProcessor'], '/usr/local/bin/ffmpeg', inBlock),

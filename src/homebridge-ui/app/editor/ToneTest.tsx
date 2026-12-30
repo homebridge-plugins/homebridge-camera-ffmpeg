@@ -19,7 +19,7 @@ export function toneResultText(answer: TestToneAnswer): string {
 }
 
 /**
- * PLAY TEST TONE: a beep through the draft's speaker output, or to the camera's speaker, played by
+ * PLAY TEST TONE: a recorded voice through the draft's speaker output, or to the camera's speaker, played by
  * the settings page's server. `body` is what the draft says about talking back.
  */
 export function ToneTest({ host, body, disabled, hint = t.testToneHint }: { host: Host, body: TestToneBody, disabled: boolean, hint?: string }): JSX.Element {

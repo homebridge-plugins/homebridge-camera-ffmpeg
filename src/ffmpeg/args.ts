@@ -6,18 +6,18 @@
  * type imports, which TypeScript removes.
  */
 import type { ResolutionInfo, VideoConfig } from '../settings.js'
+import type { StillAddress } from './stillAddress.js'
 
 import { splitArgs } from './splitArgs.js'
+import { PLAIN_ADDRESS, stillAddress } from './stillAddress.js'
+import { isNoneFilter, softwareVideoFilters, videoFilterEntries } from './videoFilters.js'
 
-export { splitArgs }
+export { softwareVideoFilters, splitArgs }
 
 export type HardwareFrames = 'vaapi' | 'qsv'
 
 /** The audio codecs HomeKit asks a live view for. */
 export type LiveAudioCodec = 'opus' | 'aac-eld'
-
-// Filters that need frames in GPU memory, which software decoding and encoding cannot give them.
-const HARDWARE_FILTER = /hwupload|hwmap|hwdownload|_vaapi|_qsv|vpp_|_cuda|_npp|_opencl|_vulkan/
 
 /**
  * Whether live audio uses Opus instead of AAC-ELD. FFmpeg builds without libfdk_aac, such as most
@@ -62,15 +62,6 @@ export function withInputOptions(sourceArgs: Array<string>, options: Array<strin
 }
 
 /**
- * The user's videoFilter for a picture decoded and encoded in software, as for snapshots and
- * recordings: without 'none', and empty when it holds GPU filters, which would fail there.
- */
-export function softwareVideoFilters(videoFilter?: string): string {
-  const filters = (videoFilter ?? '').split(',').filter(filter => filter.length > 0 && filter !== 'none').join(',')
-  return HARDWARE_FILTER.test(filters) ? '' : filters
-}
-
-/**
  * The size and filters for a picture HomeKit asked for. A live view keeps within the camera's
  * maximum size; a snapshot does not.
  */
@@ -90,14 +81,12 @@ export function resolution(videoConfig: VideoConfig, request: { width: number, h
     }
   }
 
-  const filters: Array<string> = videoConfig.videoFilter?.split(',') || []
-  const noneFilter = filters.indexOf('none')
-  if (noneFilter >= 0) {
-    filters.splice(noneFilter, 1)
-  }
+  const written = videoFilterEntries(videoConfig.videoFilter)
+  const noneFilter = written.some(isNoneFilter)
+  const filters = written.filter(filter => !isNoneFilter(filter))
   // Snapshots are decoded and encoded in software.
   resInfo.snapFilter = softwareVideoFilters(videoConfig.videoFilter)
-  if (noneFilter < 0 && hardware) {
+  if (!noneFilter && hardware) {
     // Hardware encoders take frames in GPU memory: upload them, which passes through frames that a
     // hardware decoder left there, then scale on the GPU. The aspect ratio is kept in the size
     // expressions, since not every FFmpeg version has force_original_aspect_ratio for these filters.
@@ -106,7 +95,7 @@ export function resolution(videoConfig: VideoConfig, request: { width: number, h
       const size = boundedSizeExpressions(resInfo.width, resInfo.height)
       filters.push(`scale_${hardware}=w='${size.width}':h='${size.height}'`)
     }
-  } else if ((noneFilter < 0) && (resInfo.width > 0 || resInfo.height > 0)) {
+  } else if (!noneFilter && (resInfo.width > 0 || resInfo.height > 0)) {
     resInfo.resizeFilter = `scale=${resInfo.width > 0 ? `'min(${resInfo.width},iw)'` : 'iw'}:${resInfo.height > 0 ? `'min(${resInfo.height},ih)'` : 'ih'
     }:force_original_aspect_ratio=decrease`
     filters.push(resInfo.resizeFilter)
@@ -141,6 +130,13 @@ export interface LiveVideo {
   /** The camera source and the video encoder, without an output. */
   args: Array<string>
 }
+
+/**
+ * How often an encoded live view gets a keyframe, in seconds, unless the user set encoderOptions.
+ * The plugin cannot answer a viewer's request for a keyframe, so after a lost packet the picture
+ * waits for the next one, which is about 8 seconds away with libx264's own default.
+ */
+export const LIVE_KEYFRAME_SECONDS = 2
 
 /** The source and video encoder of a live view, within the camera's limits. */
 export function liveVideo(videoConfig: VideoConfig, request: LiveVideoRequest): LiveVideo {
@@ -183,6 +179,9 @@ export function liveVideo(videoConfig: VideoConfig, request: LiveVideoRequest): 
     args.push('-pix_fmt', 'yuv420p', '-color_range', 'mpeg', ...(fps > 0 ? ['-r', `${fps}`] : []), '-f', 'rawvideo')
   }
   args.push(...splitArgs(encoderOptions))
+  if (!videoConfig.encoderOptions && vcodec !== 'copy' && fps > 0) {
+    args.push('-g', `${Math.max(1, Math.round(fps * LIVE_KEYFRAME_SECONDS))}`)
+  }
   if (size.videoFilter) {
     args.push('-filter:v', size.videoFilter)
   }
@@ -234,6 +233,18 @@ export interface SrtpTarget {
   packetSize: number
 }
 
+/** The largest packet of a live view's video when the camera sets none (`packetSize`). */
+export const DEFAULT_VIDEO_PACKET_SIZE = 1316
+
+/**
+ * The largest packet of a live view's video: the camera's packetSize, or 1316, but never larger
+ * than the MTU HomeKit asked for, such as 1228 over IPv6 or 1200 for the Homebridge UI's live view.
+ */
+export function videoPacketSize(packetSize: number | undefined, mtu: number | undefined): number {
+  const size = packetSize || DEFAULT_VIDEO_PACKET_SIZE
+  return typeof mtu === 'number' && Number.isFinite(mtu) && mtu > 0 ? Math.min(size, Math.floor(mtu)) : size
+}
+
 /** The output for one of a live view's streams, placed after its encoder. */
 export function srtpOutput(target: SrtpTarget): Array<string> {
   return [
@@ -261,11 +272,42 @@ function returnInput(opus: boolean): Array<string> {
   return ['-protocol_whitelist', 'pipe,udp,rtp,file,crypto', '-f', 'sdp', '-c:a', opus ? 'libopus' : 'libfdk_aac', '-i', 'pipe:']
 }
 
-/** Talking from the Home app: the audio comes in as SRTP described by an SDP on stdin. */
-export function returnAudio(videoConfig: VideoConfig, opus: boolean): Array<string> {
+/**
+ * The voice of a viewer of a camera in HomeKit's newer form, as FFmpeg reads it: SRTP from this
+ * machine, Opus on payload type 110, described by {@link talkbackRtpSdp} on stdin. HAP-NodeJS hands
+ * the plugin each packet, and the plugin encrypts it with a key of the talker's and sends it on,
+ * so that FFmpeg drops whatever else is sent to its port. FFmpeg listens on 127.0.0.1 only, where
+ * it would take packets from the whole network otherwise; and it waits for them however long the
+ * viewer is quiet, where it would otherwise end after 10 seconds: a viewer sends only while it talks.
+ */
+export function talkbackRtpInput(): Array<string> {
+  return ['-protocol_whitelist', 'pipe,udp,rtp,crypto', '-listen_timeout', '-1', '-localaddr', '127.0.0.1', '-f', 'sdp', '-c:a', 'libopus', '-i', 'pipe:']
+}
+
+/**
+ * The description of the voice for {@link talkbackRtpInput}: SRTP to `port` on this machine, with
+ * `srtpKey`, the master key and salt in base64 (see modern/srtp.ts). Opus counts time at 48 kHz;
+ * one channel, as HomeKit sends it.
+ */
+export function talkbackRtpSdp(port: number, srtpKey: string): string {
+  return 'v=0\r\n'
+    + 'o=- 0 0 IN IP4 127.0.0.1\r\n'
+    + 's=Talk\r\n'
+    + 'c=IN IP4 127.0.0.1\r\n'
+    + 't=0 0\r\n'
+    + `m=audio ${port} RTP/AVP 110\r\n`
+    + 'a=rtpmap:110 opus/48000/1\r\n'
+    + `a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:${srtpKey}\r\n`
+}
+
+/**
+ * Talking from the Home app: the audio comes in as SRTP described by an SDP on stdin, or as `input`
+ * says, such as {@link talkbackRtpInput}.
+ */
+export function returnAudio(videoConfig: VideoConfig, opus: boolean, input: Array<string> = returnInput(opus)): Array<string> {
   return [
     '-hide_banner',
-    ...returnInput(opus),
+    ...input,
     ...splitArgs(videoConfig.returnAudioTarget),
     '-loglevel',
     `level${videoConfig.debugReturn ? '+verbose' : ''}`,
@@ -284,50 +326,52 @@ export function g711Output(codec: G711): Array<string> {
   return ['-c:a', `pcm_${law}`, '-ar', '8000', '-ac', '1', '-f', law, '-flush_packets', '1', 'pipe:1']
 }
 
-/** Talking from the Home app through a camera the plugin talks to itself: see {@link g711Output}. */
-export function returnTalkback(opus: boolean, codec: G711, debug?: boolean): Array<string> {
+/**
+ * Talking from the Home app through a camera the plugin talks to itself: see {@link g711Output}.
+ * The audio comes in as for {@link returnAudio}.
+ */
+export function returnTalkback(opus: boolean, codec: G711, debug?: boolean, input: Array<string> = returnInput(opus)): Array<string> {
   return [
     '-hide_banner',
     '-nostats',
     '-loglevel',
     `level${debug ? '+verbose' : ''}`,
-    ...returnInput(opus),
+    ...input,
     ...g711Output(codec),
   ]
 }
 
-/** Play Test Tone: how long the beep lasts, and its pitch. */
-export const TEST_TONE_SECONDS = 2
-export const TEST_TONE_HZ = 880
+/** Play Test Tone: the longest of its recordings, rounded up. */
+export const TEST_TONE_SECONDS = 3
 
 /**
- * Play Test Tone: a beep, in place of the Home app's voice, out through the same returnAudioTarget
- * as {@link returnAudio}. It plays at its own speed, as a voice would arrive, at the 16 kHz mono of
- * the talk-back stream.
+ * Play Test Tone: a recorded voice, in place of the Home app's, out through the same
+ * returnAudioTarget as {@link returnAudio}. It plays at its own speed, as a voice would arrive, at
+ * the 16 kHz mono of the talk-back stream, which the recording has.
  */
-export function testTone(videoConfig: VideoConfig): Array<string> {
+export function testTone(videoConfig: VideoConfig, recording: string): Array<string> {
   return [
     '-hide_banner',
     '-re',
     '-f',
-    'lavfi',
+    'wav',
     '-i',
-    `sine=frequency=${TEST_TONE_HZ}:sample_rate=16000:duration=${TEST_TONE_SECONDS}`,
+    recording,
     ...splitArgs(videoConfig.returnAudioTarget),
     '-loglevel',
     'level+warning',
   ]
 }
 
-/** Play Test Tone through a camera the plugin talks to itself: the beep, made at 8 kHz, in its G.711. */
-export function testToneG711(codec: G711): Array<string> {
+/** Play Test Tone through a camera the plugin talks to itself: the recorded voice, in its G.711. */
+export function testToneG711(codec: G711, recording: string): Array<string> {
   return [
     '-hide_banner',
     '-re',
     '-f',
-    'lavfi',
+    'wav',
     '-i',
-    `sine=frequency=${TEST_TONE_HZ}:sample_rate=8000:duration=${TEST_TONE_SECONDS}`,
+    recording,
     ...g711Output(codec),
     '-loglevel',
     'level+warning',
@@ -368,26 +412,20 @@ export function returnAudioSdp(session: ReturnAudioSession): string {
 }
 
 /**
- * Decides how to fetch the snapshot. A plain http(s) URL is downloaded directly, which is faster
- * and lighter than FFmpeg. FFmpeg still fetches it when it carries a user name and password,
- * since Node would send them in clear Basic authentication where FFmpeg answers Digest, and
- * when a filter must be applied to the snapshot.
+ * The camera's own snapshot address: `stillImageSource` when it is a plain http or https address,
+ * or FFmpeg's form of one that only reads one picture (see stillAddress.ts), which the plugin
+ * downloads itself, signing in as the camera asks (see snapshotDownload.ts).
  */
-export function snapshotSource(videoConfig: VideoConfig, snapFilter?: string): { url: string } | { ffmpegInput: string } {
-  const source = (videoConfig.stillImageSource || videoConfig.source!).trim()
-  if (!/^https?:\/\/\S+$/.test(source)) {
-    return { ffmpegInput: source }
-  }
-  let url: URL
-  try {
-    url = new URL(source)
-  } catch {
-    return { ffmpegInput: `-i ${source}` }
-  }
-  if (url.username || url.password || snapFilter) {
-    return { ffmpegInput: `-i ${source}` }
-  }
-  return { url: source }
+export function stillImageAddress(videoConfig: VideoConfig): string | undefined {
+  return stillAddress(videoConfig.stillImageSource)?.address
+}
+
+/**
+ * Where a snapshot comes from: the camera's own address, which Node downloads, with the form it is
+ * written in; or an FFmpeg input, `stillImageSource` in FFmpeg's form, or else the video, `source`.
+ */
+export function snapshotSource(videoConfig: VideoConfig): StillAddress | { ffmpegInput: string } {
+  return stillAddress(videoConfig.stillImageSource) ?? { ffmpegInput: (videoConfig.stillImageSource?.trim() || videoConfig.source!).trim() }
 }
 
 /** One JPEG from the source, on stdout. */
@@ -407,7 +445,142 @@ export function snapshot(input: string, snapFilter?: string): Array<string> {
   ]
 }
 
-/** A snapshot on stdin resized to stdout. */
+/**
+ * The filters for a snapshot taken from video the plugin already has, in one pass: the user's
+ * software filters, then the size HomeKit asked for.
+ */
+export function snapshotFilters(resolution: ResolutionInfo): string | undefined {
+  return [resolution.snapFilter, resolution.resizeFilter].filter(filter => !!filter).join(',') || undefined
+}
+
+/** The first picture of an MP4 on stdin, such as the prebuffer's newest keyframe, as a JPEG on stdout. */
+export function keyframeSnapshot(filter?: string): Array<string> {
+  // One decoder thread: FFmpeg would otherwise decode several frames to deliver one.
+  return [
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-threads',
+    '1',
+    '-f',
+    'mp4',
+    '-i',
+    'pipe:',
+    '-an',
+    '-frames:v',
+    '1',
+    ...(filter ? ['-filter:v', filter] : []),
+    '-f',
+    'image2',
+    '-',
+  ]
+}
+
+/**
+ * Where the snapshot feed reads the camera: `stillImageSource` when it is video, as for every
+ * snapshot, or else the small stream, `subSource`, or else `source`. A camera whose own snapshot
+ * address is a plain `stillImageSource` feeds from its video, for while that address fails; the
+ * snapshot service does the same for one in FFmpeg's form. Undefined when there is nothing to feed
+ * from: a still image over HTTP in FFmpeg's form, which each snapshot fetches in one quick request,
+ * or an input without -i, which a videoProcessor script picks itself.
+ */
+export function snapshotFeedInput(videoConfig: VideoConfig): string | undefined {
+  const given = videoConfig.stillImageSource?.trim()
+  const still = given && PLAIN_ADDRESS.test(given) ? undefined : given
+  if (still && /(?:^|\s)https?:\/\//i.test(still)) {
+    return undefined
+  }
+  const input = still || videoConfig.subSource?.trim() || videoConfig.source?.trim()
+  return input && splitArgs(input).includes('-i') ? input : undefined
+}
+
+/**
+ * The snapshot feed: each keyframe of the input as a JPEG on stdout, and nothing else decoded.
+ * `passthrough` is the option that writes each decoded picture once: `-vsync` for an FFmpeg older
+ * than 5.1, which has no `-fps_mode`.
+ */
+export function snapshotFeed(input: string, filter?: string, passthrough: '-fps_mode' | '-vsync' = '-fps_mode'): Array<string> {
+  return [
+    // Only the keyframes are decoded, as for FFmpeg motion detection, on one thread.
+    ...withInputOptions(splitArgs(input), ['-skip_frame', 'nokey', '-threads', '1']),
+    '-hide_banner',
+    '-nostats',
+    '-loglevel',
+    'error',
+    '-an',
+    '-sn',
+    '-dn',
+    ...(filter ? ['-filter:v', filter] : []),
+    // One JPEG for each keyframe, instead of each repeated at the stream's frame rate.
+    passthrough,
+    'passthrough',
+    '-f',
+    'image2pipe',
+    '-c:v',
+    'mjpeg',
+    'pipe:1',
+  ]
+}
+
+/** The bitrate of a tier's sound in HomeKit's newer camera form, in kbit/s: Opus, one channel. */
+export const TIER_SOUND_KBPS = 24
+
+/**
+ * libopus's complexity for a tier's sound, of 0 to 10. With the FFmpeg that comes with the plugin,
+ * a minute of mono sound at TIER_SOUND_KBPS, low delay, took 0.62 s of CPU at the default 10, 0.56 s
+ * at 5 and 0.20 s at 4, on every tier with sound for as long as it runs.
+ */
+export const TIER_OPUS_COMPLEXITY = 4
+
+/** One tier of HomeKit's newer camera form, made from the camera's own H.265, passed through. */
+export interface CopyTierRequest {
+  /** The camera's stream, as the config writes it. */
+  input: string
+  /** The video and the sound to take from it, as `mapvideo` and `mapaudio` say; the first of each without. */
+  mapvideo?: string
+  mapaudio?: string
+  /** The stream's frame rate, which sets how long each fragment is. */
+  fps: number
+  /** Whether the tier carries the camera's sound, which is encoded to Opus. */
+  sound: boolean
+  debug?: boolean
+}
+
+/**
+ * The output part of every tier's stream: fragmented MP4 on stdout, a fragment for each frame,
+ * each stating when it was written, which for a live camera is when its pictures were taken.
+ */
+export function tierOutput(fps: number): Array<string> {
+  return ['-f', 'mp4', '-movflags', 'empty_moov+default_base_moof', '-frag_duration', `${Math.max(1, Math.floor(1_000_000 / fps))}`, '-write_prft', 'wallclock', 'pipe:1']
+}
+
+/** A tier passed through from the camera: its H.265 as it is, and its sound as Opus, or none. */
+export function copyTier(request: CopyTierRequest): Array<string> {
+  return [
+    ...splitArgs(request.input),
+    '-hide_banner',
+    '-nostats',
+    '-loglevel',
+    `level${request.debug ? '+verbose' : ''}`,
+    '-map',
+    request.mapvideo || '0:v:0',
+    '-codec:v',
+    'copy',
+    // Without mapaudio, a camera that sends no sound gives a tier without it, which HomeKit takes.
+    ...(request.sound
+      // libopus has taken its complexity as -compression_level since well before FFmpeg 4.4.
+      ? ['-map', request.mapaudio || '0:a:0?', '-codec:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20', '-compression_level', `${TIER_OPUS_COMPLEXITY}`, '-ar', '48000', '-ac', '1', '-b:a', `${TIER_SOUND_KBPS * 1000}`]
+      : ['-an']),
+    '-sn',
+    '-dn',
+    ...tierOutput(request.fps),
+  ]
+}
+
+/**
+ * A snapshot on stdin resized to stdout. The camera's own snapshot goes through it only for
+ * `videoFilter`, with the filters and the size in one pass.
+ */
 export function resizeSnapshot(resizeFilter?: string): Array<string> {
   return ['-i', 'pipe:', '-frames:v', '1', ...(resizeFilter ? ['-filter:v', resizeFilter] : []), '-f', 'image2', '-']
 }

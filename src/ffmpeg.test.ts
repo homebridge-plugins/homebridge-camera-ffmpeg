@@ -67,6 +67,15 @@ describe('ffmpegProcess', () => {
     expect(delegate.controller.forceStopStreamingSession).toHaveBeenCalledWith('session-1')
   })
 
+  it('tells once that the video arrives broken', () => {
+    delegate.onBrokenVideo = vi.fn()
+    new FfmpegProcess('Camera', 'session-1', 'ffmpeg', ['-i', 'rtsp://camera'], log, false, delegate, vi.fn())
+    fake.stderr.write('[h264 @ 0x1] [error] no frame!\n')
+    expect(delegate.onBrokenVideo).not.toHaveBeenCalled()
+    fake.stderr.write('[h264 @ 0x1] [error] error while decoding MB 5 20, bytestream -5\n[h264 @ 0x1] [error] concealing 40 DC, 40 AC, 40 MV errors in P frame\n')
+    expect(delegate.onBrokenVideo).toHaveBeenCalledTimes(1)
+  })
+
   it('reports the failure to HomeKit when FFmpeg exits before the stream starts', () => {
     const callback = vi.fn()
     new FfmpegProcess('Camera', 'session-1', 'ffmpeg', ['-i', 'rtsp://camera'], log, false, delegate, callback)

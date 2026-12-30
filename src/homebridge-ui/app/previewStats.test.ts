@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 import { parseStreamReport } from '../../ffmpeg/probe.js'
-import { statRows } from './previewStats.js'
+import { copiedBitrate, statRows } from './previewStats.js'
 
 function report(name: string): PreviewStats['report'] {
   return parseStreamReport(readFileSync(new URL(`../../ffmpeg/fixtures/${name}`, import.meta.url), 'utf8'))
@@ -79,5 +79,22 @@ describe('the preview\'s figures', () => {
     const mulaw = table(statRows({ stats: { report: report('camera-hevc-mulaw.stderr.txt'), dropped: 0, sent: 0 }, mode: 'camera' }))
     expect(mulaw['Input sound']).toBe('G.711 µ-law · 8 kHz · mono')
     expect(mulaw.Input).toBe('H.265 Main · 1280 × 720 · 15 fps')
+  })
+})
+
+describe('the bitrate of a stream the preview passes through', () => {
+  it('is FFmpeg\'s rate for the copied video once it has had a few seconds, in whole kbit/s', () => {
+    const at = (outTimeUs: number, bitrate = 2873.2): number | undefined =>
+      copiedBitrate({ report: report('camera-h264-opus.stderr.txt'), progress: { bitrate, outTimeUs, continuing: true }, dropped: 0, sent: 1 })
+    expect(at(2_000_000)).toBeUndefined()
+    expect(at(6_000_000)).toBe(2874)
+    expect(at(6_000_000, 0)).toBeUndefined()
+  })
+
+  it('is not known while the video is converted, or before FFmpeg says', () => {
+    const converted: PreviewStats = { report: report('homekit-h264-aac.stderr.txt'), progress: { bitrate: 301.4, outTimeUs: 8_000_000, continuing: true }, dropped: 0, sent: 1 }
+    expect(copiedBitrate(converted)).toBeUndefined()
+    expect(copiedBitrate({ progress: { bitrate: 301.4, outTimeUs: 8_000_000, continuing: true }, dropped: 0, sent: 1 })).toBeUndefined()
+    expect(copiedBitrate(undefined)).toBeUndefined()
   })
 })

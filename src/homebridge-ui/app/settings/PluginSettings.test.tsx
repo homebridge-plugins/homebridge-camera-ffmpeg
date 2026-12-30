@@ -32,7 +32,7 @@ describe('plugin Settings', () => {
   it('opens from the list and from a camera, and changes nothing by being opened', async () => {
     await open([{ platform: 'Camera-ffmpeg', cameras: [CAMERA] }])
     expect(page.root.querySelector('h5')?.textContent).toBe(t.title)
-    expect(page.root.textContent).toContain(t.mainBridge)
+    expect(page.root.textContent).toContain(t.mainBridge + t.mainBridgeHint)
     await page.open('Front Door')
     await page.click(page.root.querySelector<HTMLElement>(`[aria-label="${text.pluginSettings}"]`)!)
     expect(page.root.querySelector('h5')?.textContent).toBe(t.title)
@@ -40,10 +40,18 @@ describe('plugin Settings', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
+  it('offers a name for a child bridge that has none', async () => {
+    await open([{ platform: 'Camera-ffmpeg', cameras: [CAMERA], _bridge: { username: '0E:11:22:33:44:55' } }])
+    expect(page.root.textContent).toContain(t.childBridgeUnnamed)
+    await page.click(page.button(t.nameChildBridge('Camera FFmpeg'))!)
+    expect(block().name).toBe('Camera FFmpeg')
+    expect(page.root.textContent).not.toContain(t.childBridgeUnnamed)
+  })
+
   it('leaves a block saved by the classic form as it is, every switch written', async () => {
     const saved = { name: 'Camera FFmpeg', porthttp: 8080, localhttp: false, mqtt: '127.0.0.1', tlsmqtt: false, cameras: [{ ...CAMERA, onvif: { events: false } }], platform: 'Camera-ffmpeg', _bridge: { username: '0E:11:22:33:44:55', port: 51999 } }
     await open([saved])
-    expect(page.root.textContent).toContain(t.childBridge)
+    expect(page.root.textContent).toContain(t.childBridge + t.childBridgeHint)
     expect(switchFor(t.httpSwitch).checked).toBe(true)
     expect(switchFor(t.localOnly).checked).toBe(false)
     await page.click(switchFor(t.localOnly))
@@ -142,13 +150,13 @@ describe('plugin Settings', () => {
         const typed = (body as { path: string }).path
         return typed === '/opt/missing'
           ? { ok: false, path: typed, bundled: false }
-          : { ok: true, path: typed || '/plugin/ffmpeg', bundled: typed === '', version: typed ? 'n7.1' : '8.0-homebridge-darwin-arm64', encoders: typed ? ['libx264', 'h264_vaapi'] : ['libfdk_aac', 'libopus', 'h264_videotoolbox'] }
+          : { ok: true, path: typed || '/plugin/ffmpeg', bundled: typed === '', version: typed ? 'n7.1' : '8.0-homebridge-darwin-arm64', encoders: typed ? ['libx264', 'h264_vaapi'] : ['libfdk_aac', 'libopus', 'libx264', 'h264_videotoolbox', 'libx265', 'hevc_videotoolbox'] }
       })
     })
     await page.click(page.button(text.pluginSettings)!)
     await settle()
     const info = (): string => page.root.querySelector('.cf-ffmpeg-info')?.textContent ?? ''
-    expect(info()).toBe(`FFmpeg 8.0AAC-ELD${t.hasEncoder}Opus${t.hasEncoder}VideoToolbox${t.hasEncoder}`)
+    expect(info()).toBe(`FFmpeg 8.0AAC-ELD${t.hasEncoder}Opus${t.hasEncoder}VideoToolbox${t.hasEncoder}H.265 (VideoToolbox, libx265)${t.hasEncoder}`)
     await page.click(switchFor(t.otherFfmpeg))
     await settle()
     expect(asked).toEqual([{ path: '' }])
@@ -157,7 +165,7 @@ describe('plugin Settings', () => {
     expect(info()).toBe(t.ffmpegChecking)
     await settle()
     expect(asked).toEqual([{ path: '' }, { path: '/opt/ffmpeg/bin/ffmpeg' }])
-    expect(info()).toBe(`FFmpeg 7.1AAC-ELD${t.lacksEncoder}Opus${t.lacksEncoder}VAAPI${t.hasEncoder}`)
+    expect(info()).toBe(`FFmpeg 7.1AAC-ELD${t.lacksEncoder}Opus${t.lacksEncoder}VAAPI${t.hasEncoder}H.265${t.lacksEncoder}`)
     await page.type(page.field(t.labels.ffmpegPath), '/opt/missing')
     await settle()
     expect(info()).toBe(t.ffmpegMissing('/opt/missing'))

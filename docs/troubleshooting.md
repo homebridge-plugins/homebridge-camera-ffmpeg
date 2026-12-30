@@ -20,10 +20,23 @@ Since 4.3.0, when a live view fails, the log shows FFmpeg's first error messages
 
 - `401 Unauthorized`: the user name or password in `source` is wrong. Characters such as `@`, `:` or `#` in the password must be URL-encoded, for example `%40` for `@`.
 - `Connection refused` or `Connection timed out`: wrong address or port, or the camera does not allow that many connections at once.
-- `Unknown encoder 'libfdk_aac'`: the FFmpeg in use has no AAC-ELD encoder. Use the FFmpeg that comes with the plugin, or set `acodec` to `libopus`.
+- `Unknown encoder 'libfdk_aac'`: the FFmpeg in use has no AAC-ELD encoder. Use [the FFmpeg that comes with the plugin](#the-log-says-the-ffmpeg-that-comes-with-the-plugin-is-not-installed), or set `acodec` to `libopus`.
 - `Unknown input format: 'alsa'`: see [audio from a USB microphone]({{ site.baseurl }}/configuration/#audio-from-a-usb-microphone-or-webcam).
 
 To test a source outside Homebridge, run FFmpeg with it, for example `ffmpeg -rtsp_transport tcp -i rtsp://user:password@camera/stream -t 10 -f null -`.
+
+### The log says the FFmpeg that comes with the plugin is not installed
+
+The plugin comes with its own FFmpeg, from the ffmpeg-for-homebridge package, with the AAC-ELD encoder (libfdk_aac) that live audio uses by default. An install script downloads it when the plugin is installed. npm 12 and later skip install scripts unless they are allowed. Without it, the plugin uses the `ffmpeg` on the PATH, if there is one, and says at start-up:
+
+> The FFmpeg that comes with the plugin (ffmpeg-for-homebridge) is not installed, so the ffmpeg on the PATH is used, which may lack the AAC-ELD encoder (libfdk_aac) that live audio uses by default. An install script downloads it, which npm 12 and later skip unless it is allowed: add "allowScripts": { "ffmpeg-for-homebridge": true } to the package.json in the Homebridge storage folder, then reinstall the plugin.
+
+To install it:
+
+1. Add `"allowScripts": { "ffmpeg-for-homebridge": true }` to the `package.json` in the Homebridge storage folder, the folder that holds `config.json`, beside its `"dependencies"`.
+2. Reinstall the plugin.
+
+Since 4.5.0 the plugin declares that script in its own `package.json`. The Homebridge UI allows the scripts a plugin declares when it installs the plugin globally; when it installs plugins into the storage folder, as on most Homebridge servers and in Docker, it names them in a warning instead, and step 1 is still needed, as it is for `hb-service add`, which installs into that folder too. A global install from a terminal takes the permission on the command line instead: `npm install -g --allow-scripts=ffmpeg-for-homebridge @homebridge-plugins/homebridge-camera-ffmpeg`. Reinstalling also helps when the download itself failed. To use another FFmpeg instead, turn on Use a different FFmpeg in Plugin Settings (`videoProcessor`); the line is then not logged.
 
 ### Live view works on the iPhone but not on an Apple TV, iPad or Mac, or stays black
 
@@ -39,7 +52,13 @@ To test a source outside Homebridge, run FFmpeg with it, for example `ffmpeg -rt
 
 ### Snapshots are slow or old
 
-Set `stillImageSource` to the camera's snapshot URL, such as `http://camera/snapshot.jpg`. The plugin downloads such an image directly, which is faster than taking a frame from the video stream.
+Set `stillImageSource` to the camera's snapshot URL, such as `http://camera/snapshot.jpg`, with the user name and password in it if the camera asks for them. The plugin downloads such an image directly and asks it first, which is faster than taking a frame from the video stream and starts no FFmpeg. A camera linked to ONVIF does this by itself with the picture address it gives there, once a picture came from it. **TEST SNAPSHOT** on the Snapshots tab of the settings page shows where the picture comes from and how long it takes.
+
+When the log says that Still Image Source answers with a web page or an MJPEG video stream, not a JPEG, the URL is not the camera's snapshot: it asks for a sign-in on a page of its own, or sends video. When it says that it answers with a JPEG that is not whole, the picture was cut off or is not a JPEG past its first bytes, whatever the camera labelled it. FFmpeg then fetches it, as before 4.5.0. When it says that Still Image Source gave Node.js no picture, with why in brackets, such as an HTTP status, the address is in FFmpeg's form, such as `-i http://…`, and FFmpeg fetches it as written from then on, as before 4.5.0, until Homebridge restarts. Look in the camera's manual for its snapshot address, often with `snapshot`, `snap` or `picture` in it, or leave `stillImageSource` empty on a camera linked to ONVIF. When the log says the camera's certificate could not be verified, use its `http://` address, if it has one: Node.js checks certificates, so FFmpeg fetches an `https://` address with a certificate the camera made itself. When the log warns that the snapshot address now has a certificate Node.js does not trust where it was trusted before, the camera's certificate changed, or something else answers at its address: snapshots come from the video, and the plugin tries the address again, less often, until Homebridge restarts and takes it as new.
+
+The log warns when a snapshot takes 5 seconds or more, at most once every 5 minutes for each camera; turn on `debug` for the camera to see the time of each.
+
+The Homebridge UI's camera tiles get their snapshots from a feed of the camera's keyframes, or from the prebuffer, once they have asked a couple of times; see [Watching in the Homebridge UI]({{ site.baseurl }}/configuration/#watching-in-the-homebridge-ui). With `debug`, the log says where each snapshot came from.
 
 ### The settings page
 
@@ -68,7 +87,7 @@ A notice that you are seeing a compatibility view is not an error: the browser c
 
 #### When a test button fails
 
-SEND TEST MOTION, RING TEST DOORBELL and SEND TO HOMEKIT reach the running plugin with the saved config:
+SEND TEST MOTION and RING TEST DOORBELL reach the running plugin with the saved config:
 
 - "Turn on Events over HTTP in Plugin Settings, save and restart to test from here." The plugin has neither its HTTP server nor an MQTT broker the page can use.
 - "Save and restart Homebridge first. The running plugin does not know this camera yet." The camera is new, or was renamed, since Homebridge started.
@@ -95,6 +114,8 @@ PLAY TEST TONE, through a camera speaker the plugin talks to itself:
 #### When talking back fails during a live view
 
 The log says so in one line, with the camera's name and the kind of failure, and the live view goes on without talking back: `unreachable` (nothing answered, or the connection broke), `timeout` (the camera did not answer in time), `auth` (the camera refused the user name or password) or `unsupported` (the camera does not take talking back this way, as for the test tone above). A TP-Link camera that drops the connection is connected again, and the log says so once. Only one viewer talks at a time; a second live view at the same time has no microphone. Turn on Log FFmpeg output for talk-back (`debugReturn`) on the Advanced tab to see each step.
+
+In the standard form, the FFmpeg that takes a viewer's voice, for `returnAudioTarget` or `talkback`, stops when HomeKit sends it no sound for a while: about 20 seconds after it starts when none has come yet, and about 10 seconds after the last sound. That is FFmpeg's own default for RTP described by SDP, the same from FFmpeg 4.4 to 9.1. The log then says "Talking back stopped for this stream; the video goes on", and talking back stays off until the next live view. In HomeKit's newer form there is no such limit: the FFmpeg of a viewer's voice runs until that viewer lets the speaker go.
 
 TEST CONNECTION, for the MQTT broker:
 

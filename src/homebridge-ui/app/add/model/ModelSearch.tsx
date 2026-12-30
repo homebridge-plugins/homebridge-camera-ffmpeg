@@ -9,6 +9,7 @@ import { isPattern } from '../../catalog/expand.js'
 import { useCatalog } from '../../catalog/load.js'
 import { searchCatalog } from '../../catalog/search.js'
 import { Icon } from '../../icons.js'
+import { openLong } from '../../openLong.js'
 import { modelText as t } from '../../strings.js'
 import { protocolOf } from './model.js'
 
@@ -143,7 +144,7 @@ export function ModelSearch({ query, onQuery, onChoose, onManual }: {
         />
       </div>
       {catalog === 'loading' && query.trim() !== '' && <div class="cf-muted" role="status">{t.loading}</div>}
-      {catalog === 'failed' && <div class="cf-info-line cf-warning-line" role="alert">{t.loadFailed}</div>}
+      {catalog === 'failed' && <div class="cf-info-line cf-warning-line" role="alert">{openLong() ? t.loadFailedLong : t.loadFailed}</div>}
       {loaded && !result && (
         <div class="cf-model-brands" role="group" aria-label={t.brands}>
           {brandsOf(loaded).map(template => (

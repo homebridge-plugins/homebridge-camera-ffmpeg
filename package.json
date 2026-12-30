@@ -2,7 +2,7 @@
   "name": "@homebridge-plugins/homebridge-camera-ffmpeg",
   "displayName": "Homebridge Camera FFmpeg",
   "type": "module",
-  "version": "4.4.0",
+  "version": "4.5.0",
   "description": "Homebridge Plugin Providing FFmpeg-based Camera Support",
   "author": {
     "name": "Khaos Tian"
@@ -96,17 +96,22 @@
     "pick-port": "^2.2.1",
     "re2js": "^2.11.0"
   },
+  "allowScripts": {
+    "ffmpeg-for-homebridge": true
+  },
   "devDependencies": {
     "@antfu/eslint-config": "^10.0.0",
+    "@homebridge/hap-nodejs": "^2.4.0",
     "@preact/signals": "^2.12.0",
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
     "ajv": "^8.20.0",
     "eslint": "^10.17.0",
     "eslint-plugin-format": "^2.0.1",
+    "hap-nodejs-2.3": "npm:@homebridge/hap-nodejs@2.3.1",
     "happy-dom": "^21.0.4",
-    "homebridge": "^2.5.1",
-    "homebridge-config-ui-x": "5.30.2",
+    "homebridge": "^2.6.0",
+    "homebridge-config-ui-x": "5.31.0",
     "libavjs-webcodecs-polyfill": "0.5.5",
     "mqtt-packet": "^9.0.2",
     "nodemon": "^3.1.14",

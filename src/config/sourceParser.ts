@@ -211,3 +211,15 @@ export function withTransport<T extends SourceFields>(fields: T, transport: stri
   inputOptions.splice(Math.max(place, 0), 0, [TRANSPORT, transport])
   return { ...fields, inputOptions }
 }
+
+/** How many recordings and live views have to arrive broken before the plugin suggests TCP. */
+export const BROKEN_RUNS = 3
+
+/**
+ * Whether a camera whose video arrives broken may do better over TCP: its RTSP stream comes over
+ * UDP, FFmpeg's first choice, where a lost packet is not sent again.
+ */
+export function tcpMayHelp(source: unknown): boolean {
+  const { fields } = parseSource(source)
+  return fields?.kind === 'url' && /^rtsp:/i.test(sourceAddress(fields, false)) && [undefined, 'udp'].includes(transportOf(fields))
+}

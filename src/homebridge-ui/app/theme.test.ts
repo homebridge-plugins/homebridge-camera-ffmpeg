@@ -160,14 +160,14 @@ describe('the theme\'s colours', () => {
   })
 })
 
-describe('the blue Bootstrap brings', () => {
-  // Read from disk: the page's style sheet is not loaded here.
-  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'app.css'), 'utf8')
-  const rule = (selector: string): string => {
-    const at = css.indexOf(`${selector} {`)
-    return at === -1 ? '' : css.slice(at, css.indexOf('}', at))
-  }
+// Read from disk: the page's style sheet is not loaded here.
+const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'app.css'), 'utf8')
+function rule(selector: string): string {
+  const at = css.indexOf(`${selector} {`)
+  return at === -1 ? '' : css.slice(at, css.indexOf('}', at))
+}
 
+describe('the blue Bootstrap brings', () => {
   it('gives way to the theme on checked and focused controls, and on the browser\'s own', () => {
     expect(rule('.cf-app .form-check-input[type="checkbox"]:indeterminate')).toContain('background-color: var(--cf-accent)')
     expect(css).toMatch(/\.cf-app \.form-check-input:checked,\s*\.cf-app \.form-check-input\[type="checkbox"\]:indeterminate \{/)
@@ -186,5 +186,12 @@ describe('the blue Bootstrap brings', () => {
 
   it('is written nowhere in the page\'s own styles', () => {
     expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/#0d6efd|#86b7fe|13,\s*110,\s*253|49,\s*132,\s*253/i)
+  })
+})
+
+describe('a line of information', () => {
+  it('keeps only the label of a result on one line: a sentence wraps, also on a phone', () => {
+    expect(rule('.cf-info-line:has(> .cf-result) > span:first-child')).toContain('flex-shrink: 0')
+    expect([...css.matchAll(/([^{}]*\.cf-info-line[^{}]*)\{[^}]*flex-shrink: 0/g)].map(match => match[1]!.trim())).toHaveLength(1)
   })
 })

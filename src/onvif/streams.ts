@@ -50,27 +50,104 @@ function hostOf(address: string): string | undefined {
   }
 }
 
+/** A host as two readers can compare it: without IPv6 brackets, in lowercase. */
+function bareHost(host: string): string {
+  return host.replace(/^\[|\]$/g, '').toLowerCase()
+}
+
+/**
+ * Whether readers of an address may disagree on where its host ends: it has a backslash, which the
+ * WHATWG parser takes as a slash in http and FFmpeg and the plugin's own readers do not, whitespace
+ * or a control character.
+ */
+function ambiguous(uri: string): boolean {
+  if (/[\\\s]/.test(uri)) {
+    return true
+  }
+  for (let index = 0; index < uri.length; index++) {
+    const code = uri.charCodeAt(index)
+    if (code < 0x20 || code === 0x7F) {
+      return true
+    }
+  }
+  return false
+}
+
 /**
  * The address a camera gave, at the host it was reached at. A camera behind NAT, or one that does
  * not know its own address, gives a host that cannot be reached; `given` keeps the one it gave.
+ *
+ * Fails closed: undefined for an address with a backslash, whitespace or a control character,
+ * one the WHATWG parser or the page's own reader cannot read, one they read as naming different
+ * hosts, and for a device address with no host. The host comes from one parsed URL, and the text
+ * written with the reached host in place, kept in the page's own form so that the addresses the
+ * page wrote before still match, must read as that host to both again.
  */
-export function atReachedHost(uri: string, deviceAddress: string): { uri: string, given?: string } {
-  const reached = hostOf(deviceAddress)
+export function atReachedHost(uri: string, deviceAddress: string): { uri: string, given?: string } | undefined {
+  if (ambiguous(uri)) {
+    return undefined
+  }
   let url: URL
+  const reached = hostOf(deviceAddress)
   try {
     url = new URL(uri)
   } catch {
-    return { uri }
+    return undefined
   }
-  if (!reached || url.hostname === reached) {
+  const fields = parseSource(`-i ${uri}`).fields
+  if (!reached || fields?.kind !== 'url' || bareHost(fields.host) !== bareHost(url.hostname)) {
+    return undefined
+  }
+  if (bareHost(url.hostname) === bareHost(reached)) {
     return { uri }
   }
   const given = url.hostname
-  const fields = parseSource(`-i ${uri}`).fields
-  if (fields?.kind !== 'url') {
-    return { uri }
+  url.hostname = reached
+  if (bareHost(url.hostname) !== bareHost(reached)) {
+    return undefined
   }
-  return { uri: serializeSource({ ...fields, host: reached.includes(':') ? `[${reached}]` : reached }).replace(/^-i /, ''), given }
+  // The WHATWG parser keeps the brackets of an IPv6 host, as the page's form of an address does.
+  const rewritten = serializeSource({ ...fields, host: url.hostname }).replace(/^-i /, '')
+  const again = parseSource(`-i ${rewritten}`).fields
+  let check: URL
+  try {
+    check = new URL(rewritten)
+  } catch {
+    return undefined
+  }
+  if (again?.kind !== 'url' || bareHost(again.host) !== bareHost(reached) || bareHost(check.hostname) !== bareHost(reached)) {
+    return undefined
+  }
+  return { uri: rewritten, given }
+}
+
+/**
+ * The snapshot address a camera gives through ONVIF, as the plugin downloads it and signs in to it
+ * with the camera's ONVIF user name and password: http or https only, at the host the camera was
+ * reached at (see {@link atReachedHost}), without user info or a fragment, as one URL writes it.
+ * Undefined for any other: it is not used, never passed on as it came.
+ */
+export function pinnedSnapshotAddress(uri: string, deviceAddress: string): string | undefined {
+  const pinned = atReachedHost(uri, deviceAddress)
+  if (!pinned) {
+    return undefined
+  }
+  let url: URL
+  try {
+    url = new URL(pinned.uri)
+  } catch {
+    return undefined
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return undefined
+  }
+  url.username = ''
+  url.password = ''
+  url.hash = ''
+  const reached = hostOf(deviceAddress)
+  // Whatever reads it, its authority is the host and port alone.
+  const authority = /^https?:\/\/([^/?#]*)/i.exec(url.href)?.[1]
+  return reached && bareHost(url.hostname) === bareHost(reached) && authority !== undefined && !authority.includes('@') ? url.href : undefined
 }
 
 function asFields(uri: string): UrlSource | undefined {
@@ -97,12 +174,17 @@ export function streamSource(uri: string, username?: string, password?: string):
 }
 
 /**
- * The camera's snapshot address as stillImageSource. One that needs a password goes through
- * FFmpeg, which answers HTTP Digest as most cameras ask; the plugin's own download sends Basic
- * only. One without a password is downloaded directly, which is faster.
+ * The camera's snapshot address as stillImageSource: plain, without a user name or password. The
+ * plugin downloads it itself and, from 4.5.0, signs in with the camera's ONVIF user name and
+ * password when the camera asks, with Digest or Basic, since the address is on the camera's host.
  */
-export function snapshotSource(uri: string, username?: string, password?: string): string {
-  return username ? `-i ${withCredentials(uri, username, password)}` : uri
+export function snapshotSource(uri: string): string {
+  return withoutUserInfo(uri)
+}
+
+/** An address without the user name and password a camera may have put in it. */
+export function withoutUserInfo(uri: string): string {
+  return uri.replace(/^([a-z][\w+.-]*:\/\/)[^/?#]*@/i, '$1')
 }
 
 /** Whether a topic list offers motion, as the usual RuleEngine/CellMotionDetector/Motion. */
@@ -122,10 +204,11 @@ export interface OnvifChoice {
   username?: string
   password?: string
   deviceId?: string
-  device: OnvifDeviceInfo
   main: { profile: string, uri: string }
   small?: { profile: string, uri: string }
   snapshot?: string
+  /** Snapshots from the video, not the snapshot address the camera gives: the box left unticked. */
+  ignoreSnapshot?: boolean
   sound: boolean
   motion: boolean
   doorbell: boolean
@@ -137,21 +220,18 @@ export interface OnvifChoice {
 /**
  * The camera for the draft. Only what the user chose or the camera said is written; settings left
  * at the plugin's defaults get no key. Its stream is a plain FFmpeg source; the onvif block is
- * extra, so an older plugin still streams it.
+ * extra, so an older plugin still streams it. The camera's manufacturer, model, serial number and
+ * firmware are not written: left empty, they follow what the camera reports (see cameraDetails.ts).
  */
 export function onvifCamera(choice: OnvifChoice): Record<string, unknown> {
-  const identity = (['manufacturer', 'model', 'serialNumber', 'firmwareRevision'] as const)
-    .map(key => [key, key === 'firmwareRevision' ? choice.device.firmwareVersion : choice.device[key]] as const)
-    .filter(([, value]) => value !== '')
   return {
     name: choice.name.trim(),
-    ...Object.fromEntries(identity),
     ...(choice.motion && { motion: true }),
     ...(choice.doorbell && { doorbell: true }),
     videoConfig: {
       source: streamSource(choice.main.uri, choice.username, choice.password),
       ...(choice.small && { subSource: streamSource(choice.small.uri, choice.username, choice.password) }),
-      ...(choice.snapshot && { stillImageSource: snapshotSource(choice.snapshot, choice.username, choice.password) }),
+      ...(choice.snapshot && { stillImageSource: snapshotSource(choice.snapshot) }),
       ...(choice.sound && { audio: true }),
       ...(choice.recording && { recording: true }),
     },
@@ -161,6 +241,7 @@ export function onvifCamera(choice: OnvifChoice): Record<string, unknown> {
       ...(choice.deviceId && { deviceId: choice.deviceId }),
       profile: choice.main.profile,
       ...(choice.small && { subProfile: choice.small.profile }),
+      ...(choice.ignoreSnapshot && { ignoreSnapshot: true }),
       ...(choice.events && { events: true }),
     },
   }

@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { blockOf, CONTROLS, PLUGIN_CONTROLS, speakerOf, unknownSettings, useBuiltInTalkback } from './controls.js'
+import { parseEncoders } from '../ffmpeg/probe.js'
+import { blockOf, childBridgeUnnamed, CONTROLS, hevcEncoders, PLUGIN_CONTROLS, speakerOf, unknownSettings, useBuiltInTalkback } from './controls.js'
 import { controlCameras as cameras, controlBlocks } from './controls.test.helper.js'
 import { changes } from './diff.js'
 import { cameraList, exportConfig, loadConfig, NEW_BLOCK } from './patch.js'
@@ -119,11 +120,54 @@ describe('the plugin\'s own settings, over the block of every shared config and 
     expect(blockOf(PLUGIN_CONTROLS['settings.http'].write(draft, 0, true))).toEqual({ platform: 'Camera-ffmpeg', cameras: [], porthttp: 8080 })
   })
 
+  it('writes the default name for a child bridge that has none, as Homebridge would take the package\'s', () => {
+    const block = { platform: 'Camera-ffmpeg', cameras: [], _bridge: { username: '0E:11:22:33:44:55' } }
+    expect(childBridgeUnnamed(block)).toBe(true)
+    expect(blockOf(PLUGIN_CONTROLS['settings.name'].write(loadConfig([block]), 0, 'Camera FFmpeg'))).toEqual({ ...block, name: 'Camera FFmpeg' })
+    for (const named of [{ ...block, name: 'Cameras' }, { ...block, _bridge: { name: 'Cameras' } }, { platform: 'Camera-ffmpeg', cameras: [] }]) {
+      expect(childBridgeUnnamed(named)).toBe(false)
+    }
+  })
+
   it('leaves the block of a fresh install unwritten when the change is undone', () => {
     const fresh = loadConfig([])
     const named = PLUGIN_CONTROLS['settings.name'].write(fresh, 0, 'Cameras')
     expect(exportConfig(named)).toEqual([{ name: 'Cameras', cameras: [] }])
     expect(exportConfig(PLUGIN_CONTROLS['settings.name'].write(named, 0, ''))).toEqual([])
+  })
+})
+
+describe('the HomeKit camera type', () => {
+  const draftOf = (camera: Record<string, unknown>): ReturnType<typeof loadConfig> => loadConfig([{ platform: 'Camera-ffmpeg', cameras: [camera] }])
+  const control = CONTROLS['recording.homekitForm']
+
+  it('is the standard one unless the camera says modern, and writes no key for it', () => {
+    const plain = draftOf({ name: 'A', videoConfig: { source: '-i x' } })
+    expect(control.read(cameraList(plain)[0]!)).toBe('legacy')
+    const modern = control.write(plain, 0, 'modern')
+    expect(cameraList(modern)[0]).toEqual({ name: 'A', videoConfig: { source: '-i x' }, homekitForm: 'modern' })
+    expect(control.read(cameraList(modern)[0]!)).toBe('modern')
+    expect(cameraList(control.write(modern, 0, 'legacy'))[0]).toEqual({ name: 'A', videoConfig: { source: '-i x' } })
+  })
+
+  it('keeps a value the plugin does not know as it was found', () => {
+    for (const value of ['auto', 'Modern', 1, null]) {
+      const camera = cameraList(draftOf({ name: 'A', homekitForm: value }))[0]!
+      expect(control.usable(camera), String(value)).toBe(false)
+      expect(control.read(camera), String(value)).toBe('legacy')
+    }
+    expect(control.usable(cameraList(draftOf({ name: 'A', homekitForm: 'legacy' }))[0]!)).toBe(true)
+  })
+
+  it('writes the tiers as a whole, none as no key, and keeps a value that is no list as it was found', () => {
+    const tiers = CONTROLS['recording.tiers']
+    const plain = draftOf({ name: 'A', videoConfig: { source: '-i x' } })
+    const tier = { stream: 'source', codec: 'hevc', width: 1920, height: 1080, fps: 20, bitrate: 1800, use: 'both' } as const
+    const written = tiers.write(plain, 0, [tier])
+    expect(cameraList(written)[0]).toEqual({ name: 'A', videoConfig: { source: '-i x', tiers: [tier] } })
+    expect(cameraList(tiers.write(written, 0, []))[0]).toEqual({ name: 'A', videoConfig: { source: '-i x' } })
+    expect(cameraList(tiers.write(written, 0, undefined))[0]).toEqual({ name: 'A', videoConfig: { source: '-i x' } })
+    expect(tiers.usable(cameraList(draftOf({ name: 'A', videoConfig: { tiers: 'main' } }))[0]!)).toBe(false)
   })
 })
 
@@ -166,7 +210,7 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
   { tab: 'Camera', control: 'Main stream profile, Small stream profile', keys: ['onvif.profile', 'onvif.subProfile'], by: ['camera.onvif.profile', 'camera.onvif.subProfile'] },
   { tab: 'Camera', control: 'Also update the password in the stream addresses', keys: ['videoConfig.source', 'videoConfig.subSource', 'videoConfig.stillImageSource'], by: ['advanced.source', 'advanced.subSource', 'snapshots.still'] },
   { tab: 'Camera', control: 'Refresh from Camera', keys: ['videoConfig.source', 'videoConfig.subSource', 'manufacturer', 'model', 'serialNumber', 'firmwareRevision'], by: ['advanced.source', 'advanced.subSource', 'camera.manufacturer', 'camera.model', 'camera.serialNumber', 'camera.firmwareRevision'] },
-  { tab: 'Camera', control: 'Fill from Camera', keys: ['manufacturer', 'model', 'serialNumber', 'firmwareRevision'], by: ['camera.manufacturer', 'camera.model', 'camera.serialNumber', 'camera.firmwareRevision'] },
+  { tab: 'Camera', control: 'Use the Camera\'s Details', keys: ['manufacturer', 'model', 'serialNumber', 'firmwareRevision'], by: ['camera.manufacturer', 'camera.model', 'camera.serialNumber', 'camera.firmwareRevision'] },
   { tab: 'Camera', control: 'Set up from: <model>', keys: ['template'], by: ['camera.template'] },
   { tab: 'Camera', control: 'Shown in the Home app', keys: ['manufacturer', 'model', 'serialNumber', 'firmwareRevision'], by: ['camera.manufacturer', 'camera.model', 'camera.serialNumber', 'camera.firmwareRevision'] },
   { tab: 'Video', control: 'How video reaches HomeKit', keys: ['videoConfig.vcodec'], by: ['video.encoder'] },
@@ -194,14 +238,13 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
   { tab: 'Sound', control: 'Speaker password', keys: ['videoConfig.talkback.password'], by: ['sound.speakerPassword'] },
   { tab: 'Sound', control: 'Two-way audio channel', keys: ['videoConfig.talkback.channel'], by: ['sound.speakerChannel'] },
   { tab: 'Sound', control: 'Over HTTPS', keys: ['videoConfig.talkback.https'], by: ['sound.speakerHttps'] },
-  { tab: 'Sound', control: 'Play Test Tone', keys: [], none: 'plays a beep through the draft\'s speaker output; writes no key' },
+  { tab: 'Sound', control: 'Play Test Tone', keys: [], none: 'plays a voice through the draft\'s speaker output; writes no key' },
   { tab: 'Sound', control: 'Sound in recordings', keys: [], none: 'a note; writes no key' },
   { tab: 'Motion & Doorbell', control: 'Motion sensor', keys: ['motion'], by: ['motion.motion'] },
   { tab: 'Motion & Doorbell', control: 'Doorbell', keys: ['doorbell'], by: ['motion.doorbell'] },
   { tab: 'Motion & Doorbell', control: 'The camera\'s own detection (ONVIF)', keys: ['onvif.events'], by: ['motion.onvif.events'] },
-  { tab: 'Motion & Doorbell', control: 'Choose Events…: Use as Motion trigger, Use as Doorbell trigger, Remove, Use the Usual Events', keys: ['onvif.motion.topics', 'onvif.doorbell.topics'], by: ['motion.onvif.motionTopics', 'motion.onvif.doorbellTopics'] },
-  { tab: 'Motion & Doorbell', control: 'Choose Events…: Send to HomeKit', keys: [], none: 'sends the trigger\'s event to the running plugin, as Send Test Motion does; writes no key' },
-  { tab: 'Motion & Doorbell', control: 'Motion ends, Use the Camera\'s Stop Events, seconds after the last motion event', keys: ['onvif.motion.end', 'onvif.motion.hold'], by: ['motion.onvif.end', 'motion.onvif.hold'] },
+  { tab: 'Motion & Doorbell', control: 'Choose Events…: Motion and Doorbell on each event, Use the Usual Events', keys: ['onvif.motion.topics', 'onvif.doorbell.topics', 'motion', 'doorbell'], by: ['motion.onvif.motionTopics', 'motion.onvif.doorbellTopics', 'motion.motion', 'motion.doorbell'] },
+  { tab: 'Motion & Doorbell', control: 'Motion ends, Use the Camera\'s Stop Events, seconds after the last motion event and after the stop event', keys: ['onvif.motion.end', 'onvif.motion.hold', 'onvif.motion.join'], by: ['motion.onvif.end', 'motion.onvif.hold', 'motion.onvif.join'] },
   { tab: 'Motion & Doorbell', control: 'Reset what the plugin found about stop events', keys: [], none: 'writes no key; takes back the running plugin\'s finding in its storage folder' },
   {
     tab: 'Motion & Doorbell',
@@ -218,9 +261,12 @@ const MAP: Array<{ tab: string, control: string, keys: Array<string>, by: Array<
   { tab: 'Motion & Doorbell', control: 'Send Test Motion, Ring Test Doorbell', keys: [], none: 'send an event to the running plugin as the saved config allows; write no key' },
   { tab: 'Recording', control: 'Record with HomeKit Secure Video', keys: ['videoConfig.recording'], by: ['recording.recording'] },
   { tab: 'Recording', control: 'Start clips a few seconds before the event', keys: ['videoConfig.prebuffer'], by: ['recording.prebuffer'] },
-  { tab: 'Recording', control: 'HomeKit camera type', keys: ['homekitForm'], none: 'HomeKit\'s newer camera form comes in 4.5.0; until then the key is kept as written' },
+  { tab: 'Recording', control: 'Record the camera\'s own video', keys: ['videoConfig.recordingCopy'], by: ['recording.recordingCopy'] },
+  { tab: 'Recording', control: 'HomeKit camera type', keys: ['homekitForm'], by: ['recording.homekitForm'] },
+  { tab: 'Recording', control: 'Use the checked streams (HomeKit camera type, Modern)', keys: ['videoConfig.tiers'], by: ['recording.tiers'] },
   { tab: 'Snapshots', control: 'Where still pictures come from', keys: ['videoConfig.stillImageSource'], by: ['snapshots.still'] },
   { tab: 'Snapshots', control: 'Use the Camera\'s Address', keys: ['videoConfig.stillImageSource'], by: ['snapshots.still'] },
+  { tab: 'Snapshots', control: 'Use the picture address the camera gives through ONVIF', keys: ['onvif.ignoreSnapshot'], by: ['snapshots.ignoreOnvif'] },
   { tab: 'Snapshots', control: 'Test Snapshot', keys: [], none: 'tests; writes no key' },
   { tab: 'Advanced', control: 'Log FFmpeg output for this camera', keys: ['videoConfig.debug'], by: ['advanced.debug'] },
   { tab: 'Advanced', control: 'Log FFmpeg output for talk-back', keys: ['videoConfig.debugReturn'], by: ['advanced.debugReturn'] },
@@ -271,8 +317,8 @@ describe('the control map', () => {
     const covered = MAP.filter(row => 'by' in row).length
     const left = MAP.filter(row => 'none' in row && row.keys.length > 0).map(row => row.control)
     // Controls with keys that no entry writes yet, each for a later milestone.
-    expect(left).toEqual(['HomeKit camera type'])
-    expect(covered).toBe(65)
+    expect(left).toEqual([])
+    expect(covered).toBe(69)
   })
 })
 
@@ -312,5 +358,18 @@ describe('talking back', () => {
   it('switches a script\'s speaker output to the built-in way, with only what differs', () => {
     const script = draftOf({ name: 'A', videoConfig: { source, returnAudioTarget: '-f mulaw http://admin:hunter2@192.0.2.72/ISAPI/System/TwoWayAudio/channels/1/audioData' } })
     expect(videoOf(useBuiltInTalkback(script, 0, { type: 'hikvision', host: '192.0.2.72' }))).toEqual({ source, talkback: { type: 'hikvision', host: '192.0.2.72' } })
+  })
+})
+
+describe('the H.265 encoders', () => {
+  it('are named graphics chips first, then libx265, and none where the FFmpeg has neither', () => {
+    // ffmpeg-for-homebridge 2.2.2 for macOS on Apple silicon.
+    expect(hevcEncoders(parseEncoders(readFileSync('src/ffmpeg/fixtures/encoders.txt', 'utf8')))).toEqual(['hevc_videotoolbox', 'libx265'])
+    // Its Linux builds: x86_64, and arm32v7, which has no libx265. hevc_v4l2m2m and hevc_amf are
+    // compiled in, but no Raspberry Pi encodes H.265 with V4L2, and the plugin does not drive AMF.
+    expect(hevcEncoders(['libx264', 'libx265', 'h264_v4l2m2m', 'hevc_v4l2m2m', 'h264_amf', 'hevc_amf'])).toEqual(['libx265'])
+    expect(hevcEncoders(['libx264', 'h264_v4l2m2m', 'hevc_v4l2m2m'])).toEqual([])
+    // A distribution's FFmpeg with Intel's encoders.
+    expect(hevcEncoders(['libx264', 'h264_vaapi', 'h264_qsv', 'hevc_qsv', 'hevc_vaapi'])).toEqual(['hevc_vaapi', 'hevc_qsv'])
   })
 })

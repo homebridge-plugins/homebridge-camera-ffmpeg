@@ -1,18 +1,23 @@
 import type { TalkbackSettings } from '../../config/talkback.js'
 
 import { Buffer } from 'node:buffer'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execPath } from 'node:process'
 
+import ffmpegForHomebridge from 'ffmpeg-for-homebridge'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { TEST_TONE_SECONDS } from '../../ffmpeg/args.js'
 import { startFakeRtspServer } from '../../onvif/fakeRtspServer.test.helper.js'
 import { startFakeHikvision } from '../../talkback/fakeHikvision.test.helper.js'
 import { startFakeMultitrans } from '../../talkback/fakeTplink.test.helper.js'
-import { ffmpegReason, TestToneService } from './testTone.js'
+import { ffmpegReason, RECORDINGS, TestToneService } from './testTone.js'
+
+const realFfmpeg = ffmpegForHomebridge && existsSync(ffmpegForHomebridge) ? ffmpegForHomebridge : undefined
 
 const PASSWORD = 'S3cr@t-hunter2'
 
@@ -24,13 +29,13 @@ const args = process.argv.slice(2)
 writeFileSync(process.argv[1] + '.args', JSON.stringify(args))
 const target = args[args.length - 3]
 if (target.includes('fail')) {
-  process.stderr.write('[info] Input #0, lavfi, from sine\\n')
+  process.stderr.write('[info] Input #0, wav, from mic-check.wav\\n')
   process.stderr.write('[rtp @ 0x1] [error] Connection to rtp://admin:secret@192.168.1.21:5656 failed: Connection refused\\n')
   process.stderr.write('[out#0/rtp @ 0x2] [error] Nothing was written into output file.\\n')
   process.exit(1)
 }
 if (target === 'pipe:1') {
-  // The tone in G.711: 2 seconds at 8 kHz, a tenth of a second at a time.
+  // The voice in G.711: 2 seconds at 8 kHz, a tenth of a second at a time.
   let sent = 0
   const timer = setInterval(() => {
     process.stdout.write(Buffer.alloc(800, args.includes('alaw') ? 0xD5 : 0xFF))
@@ -60,12 +65,36 @@ describe('play test tone', () => {
 
   afterAll(() => rmSync(folder, { recursive: true, force: true }))
 
-  it('plays the beep through the speaker output, with FFmpeg as the saved config names it', async () => {
+  it('plays the voice through the speaker output, with FFmpeg as the saved config names it', async () => {
     const service = new TestToneService({ ffmpegPath: async () => ffmpeg })
     expect(await service.play({ returnAudioTarget: ' -codec:a pcm_mulaw -ar 8000 -ac 1 -f rtp rtp://127.0.0.1:5656 ' })).toEqual({ ok: true })
     const args = JSON.parse(readFileSync(`${ffmpeg}.args`, 'utf8')) as Array<string>
-    expect(args.slice(0, 6)).toEqual(['-hide_banner', '-re', '-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=16000:duration=2'])
+    expect(args.slice(0, 6)).toEqual(['-hide_banner', '-re', '-f', 'wav', '-i', RECORDINGS[0]])
     expect(args.slice(6, -2)).toEqual(['-codec:a', 'pcm_mulaw', '-ar', '8000', '-ac', '1', '-f', 'rtp', 'rtp://127.0.0.1:5656'])
+  })
+
+  it('says the other phrase the next time, and the same one again after one that did not go out', async () => {
+    const service = new TestToneService({ ffmpegPath: async () => ffmpeg })
+    const said = async (target: string): Promise<string | undefined> => {
+      await service.play({ returnAudioTarget: `-f rtp ${target}` })
+      return (JSON.parse(readFileSync(`${ffmpeg}.args`, 'utf8')) as Array<string>)[5]?.split(/[/\\]/).at(-1)
+    }
+    expect(await said('rtp://127.0.0.1:5656')).toBe('mic-check.wav')
+    expect(await said('rtp://fail')).toBe('testing.wav')
+    expect(await said('rtp://127.0.0.1:5656')).toBe('testing.wav')
+    expect(await said('rtp://127.0.0.1:5656')).toBe('mic-check.wav')
+  })
+
+  it.skipIf(!realFfmpeg)('has recordings FFmpeg reads, at 16 kHz mono, no longer than it is given, and heard', () => {
+    expect(RECORDINGS).toHaveLength(2)
+    for (const recording of RECORDINGS) {
+      const { stderr } = spawnSync(realFfmpeg!, ['-hide_banner', '-i', recording, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' })
+      expect(stderr).toMatch(/pcm_s16le.*16000 Hz, (?:mono|1 channels)/)
+      const [, seconds] = /Duration: 00:00:([\d.]+)/.exec(stderr)!
+      expect(Number(seconds)).toBeGreaterThan(1.5)
+      expect(Number(seconds)).toBeLessThanOrEqual(TEST_TONE_SECONDS)
+      expect(Number(/max_volume: (-?[\d.]+) dB/.exec(stderr)![1])).toBeGreaterThan(-6)
+    }
   })
 
   it('says FFmpeg\'s last error, without the password in it', async () => {
@@ -101,13 +130,13 @@ describe('play test tone', () => {
     const service = (timeoutMs?: number): TestToneService => new TestToneService({ ffmpegPath: async () => ffmpeg, timeoutMs })
     const source = (port: number, path = 'stream1'): string => `-rtsp_transport tcp -i rtsp://admin:${encodeURIComponent(PASSWORD)}@127.0.0.1:${port}/${path}`
 
-    it('plays the beep at 8 kHz in the camera\'s G.711, signed in as the stream address is, and lets the speaker go', async () => {
+    it('plays the voice at 8 kHz in the camera\'s G.711, signed in as the stream address is, and lets the speaker go', async () => {
       const camera = await startFakeHikvision({ password: PASSWORD, codec: 'G.711alaw' })
       try {
         const answer = await service().play({ source: source(554), talkback: { type: 'hikvision', port: camera.port } })
         expect(answer).toEqual({ ok: true })
         const args = JSON.parse(readFileSync(`${ffmpeg}.args`, 'utf8')) as Array<string>
-        expect(args.join(' ')).toBe('-hide_banner -re -f lavfi -i sine=frequency=880:sample_rate=8000:duration=2 -c:a pcm_alaw -ar 8000 -ac 1 -f alaw -flush_packets 1 pipe:1 -loglevel level+warning')
+        expect(args.join(' ')).toBe(`-hide_banner -re -f wav -i ${RECORDINGS[0]} -c:a pcm_alaw -ar 8000 -ac 1 -f alaw -flush_packets 1 pipe:1 -loglevel level+warning`)
         await camera.until(() => camera.requests.at(-1)?.path === '/ISAPI/System/TwoWayAudio/channels/1/close')
         expect(Buffer.concat(camera.audio)).toEqual(Buffer.alloc(16000, 0xD5))
       } finally {

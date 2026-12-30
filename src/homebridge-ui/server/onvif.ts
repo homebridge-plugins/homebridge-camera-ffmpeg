@@ -10,6 +10,7 @@ import type { OnvifAddressesAnswer, OnvifCheckAnswer, OnvifConnectAnswer, OnvifE
 import { hidePasswords } from '../../config/secrets.js'
 import { OnvifFailure } from '../../onvif/client.js'
 import { checkAddress, isHost } from '../../onvif/discovery.js'
+import { pinnedSnapshotAddress, withoutUserInfo } from '../../onvif/streams.js'
 
 export interface OnvifServiceOptions {
   client: OnvifClient
@@ -63,9 +64,7 @@ export function asError(error: unknown, password?: string): OnvifError {
 }
 
 /** An address without the user name and password a camera may have put in it; the page puts in its own. */
-export function withoutUserInfo(uri: string): string {
-  return uri.replace(/^([a-z][\w+.-]*:\/\/)[^/?#]*@/i, '$1')
-}
+export { withoutUserInfo }
 
 export class OnvifService {
   private searching?: AbortController
@@ -154,8 +153,9 @@ export class OnvifService {
           streams[profile] = withoutUserInfo(await connection.streamUri(profile))
         }
         const found = snapshot ? await connection.snapshotUri(snapshot) : undefined
-        const picture = found && withoutUserInfo(found)
-        return { ok: true, streams, ...(picture && { snapshot: picture }) }
+        // At the host the camera was reached at, as the plugin takes it, or not at all.
+        const picture = found && pinnedSnapshotAddress(found, camera.address)
+        return { ok: true, streams, ...(picture ? { snapshot: picture } : found ? { unusableSnapshot: true } : {}) }
       } finally {
         await connection.close()
       }

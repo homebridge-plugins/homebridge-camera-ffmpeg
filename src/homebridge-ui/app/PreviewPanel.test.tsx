@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { ComponentChildren } from 'preact'
+import type { ComponentProps } from 'preact'
 
 import type { PreviewEvent } from '../protocol.js'
 import type { SoundContext } from './player/audio.js'
@@ -14,7 +14,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { PREVIEW_EVENT, PREVIEW_PATHS } from '../protocol.js'
 import { connectHost } from './host.js'
-import { PreviewPanel } from './PreviewPanel.js'
+import { previewedConfig, PreviewPanel } from './PreviewPanel.js'
+import { previewText } from './strings.js'
 
 class FakeWorker extends EventTarget {
   postMessage(message: ToWorker): void {
@@ -40,7 +41,7 @@ describe('the preview panel', () => {
 
   const camera: PreviewCamera = { name: 'Garage', videoConfig: { source: '-i rtsp://cam/live' } }
 
-  async function show(shown: PreviewCamera = camera, soundCheck?: { count: number, mode: 'homekit' | 'camera' }, more: PlayerOptions = {}, extra: { failureActions?: ComponentChildren, restart?: number } = {}): Promise<void> {
+  async function show(shown: PreviewCamera = camera, soundCheck?: { count: number, mode: 'homekit' | 'camera' }, more: PlayerOptions = {}, extra: Pick<ComponentProps<typeof PreviewPanel>, 'failureActions' | 'restart' | 'chooseStream' | 'passedThrough' | 'streamCheck' | 'onReport' | 'onBitrate'> = {}): Promise<void> {
     await act(async () => render(
       <PreviewPanel
         host={connected}
@@ -105,7 +106,22 @@ describe('the preview panel', () => {
     await show()
     expect(message()).toContain('Opens one connection to the camera for up to 60 seconds.')
     expect(requests).toEqual([])
-    expect([...root.querySelectorAll('dd')].map(dd => dd.textContent)).toEqual(['—', '—', '—', '—', '—', '—', '—'])
+    // There is nothing to say about a preview that has not run.
+    expect(root.querySelector('.cf-stats')).toBeNull()
+    await play()
+    expect(root.querySelectorAll('dd')).toHaveLength(7)
+  })
+
+  it('folds its options away on a phone, behind a button', async () => {
+    await show()
+    const fold = button(previewText.options)!
+    // The style sheet hides both on a phone while the class is there, and the button elsewhere.
+    const folded = (): Array<boolean> => [...root.querySelectorAll('.cf-preview-options, .cf-snapshot')].map(part => part.parentElement!.classList.contains('cf-preview-folded'))
+    expect(fold.getAttribute('aria-expanded')).toBe('false')
+    expect(folded()).toEqual([true, true])
+    await act(() => fold.click())
+    expect(fold.getAttribute('aria-expanded')).toBe('true')
+    expect(folded()).toEqual([false, false])
   })
 
   it('says it is connecting, and plays with the player\'s name and time left', async () => {
@@ -273,6 +289,17 @@ describe('the preview panel', () => {
     expect(notice.getAttribute('role')).toBe('status')
     expect(notice.textContent).toBe('No decoder for the camera\'s H.265 video could be loaded, so you are seeing a compatibility view (10 pictures a second). The statistics are from the real encoder. Why?')
     expect(root.querySelector('.cf-preview-bottom')!.textContent).toContain('Compatibility view')
+    // The Homebridge UI no longer serves the decoders to a page open this long.
+    const now = vi.spyOn(Date, 'now').mockReturnValue(performance.timeOrigin + 31 * 60_000)
+    await act(async () => {
+      button('Why?')!.click()
+    })
+    expect(notice.textContent).toContain(`(10 pictures a second). ${previewText.compat.openLong} The statistics`)
+    now.mockRestore()
+    await act(async () => {
+      button('Why?')!.click()
+    })
+    expect(notice.textContent).not.toContain(previewText.compat.openLong)
     await act(async () => {
       button('Why?')!.click()
     })
@@ -326,5 +353,168 @@ describe('the preview panel', () => {
     await send({ t: 'stats', stats: { firstPictureMs: 1800, dropped: 0, sent: 3, progress: { dropFrames: 0, continuing: true } } })
     const figures = Object.fromEntries([...root.querySelectorAll('.cf-stat')].map(row => [row.querySelector('dt')!.textContent, row.querySelector('dd')!.textContent]))
     expect(figures).toMatchObject({ 'First picture': '1.8 s', 'Dropped': '0 frames', 'Player': expect.stringMatching(/^Browser decoder · 1 fps · \d+ ms delay$/) })
+  })
+  describe('a camera with a small stream', () => {
+    const both: PreviewCamera = { name: 'Garage', videoConfig: { source: '-i rtsp://cam/main', subSource: '-i rtsp://cam/sub', mapvideo: '0:1', mapaudio: '0:2', audio: true } }
+    const starts = (): Array<Record<string, unknown>> => requests.filter(([path]) => path === PREVIEW_PATHS.start).map(([, body]) => body as Record<string, unknown>)
+    const streamSelect = (): HTMLSelectElement | undefined => [...root.querySelectorAll('label.cf-select')].find(label => label.textContent?.startsWith('Stream'))?.querySelector('select') ?? undefined
+
+    it('reads the small stream in place of the main one, without the main one\'s tracks', () => {
+      expect(previewedConfig(both.videoConfig, 'subSource')).toEqual({
+        videoConfig: { source: '-i rtsp://cam/sub', subSource: '-i rtsp://cam/sub', audio: true },
+        address: '-i rtsp://cam/sub',
+      })
+      expect(previewedConfig(both.videoConfig, 'source')).toEqual({ videoConfig: both.videoConfig, address: '-i rtsp://cam/main' })
+      expect(previewedConfig({ source: '-i a' }, 'subSource')).toEqual({ videoConfig: { source: '-i a' }, address: '-i a' })
+    })
+
+    it('offers it for Camera stream only where asked, and shows it as it is', async () => {
+      await show(both)
+      expect(streamSelect()).toBeUndefined()
+      await show(both, undefined, {}, { chooseStream: true })
+      expect(streamSelect()!.disabled).toBe(true)
+      await act(async () => {
+        root.querySelector<HTMLInputElement>('input[value="camera"]')!.click()
+      })
+      expect(streamSelect()!.disabled).toBe(false)
+      await act(async () => {
+        streamSelect()!.value = 'subSource'
+        streamSelect()!.dispatchEvent(new Event('change'))
+      })
+      await act(async () => {
+        button('Start Preview')!.click()
+      })
+      await vi.waitFor(() => expect(starts()).toHaveLength(1))
+      expect(starts()[0]).toMatchObject({ mode: 'camera', videoConfig: { source: '-i rtsp://cam/sub', subSource: '-i rtsp://cam/sub', audio: true } })
+      expect(starts()[0]!.videoConfig).not.toHaveProperty('mapvideo')
+      // What HomeKit gets is the main stream's, whatever the choice for the camera's own stream.
+      await act(async () => {
+        root.querySelector<HTMLInputElement>('input[value="homekit"]')!.click()
+      })
+      await vi.waitFor(() => expect(starts()).toHaveLength(2))
+      expect(starts()[1]).toMatchObject({ mode: 'homekit', videoConfig: both.videoConfig })
+    })
+
+    it('shows the streams as they are for a camera in the newer form, whose video HomeKit gets so', async () => {
+      const simulate = (): HTMLSelectElement => [...root.querySelectorAll('label.cf-select')].find(label => label.textContent?.startsWith('Simulate'))!.querySelector('select')!
+      await show(both, undefined, {}, { chooseStream: true, passedThrough: true })
+      expect(root.querySelector<HTMLInputElement>('input[value="homekit"]')!.checked).toBe(true)
+      expect(simulate().disabled).toBe(true)
+      expect(streamSelect()!.disabled).toBe(false)
+      await act(async () => {
+        button('Start Preview')!.click()
+      })
+      await vi.waitFor(() => expect(starts()).toHaveLength(1))
+      expect(starts()[0]).toMatchObject({ mode: 'camera', videoConfig: both.videoConfig })
+      await act(async () => {
+        streamSelect()!.value = 'subSource'
+        streamSelect()!.dispatchEvent(new Event('change'))
+      })
+      await vi.waitFor(() => expect(starts()).toHaveLength(2))
+      expect(starts()[1]).toMatchObject({ mode: 'camera', videoConfig: { source: '-i rtsp://cam/sub' } })
+      // It already shows the stream asked for.
+      await show(both, undefined, {}, { chooseStream: true, passedThrough: true, streamCheck: { count: 1, stream: 'subSource' } })
+      expect(starts()).toHaveLength(2)
+      // Back in the standard form, what it shows is no longer what HomeKit gets.
+      await show(both, undefined, {}, { chooseStream: true })
+      expect(message()).toContain('Settings changed.')
+      expect(simulate().disabled).toBe(false)
+    })
+
+    it('says what it found, and the bitrate it measured, for the address it read', async () => {
+      const onReport = vi.fn()
+      const onBitrate = vi.fn()
+      await show(both, undefined, {}, { chooseStream: true, onReport, onBitrate })
+      await show(both, undefined, {}, { chooseStream: true, onReport, onBitrate, streamCheck: { count: 1, stream: 'subSource' } })
+      await vi.waitFor(() => expect(starts()).toHaveLength(1))
+      expect(starts()[0]).toMatchObject({ mode: 'camera', videoConfig: { source: '-i rtsp://cam/sub' } })
+      const report = {
+        inputFormats: ['rtsp'],
+        streams: [
+          { direction: 'input', file: 0, stream: 0, kind: 'video', codec: 'hevc', width: 640, height: 360, fps: 15 },
+          { direction: 'output', file: 0, stream: 0, kind: 'video', codec: 'hevc', width: 640, height: 360, fps: 15 },
+        ],
+        mappings: [{ input: { file: 0, stream: 0 }, output: { file: 0, stream: 0 }, copy: true }],
+      } as const
+      await send({ t: 'stats', stats: { report: structuredClone(report) as never, dropped: 0, sent: 3, progress: { bitrate: 171.6, outTimeUs: 3_000_000, continuing: true } } })
+      expect(onReport).toHaveBeenLastCalledWith(expect.objectContaining({ inputFormats: ['rtsp'] }), '-i rtsp://cam/sub')
+      expect(onBitrate).not.toHaveBeenCalled()
+      await send({ t: 'stats', stats: { report: structuredClone(report) as never, dropped: 0, sent: 90, progress: { bitrate: 179.2, outTimeUs: 6_000_000, continuing: true } } })
+      expect(onBitrate).toHaveBeenLastCalledWith('-i rtsp://cam/sub', 180)
+    })
+
+    it('checks the sound of the main stream, whatever stream was chosen', async () => {
+      await show(both, undefined, {}, { chooseStream: true })
+      await act(async () => {
+        root.querySelector<HTMLInputElement>('input[value="camera"]')!.click()
+      })
+      await act(async () => {
+        streamSelect()!.value = 'subSource'
+        streamSelect()!.dispatchEvent(new Event('change'))
+      })
+      await show(both, { count: 1, mode: 'camera' }, {}, { chooseStream: true })
+      await vi.waitFor(() => expect(starts()).toHaveLength(1))
+      expect(starts()[0]).toMatchObject({ mode: 'camera', videoConfig: both.videoConfig })
+      expect(streamSelect()!.value).toBe('source')
+    })
+
+    it('says nothing of a preview it replaced under the stream it reads now', async () => {
+      let next = 0
+      vi.mocked(homebridge.request).mockImplementation(async (path: string, body?: unknown) => {
+        requests.push([path, body])
+        return path === PREVIEW_PATHS.start
+          ? { id: `p${++next}`, limitSeconds: 60, maxSeconds: 300, video: { vcodec: 'copy', width: 0, height: 0, fps: 0, bitrate: 0 } }
+          : { running: true, remainingSeconds: 58 }
+      })
+      const onReport = vi.fn()
+      const onBitrate = vi.fn()
+      await show(both, undefined, {}, { chooseStream: true, onReport, onBitrate })
+      await show(both, undefined, {}, { chooseStream: true, onReport, onBitrate, streamCheck: { count: 1, stream: 'subSource' } })
+      await vi.waitFor(() => expect(starts()).toHaveLength(1))
+      await show(both, undefined, {}, { chooseStream: true, onReport, onBitrate, streamCheck: { count: 2, stream: 'source' } })
+      await vi.waitFor(() => expect(starts()).toHaveLength(2))
+      await act(async () => {
+        await Promise.resolve()
+      })
+      // The small stream's preview, p1, says something late: it is not the main stream's.
+      const late = { inputFormats: ['rtsp'], streams: [{ direction: 'input', file: 0, stream: 0, kind: 'video', codec: 'hevc', width: 640, height: 360, fps: 15 }, { direction: 'output', file: 0, stream: 0, kind: 'video', codec: 'hevc' }], mappings: [{ input: { file: 0, stream: 0 }, output: { file: 0, stream: 0 }, copy: true }] }
+      await act(async () => {
+        homebridge.dispatchEvent(new MessageEvent(PREVIEW_EVENT, { data: { id: 'p1', t: 'stats', stats: { report: late, dropped: 0, sent: 9, progress: { bitrate: 180, outTimeUs: 9_000_000, continuing: true } } } }))
+      })
+      expect(onReport).not.toHaveBeenCalled()
+      expect(onBitrate).not.toHaveBeenCalled()
+    })
+
+    it('does not take a check asked for another camera before it was shown', async () => {
+      await show(both, undefined, {}, { chooseStream: true, streamCheck: { count: 4, stream: 'subSource' } })
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(starts()).toEqual([])
+      expect(root.querySelector<HTMLInputElement>('input[value="homekit"]')!.checked).toBe(true)
+      await show(both, undefined, {}, { chooseStream: true, streamCheck: { count: 5, stream: 'subSource' } })
+      await vi.waitFor(() => expect(starts()).toHaveLength(1))
+    })
+
+    it('checks a stream when asked, unless it already shows it', async () => {
+      await show(both, undefined, {}, { chooseStream: true })
+      await show(both, undefined, {}, { chooseStream: true, streamCheck: { count: 1, stream: 'source' } })
+      await vi.waitFor(() => expect(starts()).toHaveLength(1))
+      expect(starts()[0]).toMatchObject({ mode: 'camera', videoConfig: { source: '-i rtsp://cam/main' } })
+      await show(both, undefined, {}, { chooseStream: true, streamCheck: { count: 2, stream: 'subSource' } })
+      await vi.waitFor(() => expect(starts()).toHaveLength(2))
+      expect(starts()[1]).toMatchObject({ mode: 'camera', videoConfig: { source: '-i rtsp://cam/sub' } })
+      expect(streamSelect()!.value).toBe('subSource')
+      // Asked again while it shows that stream: nothing starts again.
+      await send({ t: 'video', n: 1, key: true, i: 0, of: 1, at: 0, data: 'AAAB' })
+      await act(async () => {
+        worker.reply({ t: 'frame', n: 1, bitmap: { width: 16, height: 9, close: () => {} } as unknown as ImageBitmap, width: 640, height: 360 })
+      })
+      await show(both, undefined, {}, { chooseStream: true, streamCheck: { count: 3, stream: 'subSource' } })
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(starts()).toHaveLength(2)
+    })
   })
 })

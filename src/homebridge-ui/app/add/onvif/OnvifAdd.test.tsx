@@ -144,18 +144,15 @@ describe('adding a camera through ONVIF', () => {
     await page.click(page.button(addText.add)!)
     expect(JSON.stringify(page.store.draft.value.blocks[0])).toBe(JSON.stringify({
       ...CONFIG[0],
+      // Not the camera's manufacturer, model, serial number or firmware: left empty, the Home app follows the camera.
       cameras: [...CONFIG[0].cameras, {
         name: 'Reolink RLC-410W',
-        manufacturer: 'Reolink',
-        model: 'RLC-410W',
-        serialNumber: '00112233',
-        firmwareRevision: 'v3.0.0',
         motion: true,
         doorbell: true,
         videoConfig: {
           source: `-rtsp_transport tcp -i rtsp://admin:${PASSWORD}@192.168.1.24:554/h264Preview_01_main`,
           subSource: `-rtsp_transport tcp -i rtsp://admin:${PASSWORD}@192.168.1.24:554/h264Preview_01_sub`,
-          stillImageSource: `-i http://admin:${PASSWORD}@192.168.1.24/cgi-bin/api.cgi?cmd=Snap&channel=0`,
+          stillImageSource: 'http://192.168.1.24/cgi-bin/api.cgi?cmd=Snap&channel=0',
           audio: true,
         },
         onvif: { address: FOUND.address, username: 'admin', password: PASSWORD, deviceId: FOUND.id, profile: 'Profile_1', subProfile: 'Profile_2', events: true },
@@ -164,6 +161,12 @@ describe('adding a camera through ONVIF', () => {
     }))
     // The editor has the new camera open.
     expect(page.field(cameraTabText.name).value).toBe('Reolink RLC-410W')
+    // Its empty details show what the camera reported, as the Home app will.
+    await page.click(page.button(cameraTabText.homeApp)!)
+    expect(page.field(cameraTabText.manufacturer).value).toBe('')
+    expect(page.field(cameraTabText.manufacturer).placeholder).toBe('Reolink')
+    expect(page.field(cameraTabText.serialNumber).placeholder).toBe('00112233')
+    expect(page.field(cameraTabText.firmwareRevision).placeholder).toBe('3.0.0')
   })
 
   it('says why nothing answered, and checks a typed address instead', async () => {
@@ -242,6 +245,7 @@ describe('adding a camera through ONVIF', () => {
     await page.click(page.button(t.continue)!)
     await settle()
     expect(page.root.textContent).toContain(t.previewH265)
+    expect(page.root.textContent).not.toContain(t.copy)
     expect(page.root.textContent).toContain(t.givenHost('10.0.0.5', '192.168.1.24'))
     expect(page.root.textContent).toContain(t.noSnapshot)
     expect(page.root.querySelector<HTMLInputElement>('input[name="cf-preview-mode"]:checked')!.value).toBe('homekit')
@@ -251,10 +255,6 @@ describe('adding a camera through ONVIF', () => {
     await page.click(page.button(addText.add)!)
     expect(page.camera(1)).toEqual({
       name: 'Reolink RLC-410W',
-      manufacturer: 'Reolink',
-      model: 'RLC-410W',
-      serialNumber: '00112233',
-      firmwareRevision: 'v3.0.0',
       videoConfig: { source: '-rtsp_transport tcp -i rtsp://192.168.1.24:554/main', subSource: '-rtsp_transport tcp -i rtsp://192.168.1.24:554/sub', audio: true },
       onvif: { address: FOUND.address, deviceId: FOUND.id, profile: 'Profile_3', subProfile: 'Profile_4' },
       template: 'reolink/rlc-410w',
@@ -279,14 +279,35 @@ describe('adding a camera through ONVIF', () => {
     await page.click(page.button(addText.add)!)
     expect(page.camera(1)).toEqual({
       name: 'DoorBird D2101V',
-      manufacturer: 'DoorBird',
-      model: 'D2101V',
       motion: true,
       doorbell: true,
       videoConfig: { source: `-rtsp_transport tcp -i rtsp://admin:${PASSWORD}@192.168.1.24:554/mpeg/media.amp`, audio: true },
       onvif: { address: FOUND.address, username: 'admin', password: PASSWORD, deviceId: FOUND.id, profile: 'Profile_1', events: true },
       template: 'doorbird/generic',
     })
+  })
+
+  it('takes no stream or snapshot address its readers could take for another host than the camera\'s', async () => {
+    let streams: Record<string, string> = { Profile_1: 'rtsp://192.168.1.24\\@evil.invalid:554/live' }
+    answers = {
+      [ONVIF_PATHS.connect]: () => ({ ok: true, session: session([H264_MAIN], { device: { manufacturer: 'Acme', model: 'X1', firmwareVersion: '', serialNumber: '', hardwareId: '' } }), eventTopics: [] }),
+      [ONVIF_PATHS.addresses]: () => ({ ok: true, streams, snapshot: 'http://192.168.1.24\\@evil.invalid/snap.jpg' }),
+    }
+    await open()
+    found(FOUND)
+    await page.click(page.root.querySelector<HTMLElement>('.cf-onvif-device')!)
+    await signIn('', '')
+    await page.click(page.button(t.continue)!)
+    await settle()
+    expect(page.root.querySelector('[role="alert"]')!.textContent).toContain(t.unusableStream)
+    expect(page.button(addText.add)).toBeUndefined()
+    // A usable stream, with the same snapshot address: the camera is added without that address.
+    streams = { Profile_1: 'rtsp://192.168.1.24:554/live' }
+    await page.click(page.button(t.continue)!)
+    await settle()
+    await page.click(page.button(addText.add)!)
+    expect(page.camera(1)).toMatchObject({ videoConfig: { source: '-rtsp_transport tcp -i rtsp://192.168.1.24:554/live' } })
+    expect(page.camera(1).videoConfig).not.toHaveProperty('stillImageSource')
   })
 
   it('adds a camera whose model the catalogue does not have as ONVIF gives it', async () => {
@@ -304,6 +325,24 @@ describe('adding a camera through ONVIF', () => {
     expect(checkbox(t.doorbell).checked).toBe(false)
     await page.click(page.button(addText.add)!)
     expect(page.camera(1)).not.toHaveProperty('template')
+  })
+
+  it('recommends passing H.264 through, and does so when that is ticked', async () => {
+    answers = {
+      [ONVIF_PATHS.connect]: () => ({ ok: true, session: session([H264_MAIN]), eventTopics: [] }),
+      [ONVIF_PATHS.addresses]: () => ({ ok: true, streams: { Profile_1: 'rtsp://192.168.1.24:554/live' } }),
+    }
+    await open()
+    found(FOUND)
+    await page.click(page.root.querySelector<HTMLElement>('.cf-onvif-device')!)
+    await signIn('', '')
+    await page.click(page.button(t.continue)!)
+    await settle()
+    expect(page.root.textContent).toContain(t.copyHint)
+    expect(checkbox(t.copy).checked).toBe(false)
+    await page.click(checkbox(t.copy))
+    await page.click(page.button(addText.add)!)
+    expect(page.camera(1).videoConfig).toEqual({ source: '-rtsp_transport tcp -i rtsp://192.168.1.24:554/live', audio: true, vcodec: 'copy' })
   })
 
   it('drops an answer that comes after the user went back', async () => {

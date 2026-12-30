@@ -1,15 +1,17 @@
 import type { Server } from 'node:http'
 
 import { Buffer } from 'node:buffer'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { createServer as netServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process, { execPath } from 'node:process'
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
+import { CameraSnapshot } from './cameraSnapshot.js'
+import { killAllFfmpeg } from './ffmpegRunner.js'
 import { testTrigger } from './homebridge-ui/server/triggerTest.js'
 import { OnvifFailure } from './onvif/client.js'
 import { compileMessagePattern, FfmpegPlatform, isLoopbackHost, parseAutomationUrl, tokenMatches } from './platform.js'
@@ -286,10 +288,14 @@ describe('test events from the settings page', () => {
 })
 
 // A stand-in for FFmpeg: it records its arguments, prints scene scores like the metadata filter, and
-// then either keeps running or fails, as named by the last word of subSource.
+// then either keeps running or fails, as named by the last word of subSource. Asked for its options,
+// as the plugin does at start-up, it has none to give.
 const fakeMotionFfmpeg = `#!${execPath}
 import { writeFileSync } from 'node:fs'
 const args = process.argv.slice(2)
+if (args.includes('-h')) {
+  process.exit(0)
+}
 writeFileSync(process.argv[1] + '.args', JSON.stringify(args))
 const mode = args[args.indexOf('-i') + 1]
 if (mode === 'fail') {
@@ -362,7 +368,8 @@ describe('motion detection with FFmpeg', () => {
     const args: Array<string> = JSON.parse(readFileSync(`${fakeFfmpeg}.args`, 'utf8'))
     expect(args.indexOf('-skip_frame')).toBeLessThan(args.indexOf('-i'))
     expect(args[args.indexOf('-skip_frame') + 1]).toBe('nokey')
-    expect(args).toContain(`select='gt(scene,0.1)',metadata=print`)
+    // Every score is printed; those above the sensitivity are motion.
+    expect(args).toContain(`select='gte(scene,0)',metadata=print`)
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('ffmpegMotionSensitivity must be between 0.01 and 0.1'))
   })
 
@@ -406,6 +413,29 @@ describe('motion detection with FFmpeg', () => {
     expect(processes().size).toBe(0)
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
     expect(processes().size).toBe(0)
+  })
+
+  it('restarts an FFmpeg that decodes no picture any more, after 30 seconds, then twice as long each time', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    start('-i hang')
+    const first = processes().get(accessory.UUID).process
+    await vi.waitFor(() => expect(motion.updateCharacteristic).toHaveBeenCalledWith('MotionDetected', true), { timeout: 5000 })
+    await vi.advanceTimersByTimeAsync(30 * 1000)
+    expect(first.running).toBe(true)
+    await vi.advanceTimersByTimeAsync(10 * 1000)
+    await vi.waitFor(() => expect(log.warn).toHaveBeenCalledWith(expect.stringMatching(/FFmpeg motion detection got no picture for 30 seconds.*, restarting in 10 seconds\.\.\.$/)), { timeout: 5000 })
+    expect(first.running).toBe(false)
+
+    motion.updateCharacteristic.mockClear()
+    await vi.advanceTimersByTimeAsync(10 * 1000)
+    const second = processes().get(accessory.UUID).process
+    expect(second).not.toBe(first)
+    // Its first picture.
+    await vi.waitFor(() => expect(motion.updateCharacteristic).toHaveBeenCalledWith('MotionDetected', true), { timeout: 5000 })
+    await vi.advanceTimersByTimeAsync(60 * 1000)
+    expect(second.running).toBe(true)
+    await vi.advanceTimersByTimeAsync(10 * 1000)
+    await vi.waitFor(() => expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('got no picture for 60 seconds')), { timeout: 5000 })
   })
 
   it('stops its FFmpeg at shutdown', async () => {
@@ -556,7 +586,8 @@ describe('events from a source such as ONVIF', () => {
 })
 
 describe('the cameras\' own ONVIF events', () => {
-  const camera = { name: 'Front Door', motion: true, videoConfig: { source: '-i rtsp://192.0.2.40/live' } }
+  // Every detail for the Home app is set, so the plugin signs in to these cameras only for their events.
+  const camera = { name: 'Front Door', motion: true, manufacturer: 'Acme', model: 'Cam 1000', serialNumber: 'ACME0001', firmwareRevision: '5.7.3', videoConfig: { source: '-i rtsp://192.0.2.40/live' } }
 
   beforeEach(() => {
     onvifConnect.mockClear()
@@ -597,6 +628,237 @@ describe('the cameras\' own ONVIF events', () => {
   })
 })
 
+describe('the snapshot address cameras give through ONVIF', () => {
+  const camera = { name: 'Front Door', videoConfig: { source: '-i rtsp://192.0.2.40/live' } }
+  const address = 'http://192.0.2.40/onvif/device_service'
+
+  beforeEach(() => {
+    onvifConnect.mockClear()
+  })
+
+  function launch(cameraConfig: Record<string, unknown>): { log: any, shutdown: () => void } {
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+    const api: any = { on: vi.fn(), hap: { uuid: { generate: () => 'uuid-1' }, Service: {}, Characteristic: {} } }
+    const platform = new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras: [cameraConfig] } as any, api)
+    ;(platform as any).cachedAccessories.push(accessory)
+    const snapshot = new CameraSnapshot({ log: log as any, cameraName: 'Front Door', onvif: cameraConfig.onvif as any })
+    ;(platform as any).delegates.set(accessory.UUID, { useSnapshot: vi.fn(), snapshots: { camera: snapshot } })
+    platform.didFinishLaunching()
+    return { log, shutdown: () => api.on.mock.calls.find(([event]: [string]) => event === 'shutdown')[1]() }
+  }
+
+  it('is asked at start-up of a camera linked to ONVIF without a stillImageSource, and asked no more at shutdown', async () => {
+    const { shutdown, log } = launch({ ...camera, videoConfig: { ...camera.videoConfig, debug: true }, onvif: { address, username: 'admin', password: 'S3ntinel' } })
+    await vi.waitFor(() => expect(onvifConnect).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(log.info).toHaveBeenCalledWith('[Front Door] Could not take the camera\'s snapshot address from ONVIF (Nothing answered at 192.0.2.40). Trying again in 1 minute.'))
+    shutdown()
+    expect(onvifConnect).toHaveBeenCalledTimes(1)
+  })
+
+  it('is asked of a camera that also listens to its events after the event source signed in, and not after a refused password', async () => {
+    const both = { ...camera, motion: true, onvif: { address, username: 'admin', password: 'S3ntinel', events: true } }
+    const unreachable = onvifConnect.getMockImplementation()!
+    onTestFinished(() => void onvifConnect.mockImplementation(unreachable))
+    const targets: Array<string> = []
+    let answer!: () => void
+    onvifConnect.mockImplementation(async () => {
+      targets.push('connect')
+      await new Promise<void>(resolve => (answer = resolve))
+      throw new OnvifFailure('unreachable', 'Nothing answered at 192.0.2.40.')
+    })
+    const first = launch(both)
+    await vi.waitFor(() => expect(targets).toHaveLength(1))
+    // One sign-in at a time: the lookup waits for the event source's.
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(targets).toHaveLength(1)
+    answer()
+    await vi.waitFor(() => expect(targets).toHaveLength(2))
+    answer()
+    first.shutdown()
+
+    onvifConnect.mockClear()
+    onvifConnect.mockImplementation(async () => {
+      throw new OnvifFailure('auth', 'The camera refused the user name or password.')
+    })
+    const second = launch(both)
+    await vi.waitFor(() => expect(second.log.info).toHaveBeenCalledWith('[Front Door] The camera refused the ONVIF user name or password, so its snapshot address is not asked for, and snapshots come from the video. The plugin asks again when Homebridge restarts.'))
+    expect(onvifConnect).toHaveBeenCalledTimes(1)
+    second.shutdown()
+  })
+
+  it('is not asked of a camera with a stillImageSource, nor of one that says to ignore it', async () => {
+    const details = { manufacturer: 'Acme', model: 'Cam 1000', serialNumber: 'ACME0001', firmwareRevision: '5.7.3' }
+    for (const config of [
+      { ...camera, ...details, videoConfig: { ...camera.videoConfig, stillImageSource: 'http://192.0.2.40/snap.jpg' }, onvif: { address } },
+      { ...camera, ...details, onvif: { address, ignoreSnapshot: true } },
+      { ...camera, onvif: { events: false } },
+    ]) {
+      const { shutdown } = launch(config)
+      await new Promise(resolve => setTimeout(resolve, 20))
+      shutdown()
+    }
+    expect(onvifConnect).not.toHaveBeenCalled()
+  })
+})
+
+describe('the cameras\' details in the Home app', () => {
+  const address = 'http://192.0.2.40/onvif/device_service'
+  const camera = { name: 'Front Door', videoConfig: { source: '-i rtsp://192.0.2.40/live', stillImageSource: 'http://192.0.2.40/snap.jpg' }, onvif: { address, username: 'admin', password: 'S3ntinel' } }
+  const said = { manufacturer: 'HIKVISION', model: 'DS-2CD2143G2-I', firmwareVersion: 'V5.5.800 build 210628', serialNumber: 'DS-2CD2143G2-I2021AAWR', hardwareId: '88' }
+  let storage: string
+
+  class AccessoryInformation {}
+
+  beforeEach(() => {
+    onvifConnect.mockClear()
+    storage = mkdtempSync(join(tmpdir(), 'camera-ffmpeg-details-'))
+  })
+
+  afterEach(() => {
+    rmSync(storage, { recursive: true, force: true })
+  })
+
+  function answering(session: Record<string, unknown> = { device: said, services: { events: false } }): void {
+    const unreachable = onvifConnect.getMockImplementation()!
+    onTestFinished(() => void onvifConnect.mockImplementation(unreachable))
+    onvifConnect.mockImplementation((async () => ({ session, close: vi.fn(async () => {}) })) as any)
+  }
+
+  function launch(cameraConfig: Record<string, unknown>): { log: any, shown: Map<string, unknown>, shutdown: () => void } {
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+    const shown = new Map<string, unknown>()
+    const info = { updateCharacteristic: vi.fn((name: string, value: unknown) => void shown.set(name, value)) }
+    const api: any = {
+      on: vi.fn(),
+      user: { storagePath: () => storage },
+      hap: {
+        uuid: { generate: () => 'uuid-1' },
+        Service: { MotionSensor, Doorbell, Switch, AccessoryInformation },
+        Characteristic: { MotionDetected: 'MotionDetected', On: 'On', ProgrammableSwitchEvent, Manufacturer: 'Manufacturer', Model: 'Model', SerialNumber: 'SerialNumber', FirmwareRevision: 'FirmwareRevision' },
+      },
+    }
+    const platform = new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras: [cameraConfig] } as any, api)
+    ;(platform as any).cachedAccessories.push({ ...accessory, getService: (service: unknown) => (service === AccessoryInformation ? info : accessory.getService(service)) })
+    platform.didFinishLaunching()
+    return { log, shown, shutdown: () => api.on.mock.calls.find(([event]: [string]) => event === 'shutdown')[1]() }
+  }
+
+  it('are asked once of a camera linked to ONVIF that has a stillImageSource, and shown where the settings leave them empty', async () => {
+    answering()
+    const { log, shown, shutdown } = launch({ ...camera, model: 'Porch Cam' })
+    await vi.waitFor(() => expect(log.info).toHaveBeenCalledWith('[Front Door] The Home app shows what the camera reports through ONVIF: manufacturer HIKVISION, serial number DS-2CD2143G2-I2021AAWR, firmware 5.5.800.'))
+    expect(Object.fromEntries(shown)).toEqual({ Manufacturer: 'HIKVISION', Model: 'Porch Cam', SerialNumber: 'DS-2CD2143G2-I2021AAWR', FirmwareRevision: '5.5.800' })
+    expect(onvifConnect).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(readFileSync(join(storage, 'camera-ffmpeg', 'camera-details.json'), 'utf8')).cameras['Front Door']).toMatchObject({
+      address,
+      details: { manufacturer: 'HIKVISION', model: 'DS-2CD2143G2-I', serialNumber: 'DS-2CD2143G2-I2021AAWR', firmwareRevision: '5.5.800' },
+    })
+    shutdown()
+  })
+
+  it('log nothing when the camera says again what it said before', async () => {
+    answering()
+    const first = launch(camera)
+    await vi.waitFor(() => expect(first.log.info).toHaveBeenCalledWith(expect.stringContaining('The Home app shows')))
+    first.shutdown()
+    const again = launch(camera)
+    await vi.waitFor(() => expect(onvifConnect).toHaveBeenCalledTimes(2))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(again.log.info).not.toHaveBeenCalledWith(expect.stringContaining('The Home app shows'))
+    again.shutdown()
+  })
+
+  it('are not asked of a camera whose settings fill in every detail, nor of one without a link', async () => {
+    answering()
+    for (const config of [
+      { ...camera, manufacturer: 'Acme', model: 'Cam 1000', serialNumber: 'ACME0001', firmwareRevision: '5.7.3' },
+      { ...camera, onvif: { events: false } },
+    ]) {
+      const { shutdown } = launch(config)
+      await new Promise(resolve => setTimeout(resolve, 20))
+      shutdown()
+    }
+    expect(onvifConnect).not.toHaveBeenCalled()
+  })
+
+  it('come from the event source\'s sign-in for a camera that listens to its events, with no second sign-in', async () => {
+    answering()
+    const { log, shown, shutdown } = launch({ ...camera, motion: true, onvif: { ...camera.onvif, events: true } })
+    await vi.waitFor(() => expect(shown.get('Manufacturer')).toBe('HIKVISION'))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(onvifConnect).toHaveBeenCalledTimes(1)
+    expect(log.info).toHaveBeenCalledWith(expect.stringContaining('[Front Door] The Home app shows what the camera reports through ONVIF'))
+    shutdown()
+  })
+
+  it('are not asked again of a camera that refuses the password', async () => {
+    onvifConnect.mockImplementationOnce(async () => {
+      throw new OnvifFailure('auth', 'The camera refused the user name or password.')
+    })
+    const { log, shown, shutdown } = launch(camera)
+    await vi.waitFor(() => expect(log.info).toHaveBeenCalledWith('[Front Door] The camera refused the ONVIF user name or password, so the Home app shows the details from the settings or the plugin\'s defaults. The plugin asks again when Homebridge restarts.'))
+    expect(onvifConnect).toHaveBeenCalledTimes(1)
+    expect(shown.size).toBe(0)
+    shutdown()
+  })
+})
+
+describe('the cameras\' status for the settings page', () => {
+  it('suggests TCP once, for a camera on UDP whose video arrives broken three times', () => {
+    for (const [source, suggested] of [['-i rtsp://192.0.2.40/live', true], ['-rtsp_transport tcp -i rtsp://192.0.2.40/live', false]] as const) {
+      const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }
+      const camera = { name: 'Front Door', videoConfig: { source } }
+      const platform = new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras: [camera] } as any, { on: vi.fn(), hap: { uuid: { generate: () => 'uuid-1' } } } as any)
+      const delegate: any = { snapshots: {}, recordingDelegate: {} }
+      ;(platform as any).reportStatus(delegate, camera)
+      delegate.onBrokenVideo()
+      delegate.recordingDelegate.onBrokenVideo()
+      expect(log.warn).not.toHaveBeenCalled()
+      delegate.recordingDelegate.onBrokenVideo()
+      delegate.onBrokenVideo()
+      expect(log.warn.mock.calls.filter(([line]) => line.includes('-rtsp_transport tcp'))).toHaveLength(suggested ? 1 : 0)
+      expect((platform as any).status.cameras['Front Door'].broken.runs).toBe(4)
+    }
+  })
+
+  it('tells of motion, the doorbell and events, and holds no password', async () => {
+    const storage = mkdtempSync(join(tmpdir(), 'camera-ffmpeg-status-'))
+    onTestFinished(() => rmSync(storage, { recursive: true, force: true }))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => void vi.useRealTimers())
+    const camera = {
+      name: 'Front Door',
+      motion: true,
+      motionDoorbell: true,
+      videoConfig: { source: '-i rtsp://admin:S3ntinel@192.0.2.40/live' },
+      onvif: { address: 'http://192.0.2.40/onvif/device_service', username: 'admin', password: 'S3ntinel', events: true },
+    }
+    const api: any = {
+      on: vi.fn(),
+      user: { storagePath: () => storage },
+      hap: {
+        uuid: { generate: () => 'uuid-1' },
+        Service: { MotionSensor, Doorbell, Switch },
+        Characteristic: { MotionDetected: 'MotionDetected', On: 'On', ProgrammableSwitchEvent },
+      },
+    }
+    const platform = new FfmpegPlatform({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as any, { platform: 'Camera-ffmpeg', cameras: [camera] } as any, api)
+    ;(platform as any).cachedAccessories.push(accessory)
+    platform.didFinishLaunching()
+    platform.cameraEvents(accessory as any).reportMotion(true, { hold: true })
+    platform.cameraEvents(accessory as any).reportMotion(true, { hold: true })
+    await vi.waitFor(() => expect((platform as any).status.cameras['Front Door'].events?.state).toBe('lost'))
+    await vi.advanceTimersByTimeAsync(1000)
+    const file = join(storage, 'camera-ffmpeg', 'status.json')
+    await vi.waitFor(() => expect(existsSync(file)).toBe(true))
+    const text = readFileSync(file, 'utf8')
+    expect(JSON.parse(text).cameras).toEqual({ 'Front Door': { motion: expect.any(String), doorbell: expect.any(String), events: { state: 'lost', since: expect.any(String), losses: 1 } } })
+    expect(text).not.toMatch(/S3ntinel|admin|192\.0/)
+    api.on.mock.calls.find(([event]: [string]) => event === 'shutdown')[1]()
+    expect(existsSync(file)).toBe(false)
+  })
+})
+
 describe('runtime facts', () => {
   const storage = mkdtempSync(join(tmpdir(), 'camera-ffmpeg-platform-'))
   afterAll(() => rmSync(storage, { recursive: true, force: true }))
@@ -607,6 +869,16 @@ describe('runtime facts', () => {
     new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', videoProcessor, cameras: [] } as any, api).didFinishLaunching()
     return log
   }
+
+  it('say the newer camera form is there only when the running HAP-NodeJS has it', async () => {
+    const hap = await import('@homebridge/hap-nodejs')
+    const home = mkdtempSync(join(storage, 'modern-'))
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+    new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', videoProcessor: '/opt/ffmpeg', cameras: [] } as any, { on: vi.fn(), user: { storagePath: () => home }, hap } as any).didFinishLaunching()
+    const file = join(home, 'camera-ffmpeg', 'runtime.json')
+    await vi.waitFor(() => readFileSync(file, 'utf8'))
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ hapVersion: hap.HAPLibraryVersion(), modernCameraSupported: true })
+  })
 
   it('are written for the settings page once Homebridge has started', async () => {
     launch({ storagePath: () => storage }, '/opt/ffmpeg')
@@ -637,6 +909,22 @@ describe('runtime facts', () => {
     expect(JSON.parse(readFileSync(file, 'utf8')).ffmpeg).toEqual({ path: ffmpeg, version: '8.0-test', encoders: ['libx264', 'libfdk_aac'] })
   })
 
+  it('leave out what FFmpeg cannot do, and the log says how an FFmpeg older than 5.1 is used', async () => {
+    const home = mkdtempSync(join(storage, 'old-ffmpeg-'))
+    const ffmpeg = join(home, 'ffmpeg')
+    // FFmpeg 4.4's options: -vsync, no -fps_mode, an SDP input without -localaddr.
+    const long = 'Global options (affect whole program instead of just one file):\n-y                  overwrite output files\n-vsync              video sync method\n'
+    const sdp = 'Demuxer sdp [(null)]:\nSDP demuxer AVOptions:\n  -listen_timeout    <int>        .D....... set maximum timeout (in seconds) to wait for incoming connections (default 10)\n'
+    writeFileSync(ffmpeg, `#!${execPath}\nprocess.stdout.write(process.argv.includes('long') ? ${JSON.stringify(long)} : process.argv.includes('demuxer=sdp') ? ${JSON.stringify(sdp)} : '')\n`)
+    chmodSync(ffmpeg, 0o755)
+    const log = launch({ storagePath: () => home }, ffmpeg)
+    await vi.waitFor(() => expect(log.info).toHaveBeenCalledWith('The FFmpeg in use has no -fps_mode, which came with FFmpeg 5.1, so the snapshot feed for the Homebridge UI\'s camera tiles uses -vsync passthrough in its place.'), { timeout: 5000 })
+    // runtime.json is as before.
+    const file = join(home, 'camera-ffmpeg', 'runtime.json')
+    await vi.waitFor(() => readFileSync(file, 'utf8'), { timeout: 5000 })
+    expect(JSON.parse(readFileSync(file, 'utf8')).ffmpeg).toEqual({ path: ffmpeg })
+  })
+
   it('do not stop the plugin where they cannot be written', async () => {
     const blocked = join(storage, 'blocked')
     writeFileSync(blocked, 'a file where the storage folder should be')
@@ -647,6 +935,37 @@ describe('runtime facts', () => {
     expect(log.warn).not.toHaveBeenCalled()
     expect(() => launch(undefined)).not.toThrow()
     expect(() => launch({})).not.toThrow()
+  })
+})
+
+describe('the FFmpeg that comes with the plugin, when it is missing', () => {
+  afterEach(() => {
+    vi.doUnmock('ffmpeg-for-homebridge')
+    vi.resetModules()
+  })
+
+  it('is named once at start-up, unless another FFmpeg is set up', async () => {
+    vi.resetModules()
+    vi.doMock('ffmpeg-for-homebridge', () => ({ default: undefined }))
+    const { FfmpegPlatform: Platform } = await import('./platform.js')
+    const api: any = { on: vi.fn(), hap: { uuid: { generate: (name: string) => name } } }
+    const warnings = (config: Record<string, unknown>): Array<string> => {
+      const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+      void new Platform(log as any, { platform: 'Camera-ffmpeg', cameras: [{ name: 'Cam', videoConfig: { source: '-i rtsp://camera' } }], ...config } as any, api)
+      return log.warn.mock.calls.map(([message]) => message)
+    }
+    expect(warnings({})).toEqual([expect.stringContaining('"allowScripts": { "ffmpeg-for-homebridge": true }')])
+    expect(warnings({ videoProcessor: '/usr/local/bin/ffmpeg' })).toEqual([])
+  })
+})
+
+describe('ffmpeg when Homebridge exits', () => {
+  it('is killed if it still runs, even after a request to stop', () => {
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn() }
+    const api: any = { on: vi.fn(), hap: { uuid: { generate: (name: string) => name } } }
+    void new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras: [] } as any, api)
+    void new FfmpegPlatform(log as any, { platform: 'Camera-ffmpeg', cameras: [] } as any, api)
+    expect(process.listeners('exit').filter(listener => listener === killAllFfmpeg)).toHaveLength(1)
   })
 })
 

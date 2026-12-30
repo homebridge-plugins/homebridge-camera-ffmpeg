@@ -1,15 +1,16 @@
 import type { Socket } from 'node:dgram'
+import type { NetworkInterfaceInfo } from 'node:os'
 
-import type { API, AudioRecordingCodec, CameraController, CameraControllerOptions, CameraStreamingDelegate, HAP, PlatformAccessory, PrepareStreamCallback, PrepareStreamRequest, PrepareStreamResponse, SnapshotRequest, SnapshotRequestCallback, StartStreamRequest, StreamingRequest, StreamRequestCallback, VideoInfo } from 'homebridge'
+import type { API, AudioRecordingCodec, CameraController, CameraControllerOptions, CameraStreamingDelegate, HAP, PlatformAccessory, PrepareStreamCallback, PrepareStreamRequest, PrepareStreamResponse, Service, SnapshotRequest, SnapshotRequestCallback, StartStreamRequest, StreamingRequest, StreamRequestCallback } from 'homebridge'
 
 import type { TalkbackRoute } from './config/talkback.js'
-import type { HardwareFrames } from './ffmpeg/args.js'
 import type { Logger } from './logger.js'
-import type { CameraConfig, PickPortOptions, ResolutionInfo, SessionInfo, VideoConfig } from './settings.js'
+import type { CameraConfig, PickPortOptions, SessionInfo, VideoConfig } from './settings.js'
 
 import { Buffer } from 'node:buffer'
 import { createSocket } from 'node:dgram'
-import { isIP } from 'node:net'
+import { BlockList, isIP } from 'node:net'
+import { networkInterfaces } from 'node:os'
 
 import { APIEvent, AudioRecordingCodecType, AudioRecordingSamplerate, AudioStreamingCodecType, AudioStreamingSamplerate, StreamRequestTypes } from 'homebridge'
 import { pickPort } from 'pick-port'
@@ -17,22 +18,19 @@ import { pickPort } from 'pick-port'
 import { talkbackRoute } from './config/talkback.js'
 import { FfmpegProcess, ReturnAudioProcess } from './ffmpeg.js'
 import * as args from './ffmpeg/args.js'
-import { FfmpegRun } from './ffmpegRunner.js'
 import { RecordingDelegate } from './recordingDelegate.js'
 import { ffmpegPathString, FRAGMENTS_LENGTH, PREBUFFER_LENGTH } from './settings.js'
-import { fetchFfmpegSnapshot, fetchHttpSnapshot } from './snapshotFetch.js'
+import { SnapshotService } from './snapshotService.js'
 import { LiveTalkback } from './talkback/live.js'
 
 export type { HardwareFrames } from './ffmpeg/args.js'
 
-const RESIZE_TIMEOUT = 10 * 1000
-// How long an image posted with a motion or doorbell event stays the camera's snapshot.
-export const POSTED_SNAPSHOT_LIFETIME = 30 * 1000
 // How long a stream HomeKit prepared may wait for its start.
 export const PENDING_SESSION_TIMEOUT = 60 * 1000
 
 export { boundedSizeExpressions, hardwareFrames, splitArgs, useOpus } from './ffmpeg/args.js'
 export { MAX_SNAPSHOT_BYTES, SNAPSHOT_TIMEOUT } from './snapshotFetch.js'
+export { POSTED_SNAPSHOT_LIFETIME, SLOW_SNAPSHOT_WARNING_INTERVAL } from './snapshotService.js'
 
 /**
  * Checks the address HomeKit asks us to stream to. It goes into the FFmpeg command line and into
@@ -43,6 +41,35 @@ export function isControllerAddress(address: unknown): address is string {
     // eslint-disable-next-line no-control-regex
     && !/[\s\x00-\x1F\x7F]/.test(address)
     && isIP(address) !== 0
+}
+
+/**
+ * Whether HomeKit asks for a live view to this machine itself: the Homebridge UI's live view, which
+ * the UI's own server receives here, or any other HAP client on this machine, such as the Home app
+ * on the Mac that runs Homebridge. A home hub, iPhone or iPad elsewhere never is. Loopback
+ * addresses count, and an IPv4 address also in its IPv4-mapped IPv6 form.
+ */
+export function isOwnAddress(address: string, interfaces: NodeJS.Dict<Array<NetworkInterfaceInfo>> = networkInterfaces()): boolean {
+  const [plain, zone] = address.split('%')
+  const family = isIP(plain)
+  if (family === 0) {
+    return false
+  }
+  const own = new BlockList()
+  own.addSubnet('127.0.0.0', 8, 'ipv4')
+  own.addAddress('::1', 'ipv6')
+  for (const [name, infos] of Object.entries(interfaces)) {
+    for (const info of infos ?? []) {
+      const [ownAddress] = info.address.split('%')
+      const ownFamily = isIP(ownAddress)
+      // A link-local address with a zone is this machine's only on that interface.
+      if (ownFamily === 0 || (zone && ownFamily === 6 && /^fe[89ab]/i.test(ownAddress) && name !== zone)) {
+        continue
+      }
+      own.addAddress(ownAddress, ownFamily === 6 ? 'ipv6' : 'ipv4')
+    }
+  }
+  return own.check(plain, family === 6 ? 'ipv6' : 'ipv4')
 }
 
 export interface ActiveSession {
@@ -61,9 +88,8 @@ export class StreamingDelegate implements CameraStreamingDelegate {
   private readonly videoConfig!: VideoConfig
   private readonly videoProcessor: string
   readonly controller: CameraController
-  private snapshotPromise?: Promise<Buffer>
-  // The resized copies of a snapshot, by filter. They go away with the snapshot they came from.
-  private readonly resizedSnapshots = new WeakMap<Buffer, Map<string, Promise<Buffer>>>()
+  /** The camera's snapshots. */
+  readonly snapshots: SnapshotService
   private readonly api: API
   private recording: boolean
   private prebuffer: boolean
@@ -74,6 +100,8 @@ export class StreamingDelegate implements CameraStreamingDelegate {
   ongoingSessions: Map<string, ActiveSession> = new Map()
   /** Called when the camera starts or stops sending video to HomeKit, for live view or a recording. */
   onStreamingChange?: (streaming: boolean) => void
+  /** Told once for each live view whose video arrives broken. */
+  onBrokenVideo?: () => void
   private streaming = false
   /** How the camera talks back, if it does: see talkbackRoute(). */
   private readonly talkbackRoute: TalkbackRoute
@@ -82,7 +110,11 @@ export class StreamingDelegate implements CameraStreamingDelegate {
   /** The last talk-back, until it has let the speaker go. */
   private lastTalkback: Promise<void> = Promise.resolve()
 
-  constructor(log: Logger, cameraConfig: CameraConfig, api: API, hap: HAP, accessory: PlatformAccessory, videoProcessor?: string) {
+  /**
+   * The camera's controller is built here. `motionSensor`, the camera's motion sensor, goes to it:
+   * the controller links it to recording, so that HomeKit Secure Video records at its motion.
+   */
+  constructor(log: Logger, cameraConfig: CameraConfig, api: API, hap: HAP, accessory: PlatformAccessory, videoProcessor?: string, motionSensor?: Service) {
     this.log = log
     this.hap = hap
     this.api = api
@@ -93,6 +125,14 @@ export class StreamingDelegate implements CameraStreamingDelegate {
     this.recording = cameraConfig.videoConfig?.recording ?? false
     this.talkbackRoute = talkbackRoute(cameraConfig)
     this.prebuffer = this.recording && (cameraConfig.videoConfig?.prebuffer ?? false)
+    this.snapshots = new SnapshotService({
+      log,
+      cameraName: this.cameraName,
+      videoConfig: this.videoConfig,
+      videoProcessor: this.videoProcessor,
+      keyframe: () => this.recordingDelegate?.newestKeyframe(),
+      onvif: cameraConfig.onvif,
+    })
 
     this.log.debug(this.recording ? 'Recording on' : 'recording off')
     this.log.debug(this.prebuffer ? 'Prebuffering on' : 'prebuffering off')
@@ -102,6 +142,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
       for (const sessionId of this.ongoingSessions.keys()) {
         this.stopStream(sessionId)
       }
+      this.snapshots.stop()
     })
 
     const recordingCodecs: AudioRecordingCodec[] = []
@@ -124,6 +165,12 @@ export class StreamingDelegate implements CameraStreamingDelegate {
     if (this.recordingDelegate) {
       this.recordingDelegate.onRecordingChange = () => this.updateStreaming()
     }
+
+    const twoWayAudio = this.talkbackRoute.way === 'ffmpeg' || this.talkbackRoute.way === 'built-in'
+    // HomeKit takes AAC-ELD or Opus. Only one is offered, so that it uses the encoder the user chose.
+    // A camera that sends no sound and takes none offers Opus: nothing is encoded either way, and a
+    // viewer that would convert AAC-ELD to play it, as the Homebridge UI's live view does, need not.
+    const offerOpus = args.useOpus(this.videoConfig.acodec) || (!this.videoConfig.audio && !twoWayAudio)
 
     const options: CameraControllerOptions = {
       cameraStreamCount: this.videoConfig.maxStreams ?? 2, // HomeKit requires at least 2 streams, but 1 is also just fine
@@ -150,10 +197,9 @@ export class StreamingDelegate implements CameraStreamingDelegate {
           },
         },
         audio: {
-          twoWayAudio: this.talkbackRoute.way === 'ffmpeg' || this.talkbackRoute.way === 'built-in',
-          // HomeKit takes AAC-ELD or Opus. Only one is offered, so that it uses the encoder the user chose.
+          twoWayAudio,
           codecs: [
-            args.useOpus(this.videoConfig.acodec)
+            offerOpus
               ? { type: AudioStreamingCodecType.OPUS, samplerate: [AudioStreamingSamplerate.KHZ_16, AudioStreamingSamplerate.KHZ_24] }
               : { type: AudioStreamingCodecType.AAC_ELD, samplerate: AudioStreamingSamplerate.KHZ_16 },
           ],
@@ -196,159 +242,23 @@ export class StreamingDelegate implements CameraStreamingDelegate {
             },
             delegate: this.recordingDelegate!,
           },
+      sensors: motionSensor ? { motion: motionSensor } : undefined,
     }
     this.controller = new hap.CameraController(options)
     this.recordingDelegate?.setController(this.controller)
-  }
-
-  private determineResolution(request: SnapshotRequest | VideoInfo, isSnapshot: boolean, hardware?: HardwareFrames): ResolutionInfo {
-    return args.resolution(this.videoConfig, request, isSnapshot, hardware)
-  }
-
-  /** How to fetch the snapshot: see {@link args.snapshotSource}. */
-  snapshotSource(snapFilter?: string): { url: string } | { ffmpegInput: string } {
-    return args.snapshotSource(this.videoConfig, snapFilter)
-  }
-
-  fetchSnapshot(snapFilter?: string): Promise<Buffer> {
-    const startTime = Date.now()
-    const source = this.snapshotSource(snapFilter)
-    const snapshotPromise = ('url' in source
-      ? this.fetchHttpSnapshot(source.url)
-      : this.fetchFfmpegSnapshot(source.ffmpegInput, snapFilter)
-    ).finally(() => {
-      const runtime = (Date.now() - startTime) / 1000
-      let message = `Fetching snapshot took ${runtime} seconds.`
-      if (runtime < 5) {
-        this.log.debug(message, this.cameraName, this.videoConfig.debug)
-      } else if (runtime < 22) {
-        this.log.warn(message, this.cameraName)
-      } else {
-        message += ' The request has timed out and the snapshot has not been refreshed in HomeKit.'
-        this.log.error(message, this.cameraName)
-      }
-    })
-
-    // Keep a successful snapshot for a few seconds, but never keep a failure:
-    // the next request should try the camera again.
-    this.snapshotPromise = snapshotPromise
-    const forget = (): void => {
-      if (this.snapshotPromise === snapshotPromise) {
-        this.snapshotPromise = undefined
-      }
-    }
-    snapshotPromise.then(() => {
-      setTimeout(forget, 3 * 1000) // Expire cached snapshot after 3 seconds
-    }, forget)
-    return snapshotPromise
   }
 
   /**
    * Answers snapshot requests with an image sent to the plugin, such as the picture an AI detector
    * posts with its motion event, for a short while instead of a fresh one from the camera.
    */
-  useSnapshot(image: Buffer, lifetime = POSTED_SNAPSHOT_LIFETIME): void {
-    const snapshotPromise = Promise.resolve(image)
-    this.snapshotPromise = snapshotPromise
-    setTimeout(() => {
-      if (this.snapshotPromise === snapshotPromise) {
-        this.snapshotPromise = undefined
-      }
-    }, lifetime).unref()
-  }
-
-  private fetchHttpSnapshot(url: string): Promise<Buffer> {
-    this.log.debug(`Fetching snapshot via HTTP: ${url}`, this.cameraName, this.videoConfig.debug)
-    return fetchHttpSnapshot(url)
-  }
-
-  private fetchFfmpegSnapshot(input: string, snapFilter?: string): Promise<Buffer> {
-    this.log.debug(`Snapshot command: ${this.videoProcessor} ${args.snapshot(input, snapFilter).join(' ')}`, this.cameraName, this.videoConfig.debug)
-    return fetchFfmpegSnapshot({
-      path: this.videoProcessor,
-      input,
-      snapFilter,
-      onStderrLine: (line: string) => {
-        if (this.videoConfig.debug && line.length > 0) { // For now only write anything out when debug is set
-          this.log.error(line, `${this.cameraName}] [Snapshot`)
-        }
-      },
-    })
-  }
-
-  /**
-   * Resizes a snapshot once per size: HomeKit often asks for the same size several times, and for
-   * several sizes at once.
-   */
-  private cachedResize(snapshot: Buffer, resizeFilter: string): Promise<Buffer> {
-    let sizes = this.resizedSnapshots.get(snapshot)
-    if (!sizes) {
-      sizes = new Map()
-      this.resizedSnapshots.set(snapshot, sizes)
-    }
-    let resized = sizes.get(resizeFilter)
-    if (!resized) {
-      resized = this.resizeSnapshot(snapshot, resizeFilter)
-      sizes.set(resizeFilter, resized)
-    }
-    return resized
-  }
-
-  resizeSnapshot(snapshot: Buffer, resizeFilter?: string): Promise<Buffer> {
-    return new Promise<Buffer>((resolve) => {
-      const ffmpegArgs = args.resizeSnapshot(resizeFilter)
-
-      this.log.debug(`Resize command: ${this.videoProcessor} ${ffmpegArgs.join(' ')}`, this.cameraName, this.videoConfig.debug)
-      const run = new FfmpegRun({ path: this.videoProcessor, args: ffmpegArgs })
-      const ffmpeg = run.process
-
-      let done = false
-      let deadline: NodeJS.Timeout | undefined
-      // If resizing fails, HomeKit still gets the full-size snapshot.
-      const finish = (resized?: Buffer, problem?: string): void => {
-        if (done) {
-          return
-        }
-        done = true
-        clearTimeout(deadline)
-        if (resized && resized.length > 0) {
-          resolve(resized)
-        } else {
-          this.log.debug(`Could not resize the snapshot (${problem ?? 'no output'}). Sending it at full size.`, this.cameraName, this.videoConfig.debug)
-          resolve(snapshot)
-        }
-      }
-      deadline = setTimeout(() => {
-        run.kill()
-        finish(undefined, 'timed out')
-      }, RESIZE_TIMEOUT)
-
-      const resizeChunks: Array<Buffer> = []
-      ffmpeg.stdout!.on('data', (data: Buffer) => {
-        resizeChunks.push(data)
-      })
-      run.exited.then(({ error }) => {
-        finish(error ? undefined : Buffer.concat(resizeChunks), error && `FFmpeg process creation failed: ${error.message}`)
-      })
-      // FFmpeg can exit before it reads all of stdin; the runner keeps that EPIPE from crashing Homebridge.
-      ffmpeg.stdin!.end(snapshot)
-    })
+  useSnapshot(image: Buffer, lifetime?: number): void {
+    this.snapshots.useSnapshot(image, lifetime)
   }
 
   async handleSnapshotRequest(request: SnapshotRequest, callback: SnapshotRequestCallback): Promise<void> {
-    const resolution = this.determineResolution(request, true)
-
     try {
-      const cachedSnapshot = !!this.snapshotPromise
-
-      this.log.debug(`Snapshot requested: ${request.width} x ${request.height}`, this.cameraName, this.videoConfig.debug)
-
-      const snapshot = await (this.snapshotPromise || this.fetchSnapshot(resolution.snapFilter))
-
-      this.log.debug(`Sending snapshot: ${resolution.width > 0 ? resolution.width : 'native'} x ${resolution.height > 0 ? resolution.height : 'native'
-      }${cachedSnapshot ? ' (cached)' : ''}`, this.cameraName, this.videoConfig.debug)
-
-      callback(undefined, resolution.resizeFilter ? await this.cachedResize(snapshot, resolution.resizeFilter) : snapshot)
+      callback(undefined, await this.snapshots.handleRequest(request))
     } catch (err) {
       this.log.error(err as string, this.cameraName)
       callback(err as Error)
@@ -416,6 +326,9 @@ export class StreamingDelegate implements CameraStreamingDelegate {
   private startStream(request: StartStreamRequest, callback: StreamRequestCallback): void {
     const sessionInfo = this.pendingSessions.get(request.sessionID)
     if (sessionInfo) {
+      // Such a viewer, the Homebridge UI's live view in the first place, sends no sound to the
+      // camera. It does not take the camera's speaker from a Home app that may want it later.
+      const ownMachine = isOwnAddress(sessionInfo.address)
       const video = args.liveVideo(this.videoConfig, {
         width: request.video.width,
         height: request.video.height,
@@ -423,9 +336,9 @@ export class StreamingDelegate implements CameraStreamingDelegate {
         maxBitrate: request.video.max_bit_rate,
       })
 
-      this.log.debug(`Video stream requested: ${request.video.width} x ${request.video.height}, ${request.video.fps} fps, ${request.video.max_bit_rate} kbps`, this.cameraName, this.videoConfig.debug)
+      this.log.debug(`Video stream requested: ${request.video.width} x ${request.video.height}, ${request.video.fps} fps, ${request.video.max_bit_rate} kbps, MTU ${request.video.mtu}`, this.cameraName, this.videoConfig.debug)
       this.log.info(`Starting video stream: ${video.width > 0 ? video.width : 'native'} x ${video.height > 0 ? video.height : 'native'}, ${video.fps > 0 ? video.fps : 'native'
-      } fps, ${video.bitrate > 0 ? video.bitrate : '???'} kbps${this.videoConfig.audio ? (` (${request.audio.codec})`) : ''}`, this.cameraName)
+      } fps, ${video.bitrate > 0 ? video.bitrate : '???'} kbps${this.videoConfig.audio ? (` (${request.audio.codec})`) : ''}${ownMachine ? ', viewer on this machine (Homebridge UI)' : ''}`, this.cameraName)
 
       const ffmpegArgs: Array<string> = [
         ...video.args,
@@ -435,7 +348,7 @@ export class StreamingDelegate implements CameraStreamingDelegate {
           srtpParams: sessionInfo.videoSRTP.toString('base64'),
           address: sessionInfo.address,
           port: sessionInfo.videoPort,
-          packetSize: this.videoConfig.packetSize || 1316, // request.video.mtu is not used
+          packetSize: args.videoPacketSize(this.videoConfig.packetSize, request.video.mtu),
         }),
       ]
 
@@ -499,7 +412,10 @@ export class StreamingDelegate implements CameraStreamingDelegate {
 
       activeSession.mainProcess = new FfmpegProcess(this.cameraName, request.sessionID, this.videoProcessor, ffmpegArgs, this.log, this.videoConfig.debug, this, callback)
 
-      if (this.talkbackRoute.way === 'ffmpeg' || this.talkbackRoute.way === 'built-in') {
+      const talksBack = this.talkbackRoute.way === 'ffmpeg' || this.talkbackRoute.way === 'built-in'
+      if (talksBack && ownMachine) {
+        this.log.debug('A viewer on this machine, such as the Homebridge UI, does not take the camera\'s speaker.', this.cameraName, this.videoConfig.debugReturn)
+      } else if (talksBack) {
         const opus = request.audio.codec === AudioStreamingCodecType.OPUS
         const sdpReturnAudio = args.returnAudioSdp({
           opus,
@@ -593,7 +509,10 @@ export class StreamingDelegate implements CameraStreamingDelegate {
     }
     this.ongoingSessions.delete(sessionId)
     this.pendingSessions.delete(sessionId)
-    this.log.info('Stopped video stream.', this.cameraName)
+    // HomeKit also says STOP for a stream that has already ended, such as after FFmpeg exited.
+    if (session) {
+      this.log.info('Stopped video stream.', this.cameraName)
+    }
     this.updateStreaming()
   }
 

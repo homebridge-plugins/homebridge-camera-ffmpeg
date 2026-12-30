@@ -1,5 +1,6 @@
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 
+import type { CameraControllerLegacyOptions } from '@homebridge/hap-nodejs'
 import type { API, HAP, PlatformAccessory } from 'homebridge'
 import type { Mock } from 'vitest'
 
@@ -14,7 +15,8 @@ import { PassThrough } from 'node:stream'
 import { pickPort } from 'pick-port'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { boundedSizeExpressions, hardwareFrames, isControllerAddress, PENDING_SESSION_TIMEOUT, SNAPSHOT_TIMEOUT, StreamingDelegate } from './streamingDelegate.js'
+import { JPEG } from './snapshotServer.test.helper.js'
+import { boundedSizeExpressions, hardwareFrames, isControllerAddress, isOwnAddress, PENDING_SESSION_TIMEOUT, SLOW_SNAPSHOT_WARNING_INTERVAL, SNAPSHOT_TIMEOUT, StreamingDelegate } from './streamingDelegate.js'
 import { openTalkback } from './talkback/open.js'
 import { TalkbackFailure } from './talkback/sink.js'
 
@@ -50,6 +52,25 @@ vi.mock('node:child_process', () => ({
 }))
 
 vi.mock('pick-port', () => ({ pickPort: vi.fn(async () => 50000) }))
+
+// This machine's network interfaces. None of the addresses the other tests stream to is among them.
+const thisMachine = vi.hoisted(() => ({
+  lo0: [
+    { address: '127.0.0.1', family: 'IPv4' },
+    { address: '::1', family: 'IPv6' },
+    { address: 'fe80::1', family: 'IPv6' },
+  ],
+  en0: [
+    { address: '192.168.1.10', family: 'IPv4' },
+    { address: 'fe80::aede:48ff:fe00:1122', family: 'IPv6' },
+    { address: '2001:db8::10', family: 'IPv6' },
+  ],
+}))
+vi.mock('node:os', async (importOriginal) => {
+  const os = await importOriginal<typeof import('node:os')>()
+  const networkInterfaces = (): unknown => thisMachine
+  return { ...os, default: { ...os, networkInterfaces }, networkInterfaces }
+})
 
 // Mock the dependencies
 vi.mock('ffmpeg-for-homebridge', () => ({ default: '/usr/bin/ffmpeg' }))
@@ -186,6 +207,16 @@ describe('streamingDelegate Timeout Logic', () => {
     expect(stops[1]).toHaveBeenCalledOnce()
     expect(delegate.ongoingSessions.size).toBe(0)
   })
+
+  it('stops the snapshot feed when Homebridge shuts down', () => {
+    const delegate = new StreamingDelegate(mockLog, cameraConfig, mockAPI, mockHAP, mockAccessory)
+    const shutdown = vi.mocked(mockAPI.on).mock.calls.find(([event]) => event === 'shutdown')![1] as () => void
+    const stop = vi.spyOn(delegate.snapshots, 'stop')
+
+    shutdown()
+
+    expect(stop).toHaveBeenCalledOnce()
+  })
 })
 
 describe('hardware encoders', () => {
@@ -213,6 +244,24 @@ describe('controller address', () => {
   it('rejects anything that is not a plain IP address', () => {
     for (const address of ['', 'camera.local', 'rtsp://cam.local/stream', '192.168.1.20 -i x', '192.168.1.20\r\na=x', 'fe80::1%en0 -f x', 'fe80::1%a/b', undefined, 42]) {
       expect(isControllerAddress(address), String(address)).toBe(false)
+    }
+  })
+})
+
+describe('viewers on this machine', () => {
+  const interfaces = thisMachine as any
+
+  it('are at a loopback address or one of this machine\'s own, in any form', () => {
+    for (const address of ['127.0.0.1', '127.0.1.1', '::1', '0:0:0:0:0:0:0:1', '::ffff:127.0.0.1', '192.168.1.10', '::ffff:192.168.1.10', '::FFFF:c0a8:010a', '2001:DB8::10', '2001:db8:0:0:0:0:0:10', 'fe80::aede:48ff:fe00:1122', 'fe80::aede:48ff:fe00:1122%en0']) {
+      expect(isOwnAddress(address, interfaces), address).toBe(true)
+    }
+    // Loopback also on a machine whose interfaces cannot be listed.
+    expect(isOwnAddress('127.0.0.1', {})).toBe(true)
+  })
+
+  it('are not at another device\'s address', () => {
+    for (const address of ['192.168.1.20', '::ffff:192.168.1.20', '192.0.2.20', '2001:db8::20', 'fe80::1%en0', 'fe80::aede:48ff:fe00:1122%en1', '0.0.0.0', 'camera.local', '']) {
+      expect(isOwnAddress(address, interfaces), address).toBe(false)
     }
   })
 })
@@ -333,6 +382,24 @@ describe('streamingDelegate requests', () => {
     expect(changes).toEqual([true, false])
   })
 
+  it('says once that a stream stopped, though HomeKit stops it again after FFmpeg has ended it', async () => {
+    const delegate = new StreamingDelegate(log, cameraConfig, api, hap, {} as any)
+    const stopped = (): number => vi.mocked(log.info).mock.calls.filter(([message]) => message === 'Stopped video stream.').length
+    await streamArgs({}, delegate)
+    // FFmpeg fails at the start: the plugin ends the stream and fails the START, and HomeKit then says STOP.
+    spawned[0]!.emit('close', 1, null)
+    await new Promise(resolve => setImmediate(resolve))
+    expect(delegate.ongoingSessions.size).toBe(0)
+    delegate.handleStreamRequest({ type: 2, sessionID: 'session-1' } as any, vi.fn())
+    expect(stopped()).toBe(1)
+
+    // A stream HomeKit prepared but never started was not running.
+    await delegate.prepareStream(prepareRequest('192.168.1.20'), vi.fn())
+    delegate.handleStreamRequest({ type: 2, sessionID: 'session-1' } as any, vi.fn())
+    delegate.stopStream('unknown-session')
+    expect(stopped()).toBe(1)
+  })
+
   it('keeps the video going when the FFmpeg for talking back fails', async () => {
     const delegate = new StreamingDelegate(log, { name: 'Test Camera', videoConfig: { source: '-i rtsp://camera/stream', returnAudioTarget: '-f rtp rtp://192.0.2.10:5656' } }, api, hap, {} as any)
     await streamArgs({}, delegate)
@@ -352,6 +419,28 @@ describe('streamingDelegate requests', () => {
     expect(main!.kill).not.toHaveBeenCalled()
     expect(delegate.controller.forceStopStreamingSession).not.toHaveBeenCalled()
     expect(vi.mocked(log.error).mock.calls.at(-1)![0]).toContain('the video goes on')
+  })
+
+  it('sends video packets no larger than the MTU HomeKit asks for', async () => {
+    const packetSize = async (mtu: number, videoConfig: Record<string, unknown> = {}): Promise<string | undefined> => {
+      spawned.splice(0)
+      const delegate = new StreamingDelegate(log, { name: 'Test Camera', videoConfig: { source: '-i rtsp://camera/stream', ...videoConfig } }, api, hap, {} as any)
+      await delegate.prepareStream(prepareRequest('192.168.1.20'), vi.fn())
+      delegate.handleStreamRequest({
+        type: 0,
+        sessionID: 'session-1',
+        video: { codec: 0, profile: 0, level: 0, packetizationMode: 0, width: 1280, height: 720, fps: 30, pt: 99, ssrc: 1, max_bit_rate: 1500, rtcp_interval: 0.5, mtu },
+        audio: { codec: 3, channel: 1, bit_rate: 0, sample_rate: 16, packet_time: 20, pt: 110, ssrc: 2, max_bit_rate: 24, rtcp_interval: 5, comfort_pt: 13, comfortNoiseEnabled: false },
+      } as any, vi.fn())
+      delegate.stopStream('session-1')
+      return spawned[0]!.args.find(arg => arg.startsWith('srtp://'))?.match(/pkt_size=(\d+)/)?.[1]
+    }
+    expect(await packetSize(1378)).toBe('1316')
+    expect(await packetSize(1228)).toBe('1228')
+    // The Homebridge UI's live view.
+    expect(await packetSize(1200)).toBe('1200')
+    expect(await packetSize(1378, { packetSize: 564 })).toBe('564')
+    expect(await packetSize(1200, { packetSize: 1316 })).toBe('1200')
   })
 
   it('passes a filter with spaces to FFmpeg as one argument', async () => {
@@ -392,8 +481,8 @@ describe('streamingDelegate requests', () => {
     const delegate = new StreamingDelegate(log, { name: 'Test Camera', videoConfig: { source: '-i rtsp://camera/stream', vcodec: 'h264_vaapi', videoFilter: 'none,format=nv12|vaapi,hwupload' } }, api, hap, {} as any)
     const rotated = new StreamingDelegate(log, { name: 'Test Camera', videoConfig: { source: '-i rtsp://camera/stream', vcodec: 'h264_vaapi', videoFilter: 'transpose=1' } }, api, hap, {} as any)
 
-    expect((delegate as any).determineResolution({ width: 640, height: 360 }, true).snapFilter).toBe('')
-    expect((rotated as any).determineResolution({ width: 640, height: 360 }, true).snapFilter).toBe('transpose=1')
+    expect((delegate.snapshots as any).resolution({ width: 640, height: 360 }).snapFilter).toBe('')
+    expect((rotated.snapshots as any).resolution({ width: 640, height: 360 }).snapFilter).toBe('transpose=1')
   })
 
   it('gives up on a snapshot from a camera that stops answering, and tries again next time', async () => {
@@ -401,7 +490,7 @@ describe('streamingDelegate requests', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const delegate = new StreamingDelegate(log, cameraConfig, api, hap, {} as any)
 
-    const snapshot = delegate.fetchSnapshot()
+    const snapshot = delegate.snapshots.fetchSnapshot()
     const failed = expect(snapshot).rejects.toThrow(`within ${SNAPSHOT_TIMEOUT / 1000} seconds`)
     await vi.advanceTimersByTimeAsync(SNAPSHOT_TIMEOUT)
     expect(spawned[0].kill).toHaveBeenCalledWith('SIGKILL')
@@ -421,6 +510,37 @@ describe('streamingDelegate requests', () => {
     expect(callback).toHaveBeenCalledWith(undefined, expect.any(Buffer))
   })
 
+  it('warns about slow snapshots once every 5 minutes, and logs the others with debug', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const delegate = new StreamingDelegate(log, cameraConfig, api, hap, {} as any)
+    // Each snapshot takes 6 seconds.
+    onSpawn = (process) => {
+      setImmediate(() => {
+        vi.setSystemTime(Date.now() + 6000)
+        process.stdout.end(Buffer.from('jpeg'))
+        process.emit('close', 0, null)
+      })
+    }
+    const slow = (): Array<unknown> => vi.mocked(log.warn).mock.calls.filter(([message]) => String(message).startsWith('Fetching snapshot took 6 seconds.'))
+    // As the Homebridge UI asks, every 15 seconds.
+    const fetch = async (): Promise<void> => {
+      await delegate.snapshots.fetchSnapshot()
+      vi.setSystemTime(Date.now() + 15000)
+    }
+
+    await fetch()
+    expect(slow()).toHaveLength(1)
+    expect(String(slow()[0]![0])).toContain('once every 5 minutes')
+    await fetch()
+    await fetch()
+    expect(slow()).toHaveLength(1)
+    expect(vi.mocked(log.debug).mock.calls.filter(([message]) => message === 'Fetching snapshot took 6 seconds.')).toHaveLength(2)
+
+    vi.setSystemTime(Date.now() + SLOW_SNAPSHOT_WARNING_INTERVAL)
+    await fetch()
+    expect(slow()).toHaveLength(2)
+  })
+
   it('sends the full-size snapshot when resizing fails, without crashing', async () => {
     const delegate = new StreamingDelegate(log, cameraConfig, api, hap, {} as any)
     onSpawn = (process) => {
@@ -432,7 +552,7 @@ describe('streamingDelegate requests', () => {
       })
     }
 
-    const resized = await delegate.resizeSnapshot(Buffer.from('original'), 'scale=640:360')
+    const resized = await delegate.snapshots.resizeSnapshot(Buffer.from('original'), 'scale=640:360')
 
     expect(resized.toString()).toBe('original')
   })
@@ -442,7 +562,8 @@ describe('snapshots from a plain URL', () => {
   let server: Server
   let base: string
   let handler: (request: IncomingMessage, response: ServerResponse) => void
-  const jpeg = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4])
+  // A whole JPEG, as the download checks one.
+  const jpeg = JPEG
   const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as any
   const api = { on: vi.fn() } as any
   const hap = {
@@ -464,6 +585,8 @@ describe('snapshots from a plain URL', () => {
   beforeEach(() => {
     spawned.splice(0)
     onSpawn = () => {}
+    log.info.mockClear()
+    log.debug.mockClear()
     handler = (_request, response) => {
       response.writeHead(200, { 'Content-Type': 'image/jpeg' })
       response.end(jpeg)
@@ -483,67 +606,115 @@ describe('snapshots from a plain URL', () => {
     return new StreamingDelegate(log, { name: 'Cam', videoConfig: { source: '-i rtsp://camera', stillImageSource, ...videoConfig } }, api, hap, {} as any)
   }
 
-  it('downloads the image directly, without FFmpeg', async () => {
-    const snapshot = await delegate(`${base}/snap.jpg`).fetchSnapshot()
+  // As HomeKit asks: several sizes, one after another.
+  const ask = (camera: StreamingDelegate, width = 640, height = 360): Promise<Buffer> => camera.snapshots.handleRequest({ width, height } as any)
+  // An FFmpeg that answers each snapshot with what it was given on stdin, or with a picture of its own.
+  const answering = (picture = Buffer.from([0xFF, 0xD8, 0xAA, 0xFF, 0xD9])): void => {
+    onSpawn = (process) => {
+      const input: Array<Buffer> = []
+      process.stdin.on('data', (data: Buffer) => input.push(data))
+      process.stdin.on('finish', () => setImmediate(() => {
+        process.stdout.end(input.length > 0 ? Buffer.concat([Buffer.from('filtered:'), ...input]) : picture)
+        process.emit('close', 0, null)
+      }))
+      if (!process.args.includes('pipe:')) {
+        setImmediate(() => {
+          process.stdout.end(picture)
+          process.emit('close', 0, null)
+        })
+      }
+    }
+  }
 
-    expect(snapshot).toEqual(jpeg)
+  it('downloads the camera\'s own snapshot directly, without FFmpeg, and sends it as the camera gives it', async () => {
+    const camera = delegate(`${base}/snap.jpg`)
+    expect(await ask(camera)).toEqual(jpeg)
+    expect(await ask(camera, 1280, 720)).toEqual(jpeg)
     expect(spawned).toHaveLength(0)
   })
 
-  it('uses FFmpeg for a URL with a password, and when a filter is set', () => {
-    const withPassword = delegate('http://admin:secret@camera/snap.jpg')
-    expect(withPassword.snapshotSource()).toEqual({ ffmpegInput: '-i http://admin:secret@camera/snap.jpg' })
-    expect(delegate(`${base}/snap.jpg`).snapshotSource('hflip')).toEqual({ ffmpegInput: `-i ${base}/snap.jpg` })
-    expect(delegate(`-i ${base}/snap.jpg`).snapshotSource()).toEqual({ ffmpegInput: `-i ${base}/snap.jpg` })
-    expect(delegate(`${base}/snap.cgi?user=admin&pwd=secret`).snapshotSource()).toEqual({ url: `${base}/snap.cgi?user=admin&pwd=secret` })
+  it('signs in to the camera in Node, with the user name and password in the address', async () => {
+    const authorizations: Array<string | undefined> = []
+    handler = (request, response) => {
+      authorizations.push(request.headers.authorization)
+      if (request.headers.authorization !== `Basic ${Buffer.from('admin:secret').toString('base64')}`) {
+        response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="camera"' })
+        response.end()
+        return
+      }
+      response.writeHead(200, { 'Content-Type': 'image/jpeg' })
+      response.end(jpeg)
+    }
+    expect(await ask(delegate(`${base.replace('://', '://admin:secret@')}/snap.jpg`))).toEqual(jpeg)
+    expect(authorizations).toEqual([undefined, `Basic ${Buffer.from('admin:secret').toString('base64')}`])
+    expect(spawned).toHaveLength(0)
+    expect(JSON.stringify(log.debug.mock.calls)).not.toContain('secret')
   })
 
-  it('refuses a page that is not an image, and does not cache the failure', async () => {
+  it('puts the camera\'s own snapshot through one FFmpeg for videoFilter, which reads it on stdin', async () => {
+    answering()
+    const image = await ask(delegate(`${base}/snap.jpg`, { videoFilter: 'hflip' }))
+    expect(image).toEqual(Buffer.concat([Buffer.from('filtered:'), jpeg]))
+    expect(spawned).toHaveLength(1)
+    expect(spawned[0]!.args).toEqual(['-i', 'pipe:', '-frames:v', '1', '-filter:v', 'hflip,scale=\'min(640,iw)\':\'min(360,ih)\':force_original_aspect_ratio=decrease', '-f', 'image2', '-'])
+  })
+
+  it('has FFmpeg fetch an address that answers with a web page from then on, as before', async () => {
+    let requests = 0
     handler = (_request, response) => {
+      requests++
       response.writeHead(200, { 'Content-Type': 'text/html' })
       response.end('<html>Login</html>')
     }
+    answering()
     const camera = delegate(`${base}/snap.jpg`)
-
-    await expect(camera.fetchSnapshot()).rejects.toThrow('did not return an image (Content-Type: text/html)')
-    handler = (_request, response) => {
-      response.writeHead(200, { 'Content-Type': 'application/octet-stream' })
-      response.end(jpeg)
-    }
-    expect(await camera.fetchSnapshot()).toEqual(jpeg)
+    await ask(camera)
+    expect(spawned.map(process => process.args.slice(0, 4))).toEqual([['-threads', '1', '-i', `${base}/snap.jpg`], ['-i', 'pipe:', '-frames:v', '1']])
+    expect(log.info).toHaveBeenCalledWith('Still Image Source answers with a web page, not a JPEG: FFmpeg fetches it from now on.', 'Cam')
+    await ask(camera, 1280, 720)
+    expect(requests).toBe(1)
+    expect(camera.snapshots.camera.handedToFfmpeg).toBe(true)
+    expect(camera.snapshots.fetchInput()).toBe(`-i ${base}/snap.jpg`)
   })
 
-  it('reports HTTP errors', async () => {
+  it('takes a snapshot from the video when the camera\'s own fails', async () => {
     handler = (_request, response) => {
-      response.writeHead(401)
+      response.writeHead(500)
       response.end()
     }
-
-    await expect(delegate(`${base}/snap.jpg`).fetchSnapshot()).rejects.toThrow('HTTP status: 401')
+    answering()
+    await ask(delegate(`${base}/snap.jpg`))
+    expect(spawned[0]!.args.slice(0, 4)).toEqual(['-threads', '1', '-i', 'rtsp://camera'])
   })
 
-  it('stops reading a response that never ends', async () => {
+  it('stops reading a picture that never ends, and takes one from the video', async () => {
     handler = (_request, response) => {
-      response.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=frame' })
+      response.writeHead(200, { 'Content-Type': 'image/jpeg' })
+      response.write(jpeg)
       const timer = setInterval(() => response.write(Buffer.alloc(1024 * 1024)), 5)
       response.on('close', () => clearInterval(timer))
     }
-
-    await expect(delegate(`${base}/video.mjpg`).fetchSnapshot()).rejects.toThrow('larger than 20 MB')
+    answering()
+    await ask(delegate(`${base}/snap.jpg`))
+    expect(spawned[0]!.args).toContain('rtsp://camera')
   })
 
-  it('gives up on a camera that answers too slowly', async () => {
+  it('waits for a camera that answers slowly, and after 8 seconds asks the video as well', async () => {
     handler = (_request, response) => {
       response.writeHead(200, { 'Content-Type': 'image/jpeg' })
       response.write(jpeg.subarray(0, 2))
     }
+    answering(Buffer.from([0xFF, 0xD8, 0x01, 0xFF, 0xD9]))
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-
-    const snapshot = delegate(`${base}/snap.jpg`).fetchSnapshot()
-    const failed = expect(snapshot).rejects.toThrow(`within ${SNAPSHOT_TIMEOUT / 1000} seconds`)
+    const camera = delegate(`${base}/snap.jpg`)
+    // Not the size the Homebridge UI asks, which starts the snapshot feed.
+    const snapshot = ask(camera, 1280, 720)
     await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0), { timeout: 2000, interval: 10 })
-    await vi.advanceTimersByTimeAsync(SNAPSHOT_TIMEOUT)
-    await failed
+    await vi.advanceTimersByTimeAsync(7900)
+    expect(spawned).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(await snapshot).toEqual(Buffer.from('filtered:\xFF\xD8\x01\xFF\xD9', 'latin1'))
+    camera.snapshots.stop()
   })
 })
 
@@ -613,10 +784,10 @@ describe('talking back through a camera the plugin talks to itself', () => {
     return delegate
   }
 
-  async function start(delegate: StreamingDelegate, sessionID = 'session-1', callback = vi.fn(), opus = false): Promise<void> {
+  async function start(delegate: StreamingDelegate, sessionID = 'session-1', callback = vi.fn(), opus = false, targetAddress = '192.0.2.20'): Promise<void> {
     await delegate.prepareStream({
       sessionID,
-      targetAddress: '192.0.2.20',
+      targetAddress,
       addressVersion: 'ipv4',
       video: { port: 50000, srtpCryptoSuite: 0, srtp_key: Buffer.alloc(16, 1), srtp_salt: Buffer.alloc(14, 2) },
       audio: { port: 50002, srtpCryptoSuite: 0, srtp_key: Buffer.alloc(16, 3), srtp_salt: Buffer.alloc(14, 4) },
@@ -630,7 +801,8 @@ describe('talking back through a camera the plugin talks to itself', () => {
   }
 
   function twoWayAudio(): boolean | undefined {
-    return vi.mocked(hap.CameraController).mock.calls.at(-1)![0].streamingOptions.audio?.twoWayAudio
+    // A camera of the form before iOS 27: HAP-NodeJS 2.4 types the options as either form.
+    return (vi.mocked(hap.CameraController).mock.calls.at(-1)![0] as CameraControllerLegacyOptions).streamingOptions.audio?.twoWayAudio
   }
 
   /** What the log shows without debug, as one text. */
@@ -726,6 +898,41 @@ describe('talking back through a camera the plugin talks to itself', () => {
     await vi.waitFor(() => expect(openTalkback).toHaveBeenCalledTimes(2))
     delegate.stopStream('session-3')
     await vi.waitFor(() => expect(second.close).toHaveBeenCalled())
+  })
+
+  it('does not give a viewer on this machine, such as the Homebridge UI, the camera\'s speaker', async () => {
+    const speaker = sink()
+    vi.mocked(openTalkback).mockResolvedValue(speaker)
+    const delegate = camera()
+    const streaming: Array<boolean> = []
+    delegate.onStreamingChange = value => streaming.push(value)
+
+    await start(delegate, 'session-ui', vi.fn(), true, '192.168.1.10')
+    await turn()
+    expect(openTalkback).not.toHaveBeenCalled()
+    expect(spawned).toHaveLength(1)
+    expect(vi.mocked(log.info).mock.calls.at(-1)![0]).toMatch(/^Starting video stream: .*, viewer on this machine \(Homebridge UI\)$/)
+    expect(vi.mocked(log.debug).mock.calls.map(([message]) => message)).toContain('A viewer on this machine, such as the Homebridge UI, does not take the camera\'s speaker.')
+    // It still counts as a viewer, for streamTopic.
+    expect(streaming).toEqual([true])
+
+    // The Home app, while the UI still watches, gets the speaker.
+    await start(delegate, 'session-phone')
+    await vi.waitFor(() => expect(openTalkback).toHaveBeenCalledOnce())
+    expect(vi.mocked(log.info).mock.calls.at(-1)![0]).not.toContain('this machine')
+    delegate.stopStream('session-phone')
+    await vi.waitFor(() => expect(speaker.close).toHaveBeenCalled())
+  })
+
+  it('starts no FFmpeg for talking back for a viewer on this machine, with returnAudioTarget', async () => {
+    const delegate = camera({ talkback: undefined, returnAudioTarget: '-f rtp rtp://192.0.2.10:5656' })
+    await start(delegate, 'session-ui', vi.fn(), false, '127.0.0.1')
+    expect(spawned).toHaveLength(1)
+    expect(spawned[0]!.args).not.toContain('rtp://192.0.2.10:5656')
+
+    await start(delegate, 'session-phone')
+    expect(spawned).toHaveLength(3)
+    expect(spawned[2]!.args).toContain('rtp://192.0.2.10:5656')
   })
 
   it('keeps the video going, in one line, when the speaker does not open', async () => {

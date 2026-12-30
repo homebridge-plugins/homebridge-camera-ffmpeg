@@ -5,6 +5,7 @@
  * shows button labels in capitals.
  */
 import type { Speaker } from '../../config/controls.js'
+import type { SettingsNoteCode } from '../../config/settingsCheck.js'
 import type { CameraAddress, CameraRow } from '../../config/summary.js'
 import type { SignInFrom, TalkbackType } from '../../config/talkback.js'
 import type { FailureKind, MqttFailureKind, PreviewMode, SnapshotFetchedBy, TestToneFailureKind, TriggerFailureKind } from '../protocol.js'
@@ -14,7 +15,7 @@ export const text = {
   cameras: 'Cameras',
   openClassicForm: 'Open the Classic Form',
   closeClassicForm: 'Close the Classic Form',
-  classicFormOpen: 'The classic form is open below. This list follows what you change there.',
+  classicFormOpen: 'The classic form is open below. This list follows what you change there. Close it before you select SAVE, so that the settings it does not know are kept.',
   listInfo: 'Each camera is its own HomeKit accessory. Add it to the Home app with the setup code shown in the Homebridge log.',
   listInfoBridged: 'Cameras marked On the bridge reach the Home app through the Homebridge bridge, where an older version of the plugin put them. A camera you add now is its own HomeKit accessory: add it to the Home app with the setup code shown in the Homebridge log.',
   dismiss: 'Dismiss',
@@ -32,6 +33,8 @@ export const text = {
   notInHomeKit: 'This camera is left out of HomeKit until that is put right.',
   needsAttention: 'Needs attention',
   needsAttentionHint: 'Put this right before saving.',
+  /** A camera that works, with settings that need a look: open it to see them. */
+  toReview: (settings: number) => `${settings} to review`,
   pluginSettings: 'Plugin Settings',
 } as const
 
@@ -41,6 +44,8 @@ const plural = (count: number, one: string, more: string): string => `${count} $
 export const unsavedText = {
   title: (cameras: number) => cameras === 0 ? 'You have unsaved changes.' : `You have unsaved changes to ${plural(cameras, 'camera', 'cameras')}.`,
   hint: 'Select SAVE to keep them. Closing keeps a draft.',
+  /** While something has to be put right first. */
+  hintFix: 'Closing keeps a draft.',
   review: 'Review',
   discardAll: 'Discard All…',
   confirmDiscard: 'Discard all unsaved changes?',
@@ -60,7 +65,7 @@ export const unsavedText = {
     nameMissing: () => 'A camera has no name.',
     nameDuplicate: (name: string) => `More than one camera is named "${name}".`,
   },
-  fieldProblem: (name: string, problem: string) => `${name}: ${problem}`,
+  fieldProblem: (name: string, label: string, problem: string) => `${name}, ${label}: ${problem}`,
   willBeDeleted: (name: string) => `"${name}" will be deleted when you save.`,
   undo: 'Undo',
 } as const
@@ -113,16 +118,54 @@ export const cameraTabText = {
   setUpFrom: (model: string) => `Set up from: ${model}`,
   sourceMissing: 'Enter the camera\'s stream address.',
   smallStream: 'This camera also has a smaller stream',
-  smallStreamHint: 'Used for video motion analysis. It needs far less CPU than the main stream.',
+  smallStreamHint: 'Used for video motion analysis and the snapshots of the Homebridge UI\'s camera tiles. It needs far less CPU than the main stream.',
   smallStreamAddress: 'Small stream address',
+  smallStreamPath: 'Enter the smaller stream\'s path to use it.',
   homeApp: 'Shown in the Home app',
-  homeAppHint: 'Empty fields show what the plugin shows by default.',
+  homeAppHint: 'Empty fields show what the camera reports through ONVIF, read again each time Homebridge starts, or else the plugin\'s default. A value typed here stays.',
   extraOptions: 'Extra input options',
   extraOptionsHint: 'Change them on the Advanced tab.',
   manufacturer: 'Manufacturer',
   model: 'Model',
   serialNumber: 'Serial number',
   firmwareRevision: 'Firmware version',
+} as const
+
+/** How the camera is doing, on the Camera tab. */
+export const statusText = {
+  title: 'Status',
+  fine: 'No problems',
+  look: 'Needs a look',
+  since: (time: string) => `Since Homebridge started: ${time}.`,
+  snapshotFrom: {
+    address: 'From the camera\'s own picture address.',
+    still: 'From the FFmpeg input under Snapshots.',
+    posted: 'A picture sent to the plugin.',
+    running: 'From video that is running anyway, which costs the camera nothing more.',
+    feed: 'From the snapshot feed.',
+    video: 'From the video, with a connection to the camera for each one.',
+  },
+  snapshotFailing: (time: string) => `The Home app has had none since ${time}.`,
+  noSnapshot: 'The Home app has not asked for one yet.',
+  motion: 'Motion',
+  doorbell: 'Doorbell',
+  last: (time: string) => `Last: ${time}.`,
+  never: 'None yet.',
+  eventsLabel: 'Camera events',
+  events: {
+    'connecting': () => 'Connecting to the camera.',
+    'listening': (time: string) => `Listening since ${time}.`,
+    'lost': (time: string) => `Connection lost: ${time}. The plugin keeps trying.`,
+    'no-events': () => 'The camera offers no events.',
+    'stopped': () => 'Stopped.',
+  },
+  losses: (count: number) => count === 1 ? 'Lost once.' : `Lost ${count} times.`,
+  recorded: (count: number, time: string) => count === 1 ? `1 recording: ${time}.` : `${count} recordings, the last: ${time}.`,
+  empty: (count: number, time: string) => count === 1 ? `1 stayed empty: ${time}.` : `${count} stayed empty, the last: ${time}.`,
+  broken: (count: number, time: string) => `Arrived with parts missing in ${count} recordings or live views, the last: ${time}.`,
+  tcpHint: 'The stream comes over UDP, which does not send lost packets again. TCP does.',
+  brokenHint: 'The network loses packets, or the camera sends broken video. Check its Wi-Fi signal or its cable.',
+  useTcp: 'Use TCP',
 } as const
 
 /** The ONVIF panel of the Camera tab, and what a linked camera fills in on other tabs. */
@@ -135,6 +178,8 @@ export const onvifPanelText = {
   linking: 'Linking\u2026',
   cancel: 'Cancel',
   address: 'ONVIF address',
+  addressMissing: 'Enter the address, or select Unlink to remove the link.',
+  addressWrong: 'Enter an address that begins with http:// or https://.',
   addressHint: 'The camera\'s device service, such as http://192.168.1.21/onvif/device_service.',
   username: 'ONVIF username',
   password: 'ONVIF password',
@@ -149,17 +194,24 @@ export const onvifPanelText = {
   apply: 'Apply Changes',
   keep: 'Keep As It Is',
   unlink: 'Unlink',
-  unlinkConfirm: 'Unlink this camera from ONVIF? Its stream addresses stay as they are.',
+  unlinkConfirm: 'Unlink this camera from ONVIF? Its stream addresses stay as they are. The plugin no longer follows the camera\'s own motion detection and doorbell, and takes no snapshots that need the ONVIF address or sign-in.',
   passwordOffer: 'Also update the password in this camera\'s stream addresses?',
   passwordUpdate: 'Update Them',
-  fillFromCamera: 'Fill from Camera',
+  useCameraDetails: 'Use the Camera\'s Details',
+  followsCamera: 'The fields the camera reports are now empty: the Home app shows what the camera reports, read again each time Homebridge starts.',
+  fromCamera: '(from the camera)',
   useCameraAddress: 'Use the Camera\'s Address',
   noSnapshot: 'The camera has no snapshot address. Still pictures come from the video stream.',
+  unusableSnapshot: 'The camera gives a snapshot address the plugin cannot read as being on the camera\'s host, so it is not used. Still pictures come from the video stream.',
+  useSmallStream: 'Use the Camera\'s Small Stream',
+  noSmallStream: 'The camera offers no smaller stream.',
+  snapshotSignIn: 'The address is written without the user name and password: the plugin signs in with the camera\'s ONVIF ones when the camera asks. This needs plugin version 4.5.0 or later.',
   changed: (label: string) => `${label}:`,
   empty: '(empty)',
   fields: {
     source: 'Stream address',
     subSource: 'Small stream address',
+    stillImageSource: 'Picture address',
     manufacturer: 'Manufacturer',
     model: 'Model',
     serialNumber: 'Serial number',
@@ -169,6 +221,7 @@ export const onvifPanelText = {
 
 /** The Video tab. */
 export const videoTabText = {
+  modernNote: 'This camera is Modern: HomeKit gets the tiers on the Recording tab, the camera\'s H.265 passed through. The settings here apply only if it stays Standard.',
   how: 'How video reaches HomeKit',
   copy: 'Pass the camera\'s video through (lightest)',
   copyHint: 'Uses almost no CPU. The camera has to send H.264.',
@@ -209,6 +262,8 @@ export const videoTabText = {
     rotateRight: 'Rotate 90\u00B0 right',
     rotateLeft: 'Rotate 90\u00B0 left',
   } as Record<string, string>,
+  turnNotLive: 'Live view is not turned while the camera\'s video is passed through. Snapshots and recordings are.',
+  convertInstead: 'Convert in Homebridge',
   customFilters: 'Custom filters',
   more: 'More video options',
   encoderOptions: 'Encoder options',
@@ -237,7 +292,7 @@ export const soundTabText = {
   format: 'Sound format',
   formats: { aac: 'AAC-ELD (default)', opus: 'Opus' },
   noAacEld: 'The FFmpeg Homebridge runs has no AAC-ELD encoder (libfdk_aac). Choose Opus.',
-  customFormat: (name: string) => `Custom sound encoder: ${name}`,
+  unknownFormat: (name: string) => `The settings name the sound format "${name}", which the plugin does not know: it sends AAC-ELD.`,
   track: 'Sound track',
   trackFirst: 'The first sound track',
   trackLine: (line: { file: number, stream: number, codec: string }) => `${line.file}:${line.stream} \u00B7 ${line.codec}`,
@@ -281,10 +336,10 @@ export const soundTabText = {
   fromScript: (brand: string) => `This speaker output sends to a ${brand} camera through a script. The plugin now talks to it itself, with no script.`,
   useBuiltIn: (label: string) => `Use "${label}" instead`,
   testTone: 'Play Test Tone',
-  testToneHint: 'Plays a 2-second beep through the speaker output above, saved or not.',
-  testToneSpeakerHint: 'Plays a 2-second beep through the camera\'s speaker, as set above, saved or not.',
-  tonePlaying: 'Playing the tone…',
-  toneSent: 'Sent. You should hear a beep from the camera.',
+  testToneHint: 'A voice says "Mic check, 1, 2, 3" through the speaker output above, saved or not, and "Testing, testing, 1, 2, 3" the next time.',
+  testToneSpeakerHint: 'A voice says "Mic check, 1, 2, 3" through the camera\'s speaker, as set above, saved or not, and "Testing, testing, 1, 2, 3" the next time.',
+  tonePlaying: 'Playing…',
+  toneSent: 'Sent. You should hear a voice from the camera.',
   toneFailed: {
     'no-target': () => 'Enter the speaker output first.',
     'busy': () => 'A tone is still playing. Try again in a moment.',
@@ -315,8 +370,11 @@ export const motionTabText = {
   motion: 'Motion sensor',
   doorbell: 'Doorbell',
   triggers: 'What triggers them',
+  triggersNeedSensor: 'Nothing here has an effect until the motion sensor or the doorbell above is on.',
   on: 'On',
   off: 'Off',
+  /** In place of On, for a trigger that has no sensor to turn on. */
+  needsSensor: 'Needs a sensor',
   mqtt: 'MQTT message',
   noBroker: 'No MQTT broker is set for the plugin. Set one in the plugin\'s settings first.',
   mqttGroups: { motion: 'Motion', reset: 'Motion ends', doorbell: 'Doorbell' } as Record<string, string>,
@@ -344,12 +402,13 @@ export const motionTabText = {
   switchesSwitch: 'Add switches for motion and the doorbell',
   switchesHint: 'Lets automations and people trigger motion and the doorbell by hand.',
   clearAfter: 'Clear motion after',
-  clearAfterHint: 'Applies to MQTT, HTTP and switches.',
+  clearAfterHint: 'Applies to MQTT, HTTP, switches and video analysis. Video analysis also waits this long before it reports motion again, or 15 seconds while this is empty. Never is for MQTT and HTTP only: with it, switches and video analysis clear motion after 1 second.',
   seconds: 'seconds',
   never: 'Never',
   timeoutProblem: 'Enter a whole number of seconds from 1 up.',
   motionDoorbell: 'Also ring the doorbell on motion',
   motionDoorbellHint: 'Makes motion alerts show on Apple TV.',
+  motionDoorbellNeedsDoorbell: 'Needs the doorbell above.',
   more: 'More',
 } as const
 
@@ -360,12 +419,13 @@ export const onvifEventsText = {
   needsLink: 'Link this camera to ONVIF on the Camera tab to use its own motion detection.',
   useIt: 'Use the camera\'s own detection',
   useItHint: 'The camera tells the plugin about motion and presses of its doorbell button through ONVIF events.',
-  needsSensor: 'Turn on the motion sensor or the doorbell above for it to report to.',
+  needsSensor: 'Turn on the motion sensor or the doorbell above, or choose the events for them below.',
   motionTrigger: 'Motion trigger',
   doorbellTrigger: 'Doorbell trigger',
   usual: 'The camera\'s usual events',
+  noEvent: 'No event',
   chooseEvents: 'Choose Events\u2026',
-  chooseHint: 'Listen to what the camera sends, and pick the events that count.',
+  chooseHint: 'See what the camera sends, and tick the events that count.',
   motionEnds: 'Motion ends',
   ends: {
     auto: 'Automatically',
@@ -379,6 +439,9 @@ export const onvifEventsText = {
   } as Record<string, (seconds: number) => string>,
   hold: 'Seconds after the last motion event',
   holdProblem: 'Enter a whole number of seconds from 1 up.',
+  join: 'Seconds after the camera\'s stop event',
+  joinHint: 'Joins motions close together into one recording, as many cameras stop and start again while someone walks past. 0 ends motion at once.',
+  joinProblem: 'Enter a whole number of seconds from 0 up.',
   proven: 'The plugin found that this camera reports when motion stops, so motion ends when the camera says so.',
   notProven: 'The plugin has not seen this camera report when motion stops yet.',
   reset: 'Reset',
@@ -388,11 +451,10 @@ export const onvifEventsText = {
   clearAfterNote: 'Motion from the camera\'s own detection ends as set above, not with Clear motion after.',
   // The live event view.
   eventsFrom: (name: string) => `Events from ${name}`,
-  intro: 'Walk in front of the camera, or press its doorbell button, and watch what arrives.',
+  intro: 'Tick what each event should do. To find the right one, walk in front of the camera or press its doorbell button: the event that arrives lights up.',
   state: {
     connecting: 'Connecting',
     listening: 'Listening',
-    paused: 'Paused',
     lost: 'Reconnecting',
     stopped: 'Stopped',
   } as Record<string, string>,
@@ -406,31 +468,38 @@ export const onvifEventsText = {
   hideRepeats: 'Hide repeats',
   askStates: 'Ask for Current States',
   askStatesRefused: 'This camera does not support it.',
-  triggers: 'Triggers',
+  eventList: 'Events',
   motion: 'Motion',
   doorbell: 'Doorbell',
-  motionOff: 'The motion sensor is off.',
-  doorbellOff: 'The doorbell is off.',
-  noDoorbellYet: 'None yet. Press the doorbell button and pick the event that appears.',
-  noMotionYet: 'None yet. Walk in front of the camera and pick the event that appears.',
-  chosenAutomatically: 'Chosen automatically',
-  everyEvent: 'every event',
-  isTrue: (item: string) => `${item} = true`,
-  anyItem: 'on',
+  tick: (use: string, name: string) => `${use}: ${name}`,
+  byHand: 'Written by hand in the config in a form the page cannot change.',
   lastSeen: (time: string) => `Last seen ${time}`,
   notSeen: 'Not seen yet',
-  remove: 'Remove',
+  on: 'On',
+  off: 'Off',
+  showMore: (count: number) => `Show ${count} more ${count === 1 ? 'event' : 'events'} this camera can send`,
+  showFewer: 'Show fewer events',
+  // What counts now, under the list.
+  summary: 'What counts now',
+  sensorOff: { motion: 'The motion sensor is off. Tick Motion on an event to turn it on.', doorbell: 'The doorbell is off. Tick Doorbell on an event to turn it on.' },
+  turnedOn: { motion: 'The motion sensor was off. It is now on.', doorbell: 'The doorbell was off. It is now on.' },
+  automatic: 'Automatic',
+  usualWhenSeen: 'The camera\'s usual events, once it sends one.',
+  noneCounts: { motion: 'No event. The camera\'s events never report motion.', doorbell: 'No event. The camera\'s events never ring the doorbell.' },
+  useUsualLabel: (use: string) => `Use the usual events for ${use}`,
+  everyEvent: 'every event',
+  isTrue: (item: string) => `${item} = true`,
   useUsual: 'Use the Usual Events',
+  log: (count: number) => count === 0 ? 'Event log' : `Event log (${count})`,
+  logEmpty: 'Nothing yet.',
   columns: { time: 'Time', event: 'Event', source: 'Source', data: 'Data', would: 'Would trigger' },
-  useAs: 'Use as',
-  useAsLabel: (name: string) => `Use ${name} as`,
-  useAsMotion: 'Motion trigger',
-  useAsDoorbell: 'Doorbell trigger',
   initialized: 'State',
   repeated: (count: number) => `\u00D7${count}`,
   would: {
     motionOn: 'Motion on',
-    motionOff: 'Motion off',
+    motionOnFor: (seconds: number) => `Motion on for ${seconds} s`,
+    motionOff: (seconds: number) => seconds > 0 ? `Motion off after ${seconds} s, unless it starts again` : 'Motion off',
+    motionGoesOn: 'Motion goes on (another event started it too)',
     timerEnds: 'Ignored (the timer ends motion)',
     repeatedState: 'Ignored (a repeated state)',
     doorbell: 'Doorbell rings',
@@ -442,6 +511,7 @@ export const onvifEventsText = {
   pausedCount: (count: number) => `Paused. ${count} ${count === 1 ? 'event' : 'events'} arrived while paused.`,
   limit: 'Stopped listening after 5 minutes.',
   stoppedListening: 'Stopped listening.',
+  interrupted: 'Stopped listening because the connection to Homebridge was interrupted.',
   noEvents: 'This camera does not offer ONVIF events.',
   refusedSubscription: 'The camera refused another event subscription. It may allow only a few at a time. Wait a minute and try again, or restart the camera.',
   auth: 'The camera rejected the ONVIF user name or password.',
@@ -451,11 +521,14 @@ export const onvifEventsText = {
   listenAnyway: 'Listen Anyway',
   cancel: 'Cancel',
   stopsSeen: (times: Array<number>) => `This camera reports when motion stops (seen ${times.length} ${times.length === 1 ? 'time' : 'times'}, ${times.map(time => `${time} s`).join(times.length === 2 ? ' and ' : ', ')} after it started).`,
-  noStopsYet: 'No reliable stop events seen yet. Keep the timer.',
   useStops: 'Use the Camera\'s Stop Events',
   usingStops: 'Motion ends when the camera says it has stopped.',
-  digitalInputHint: 'A digital input is often a doorbell button wired to the camera.',
-  peopleHint: 'To count only people as motion, use a person event as the motion trigger.',
+  // Under the event they are about.
+  digitalInputHint: 'Often a doorbell button wired to the camera.',
+  statusHint: 'How the camera is doing, not something it saw. Some cameras send it every minute, so leave it unticked.',
+  statusCounts: (names: string) => `${names} says how the camera is doing, not that something happened in front of it, and may come every minute.`,
+  statusTakeOut: 'Stop Counting It',
+  peopleHint: 'To count only people as motion, tick Motion here and untick it on the others.',
   topicNames: {
     'VideoSource/MotionAlarm': 'Motion alarm',
     'RuleEngine/CellMotionDetector/Motion': 'Cell motion detection',
@@ -477,6 +550,9 @@ export const onvifEventsText = {
     'VideoSource/ImageTooDark': 'Image too dark',
     'VideoSource/ImageTooBright': 'Image too bright',
     'VideoSource/ImageTooBlurry': 'Image too blurry',
+    'Monitoring/ProcessorUsage': 'Processor load',
+    'Monitoring/OperatingTime': 'Operating time',
+    'Device/HardwareFailure': 'Hardware fault',
   } as Record<string, string>,
 } as const
 
@@ -495,7 +571,85 @@ export const recordingTabText = {
   outside: 'Set up outside Homebridge',
   prebuffer: 'Start clips a few seconds before the event',
   prebufferHint: 'Keeps reading the camera while recording is on in the Home app. One extra FFmpeg process per camera.',
+  recordingCopy: 'Record the camera\'s own video',
+  recordingCopyHint: 'Saves most of the CPU a recording takes, as nothing is converted. Needs H.264 no larger than 1920x1080, with a keyframe at least every 4 seconds. Otherwise clips are converted, and the log says why.',
+  recordingCopyFilter: 'Off while this camera has a video filter: clips are converted, so that the filter applies to them.',
   afterSaving: 'After saving, turn recording on for this camera in the Home app.',
+} as const
+
+/** HomeKit's newer camera form, for iOS 27, at the end of the Recording tab. */
+export const modernFormText = {
+  title: 'HomeKit camera type',
+  standard: 'Standard',
+  standardHint: 'Works with every Apple device.',
+  modern: 'Modern (HomeKit Secure Video 3)',
+  modernHint: 'Higher quality video. Every Apple device in your home, including the home hub, must be on version 27 or later.',
+  badge: 'Modern',
+  badgeHint: 'In HomeKit\'s newer camera form, for iOS 27.',
+  needsHevc: (codec: string) => `HomeKit's iOS 27 camera form needs H.265. This camera sends ${codec}, and converting it would load this computer, so it stays Standard.`,
+  notOffered: 'This camera is set to Modern, HomeKit\'s newer camera form. Its settings show here once the running plugin says that this Homebridge has the form: Homebridge 2.6 or later, restarted since the plugin was updated.',
+  needs: 'What Modern needs',
+  met: 'Done',
+  notMet: 'Missing',
+  unknown: 'Not checked',
+  hap: 'Homebridge with HAP-NodeJS 2.4.0 or later',
+  hapRunning: (hap: string) => `This Homebridge has HAP-NodeJS ${hap}.`,
+  node: 'Node.js 22.20 or later',
+  nodeRunning: (version: string) => `This Homebridge runs Node.js ${version}.`,
+  nodeOld: (version: string) => `This Homebridge runs Node.js ${version}. Update Node.js to 22.20 or later.`,
+  hevc: 'The camera sends H.265',
+  startPreview: 'Start a preview to check.',
+  hevcMissing: 'The streams checked are not H.265. Modern passes the camera\'s own H.265 through and converts nothing.',
+  opus: 'Opus audio',
+  opusHint: 'Modern sends the camera\'s sound as Opus, whatever the Sound format is.',
+  opusMissing: 'The FFmpeg in use has no Opus encoder (libopus). Choose one that has it in Plugin Settings.',
+  noSound: 'No sound is sent: sound is off on the Sound tab.',
+  devices: 'Every Apple device and home hub is on iOS 27, tvOS 27 or later',
+  devicesHint: 'Homebridge cannot see this. Check it yourself.',
+  trigger: 'A motion sensor or doorbell is set up',
+  triggerMissing: 'Turn on the motion sensor or the doorbell on the Motion & Doorbell tab: Modern starts its recordings at their events.',
+  videoFilter: 'Live view and recordings need no video filter',
+  videoFilterMissing: (filters: string) => `Modern passes the camera's video through as it is, so the video filters (${filters}) apply to snapshots only: what they crop, mask or turn is seen as the camera sends it in live view and in recordings.`,
+  videoFilterNowhere: (filters: string) => `Modern passes the camera's video through as it is, and snapshots leave out video filters that need the graphics chip, so the video filters (${filters}) apply nowhere: what they crop, mask or turn is seen as the camera sends it in live view, in recordings and in snapshots.`,
+  streams: 'The camera\'s streams',
+  streamNames: { source: 'Main stream', subSource: 'Small stream' },
+  notChecked: 'Not checked yet',
+  streamRow: (stream: string, found: string) => `${stream}: ${found}`,
+  check: 'Check',
+  checkStream: { source: 'Check the main stream', subSource: 'Check the small stream' },
+  notUsed: 'Not used: Modern takes H.265 only.',
+  sizeUnknown: 'The preview has not found its size. Check it again, or write its tier in the classic form.',
+  fpsUnknown: 'The preview has not found a frame rate of 60 or less. Check it again, or write its tier in the classic form.',
+  bitrateUnknown: 'Bitrate not measured yet. Check this stream: the preview measures it while it shows the stream as it is.',
+  kbits: (kbps: number) => `${kbps} kbit/s`,
+  tiers: 'What HomeKit gets',
+  uses: { view: 'Live view', record: 'Recording', both: 'Live view and recording' },
+  useChecked: 'Use the Checked Streams',
+  useCheckedHint: 'Writes the tiers again from the streams checked above, as they were found.',
+  tierLeftOut: (place: number) => `Tier ${place} in the config is left out as it is written. Use the checked streams to write the tiers again.`,
+  refusals: {
+    tiersMissing: 'The camera stays Standard until it has a tier: check its streams above.',
+    needsHevc: 'The camera stays Standard: its tiers are all H.264, and converting it would load this computer.',
+    noUsableTier: 'The camera stays Standard: none of its tiers can be used. Use the checked streams to write them again.',
+    noTrigger: 'The camera stays Standard until its motion sensor or doorbell is on.',
+  },
+  aboveApple: (stream: string, kbps: number, maximum: number, size: string) => `${stream}: ${kbps} kbit/s is above Apple's ${maximum} kbit/s for ${size}. Lower this stream's bitrate in the camera to ${maximum} kbit/s or less, then check it again: a stream far above what HomeKit is told can start rough.`,
+  watchAway: (stream: string, kbps: number) => `${stream}: ${kbps} kbit/s. An Apple Watch away from home plays this camera only when its lowest tier is 225 kbit/s or less: to allow it, lower this stream's bitrate in the camera.`,
+  speakerNone: 'In Modern, the camera has a speaker in HomeKit only with talking back set up on the Sound tab.',
+  speakerRate: 'In Modern, a viewer\'s voice reaches the speaker output as Opus at 48 kHz: give the output its own rate with -ar, such as -ar 8000 or -ar 16000.',
+  afterSaving: 'Takes effect after you save and restart Homebridge.',
+  confirmModern: (name: string) => `Switch ${name} to Modern?`,
+  hidesRecordings: 'The Home app hides this camera\'s recordings while it is Modern. They come back when you switch it back to Standard.',
+  everyDevice: 'Every Apple device and home hub in your home must be on iOS 27, tvOS 27 or later. Devices on older versions cannot use this camera.',
+  staysPaired: 'The camera stays paired, and keeps its room and automations.',
+  filtersSnapshotsOnly: (filters: string) => `The video filters (${filters}) apply to snapshots only: live view and recordings show the camera's video as it sends it, with nothing cropped or masked.`,
+  filtersNowhere: (filters: string) => `The video filters (${filters}) apply nowhere, as they need the graphics chip: live view, recordings and snapshots show the camera's video as it sends it, with nothing cropped or masked.`,
+  switchToModern: 'Switch to Modern',
+  needsTier: 'Check the camera\'s streams first: Modern needs an H.265 stream whose size, frame rate and bitrate the preview has found.',
+  confirmStandard: (name: string) => `Switch ${name} back to Standard?`,
+  hidesModernRecordings: 'The Home app hides the recordings made while the camera was Modern, and shows the earlier ones again.',
+  switchToStandard: 'Switch to Standard',
+  cancel: 'Cancel',
 } as const
 
 /** The Snapshots tab. */
@@ -514,6 +668,15 @@ export const snapshotsTabText = {
   customLabel: 'FFmpeg input for still pictures',
   customMissing: 'Enter FFmpeg input options, such as -i http://192.168.1.20/snapshot.cgi.',
   posted: 'Events sent over HTTP can carry their own picture, which is shown for 30 seconds.',
+  fromAddress: 'Snapshots come from the camera\'s own picture address, which the plugin downloads itself, without FFmpeg, signing in as the camera asks. While it fails, snapshots come from the video.',
+  fromAddressOwnSignIn: 'It signs in with the user name and password in the address.',
+  fromAddressOnvifSignIn: 'It signs in with the camera\'s ONVIF user name and password, as the address is on the camera\'s ONVIF host and holds none of its own.',
+  fromOnvif: 'When the camera gives a picture address through ONVIF, snapshots come from there: the plugin asks for the address at start-up and signs in to it with the camera\'s ONVIF user name and password. When it gives none, and until a picture came from it, they come from the video.',
+  fromVideo: 'Snapshots come from a frame of the video: the newest keyframe of the recording buffer while it runs, or else a frame FFmpeg takes from the stream.',
+  fromCustom: 'Snapshots come from this FFmpeg input, which FFmpeg opens for every snapshot.',
+  fromCustomAddress: 'Snapshots come from this address, which the plugin downloads itself first, without FFmpeg, as a picture address on the camera. When the camera gives the plugin no picture there, such as a video stream, FFmpeg fetches it as written from then on. While it fails, snapshots come from the video.',
+  useOnvif: 'Use the picture address the camera gives through ONVIF',
+  useOnvifHint: 'Turn this off for a camera whose picture there is wrong, such as old or too small: snapshots then come from the video.',
 } as const
 
 /** The Advanced tab. */
@@ -568,6 +731,8 @@ export const modelText = {
   searchPlaceholder: 'Search by brand or model, e.g. Reolink RLC-810A',
   loading: 'Loading the list of cameras\u2026',
   loadFailed: 'The list of cameras did not load. Search your network, or enter the address yourself.',
+  /** The same, when the page may be past the time its files are served. */
+  loadFailedLong: 'The list of cameras did not load, because this page has been open for more than 30 minutes. Close the settings and open them again, or enter the address yourself.',
   brands: 'Brands',
   columns: { model: 'Model', stream: 'Stream', source: 'Source' },
   anyModel: '(any model)',
@@ -705,6 +870,7 @@ export const onvifAddText = {
   noAnswer: (at: string) => `The camera did not answer at ${at}.`,
   notOnvif: 'This address answered, but not as an ONVIF device.',
   noVideo: 'This device has no video service. It may be an I/O module.',
+  unusableStream: 'The camera gives a stream address the plugin cannot read as being on the camera\'s host, so it is not used. Choose another profile, or add the camera by its address.',
   back: 'Back',
   continue: 'Continue',
   mainTitle: 'Main stream (live view and recording)',
@@ -722,6 +888,8 @@ export const onvifAddText = {
   sound: 'Send the camera\'s sound to HomeKit',
   motion: 'Motion sensor, from the camera\'s own detection',
   doorbell: 'Doorbell',
+  copy: 'Pass the camera\'s video through',
+  copyHint: 'Recommended for this camera: it sends H.264, so Homebridge does not have to convert its live view.',
   recording: 'Record with HomeKit Secure Video',
   recordingHint: 'Needs a home hub and an iCloud+ plan.',
   recordingNeedsTrigger: 'Turn on the motion sensor or the doorbell to record.',
@@ -773,7 +941,6 @@ export const streamText = {
   keptAs: (reason: string) => `This camera's stream is set with FFmpeg options that cannot be shown as fields (${reason}). It works as before and is saved unchanged.`,
   keptReasons: {
     notText: 'it is not text',
-    noInput: 'it has no -i input',
     severalInputs: 'it has more than one input',
     inputWithoutValue: 'nothing follows -i',
     unknownOption: (option: string) => `it uses ${option}, which this page does not know`,
@@ -786,6 +953,7 @@ export const streamText = {
   confirmStartOverHint: 'The FFmpeg options stay until the new address is complete. Cancel or REVERT brings them back.',
   cancel: 'Cancel',
   rawLabel: 'FFmpeg options',
+  keptNoInput: 'This camera\'s FFmpeg options name no input: there is no -i in them. FFmpeg then has nothing to open, so the camera is unlikely to work. They are saved unchanged.',
   noInput: 'FFmpeg options name the input after -i, such as -i rtsp://192.168.1.20/stream.',
   result: 'What FFmpeg will be given',
   partLabel: (address: string, part: string) => `${address}: ${part}`,
@@ -821,6 +989,9 @@ export const editorText = {
     sound: 'Sound & Microphone',
     recording: 'Recording (HomeKit Secure Video)',
   } as Partial<Record<TabId, string>>,
+  /** A button to the tab, or to Plugin Settings, where a setting that is missing is made. */
+  openTab: (tab: string) => `Open the ${tab} Tab`,
+  openSettings: 'Open Plugin Settings',
   hasErrors: 'has errors',
   delete: 'Delete\u2026',
   confirmDelete: (name: string) => `Delete "${name}"?`,
@@ -834,6 +1005,50 @@ export const editorText = {
   copied: 'Copied.',
   copyFailed: 'The browser did not let the page copy it.',
   changeMarks: { added: 'added', removed: 'removed', changed: 'changed' },
+} as const
+
+/** What in a camera's settings needs a look (config/settingsCheck.ts): the line under its name, and the list it opens. */
+export const checkText = {
+  count: (settings: number) => settings === 1 ? '1 setting here needs a look.' : `${settings} settings here need a look.`,
+  review: 'Review',
+  notes: {
+    nameMissing: name => `This camera has no name. The plugin calls it "${name}".`,
+    sourceWithoutInput: () => 'The FFmpeg options of the video name no input (-i), so FFmpeg has nothing to open.',
+    stillImageWithoutInput: () => 'The FFmpeg input for still pictures names no input (-i), so FFmpeg has nothing to take them from.',
+    videoFilterWithCopy: () => 'The camera\'s video is passed through, so video filters, such as turning the picture, do not reach live view. They apply to snapshots, and to recordings that Homebridge converts.',
+    acodecUnsupported: name => `The plugin does not know the sound format "${name}", and sends AAC-ELD.`,
+    recordingWithoutTrigger: () => 'Recording is on, but the motion sensor and the doorbell are off. HomeKit records only when one of them is triggered.',
+    prebufferWithoutRecording: () => '"Start clips a few seconds before the event" does nothing while recording is off.',
+    recordingCopyWithoutRecording: () => '"Record the camera\'s own video" does nothing while recording is off.',
+    recordingCopyWithFilter: () => '"Record the camera\'s own video" does nothing with this camera\'s video filter: clips are converted, so that the filter applies to them.',
+    onvifNotObject: () => 'The onvif setting is not a group of settings, so the plugin does not use ONVIF for this camera.',
+    onvifAddressInvalid: () => 'The ONVIF address is not one the plugin can use, such as http://192.168.1.21/onvif/device_service, so it does not use ONVIF for this camera.',
+    onvifEventsWithoutTrigger: () => 'The camera\'s own detection is on, but the motion sensor and the doorbell are off, so its events do nothing.',
+    onvifMotionEndUnknown: value => `The plugin does not know "${value}" as a way for motion to end, and chooses one itself.`,
+    onvifMotionHoldInvalid: value => `The time after which ONVIF motion ends, "${value}", is not a number of seconds above 0, so it is 30 seconds.`,
+    onvifMotionJoinInvalid: value => `The wait after the camera\'s stop event, "${value}", is not a number of seconds, so it is 10 seconds.`,
+    onvifTopicsInvalid: key => `${key} is not a list of events, so the plugin uses the camera's usual events.`,
+    talkbackIgnored: () => 'Talking back is set twice. The plugin uses the FFmpeg output (returnAudioTarget), not the camera speaker (talkback).',
+    talkbackTypeUnknown: type => `The plugin does not know the camera speaker "${type}", so talking back is off.`,
+    talkbackUnusable: problem => problem === 'not-rtsp'
+      ? 'Talking back is off: over ONVIF it needs a stream address that starts with rtsp://.'
+      : problem === 'not-object' ? 'Talking back is off: the talkback setting is not a group of settings.' : 'Talking back is off: the settings name no camera to talk to.',
+    stillRepeatsSource: () => 'Still pictures are set to come from the video\'s own address. Without that setting the plugin takes them from there too, and can also use the newest picture of a recording buffer that runs, or the picture address the camera gives through ONVIF.',
+    limitsWithCopy: () => 'The camera\'s video is passed through, so the limits for its size, frame rate and bitrate do nothing.',
+    forceMaxWithoutLimit: () => '"Always use these limits" is on, but no limit is set, so it does nothing.',
+    analysisWithEvents: () => 'Video analysis and the camera\'s own detection are both on. Video analysis keeps an FFmpeg running all the time, and the camera\'s own events cost far less. If they are enough, turn video analysis off.',
+    firmwareFixed: version => `The firmware version is written here as ${version}, so the Home app keeps showing that after the camera is updated.`,
+  } satisfies Record<SettingsNoteCode, (detail: string) => string> as Record<SettingsNoteCode, (detail: string) => string>,
+  /** The button that takes the setting out, for the notes that have one. */
+  changes: {
+    acodecUnsupported: 'Remove the Sound Format',
+    prebufferWithoutRecording: 'Turn It Off',
+    recordingCopyWithoutRecording: 'Turn It Off',
+    recordingCopyWithFilter: 'Turn It Off',
+    stillRepeatsSource: 'Remove the Setting',
+    limitsWithCopy: 'Remove the Limits',
+    forceMaxWithoutLimit: 'Turn It Off',
+  } as Partial<Record<SettingsNoteCode, string>>,
 } as const
 
 /** Plugin Settings (S23): the settings of the plugin as a whole. */
@@ -898,11 +1113,17 @@ export const settingsText = {
   ffmpegUnknown: 'The settings page\'s server could not be asked which FFmpeg this is.',
   hasEncoder: ', available',
   lacksEncoder: ', missing',
-  encoderNames: { libfdk_aac: 'AAC-ELD', libopus: 'Opus', h264_videotoolbox: 'VideoToolbox', h264_vaapi: 'VAAPI', h264_qsv: 'Quick Sync', h264_v4l2m2m: 'V4L2', h264_omx: 'OMX' } as Record<string, string>,
+  encoderNames: { libfdk_aac: 'AAC-ELD', libopus: 'Opus', h264_videotoolbox: 'VideoToolbox', h264_vaapi: 'VAAPI', h264_qsv: 'Quick Sync', h264_v4l2m2m: 'V4L2', h264_omx: 'OMX', hevc_videotoolbox: 'VideoToolbox', hevc_vaapi: 'VAAPI', hevc_qsv: 'Quick Sync', libx265: 'libx265' } as Record<string, string>,
+  hevc: 'H.265',
+  hevcEncoders: (names: string) => `H.265 (${names})`,
   bridge: 'Bridge',
   childBridge: 'Runs on its own child bridge',
   mainBridge: 'Runs on the main bridge',
-  bridgeHint: 'Change this under Bridge Settings in Homebridge UI.',
+  // The names the Homebridge UI gives them.
+  childBridgeHint: 'To change it, select Child Bridge Config in the plugin\'s menu on the Plugins page of the Homebridge UI.',
+  childBridgeUnnamed: 'It has no name, so Homebridge gives it the plugin\'s package name, and the log warns at each start that the Home app may not take it.',
+  nameChildBridge: (name: string) => `Name it ${name}`,
+  mainBridgeHint: 'To give it a child bridge, select Set Up Child Bridge by the plugin on the Plugins page of the Homebridge UI.',
   more: 'More',
   name: 'Name',
   nameHint: 'The plugin\'s name in the Homebridge log.',
@@ -912,6 +1133,7 @@ export const settingsText = {
   openClassicForm: 'Open the Classic Form',
   closeClassicForm: 'Close the Classic Form',
   classicFormOpen: 'The classic form is open below. This page follows what you change there.',
+  classicFormHint: 'The Homebridge UI makes this form. While it is open, it fills in defaults and drops the settings it does not know. Close it before you select SAVE: the page then puts those back and keeps your changes.',
 } as const
 
 /** The preview panel's words. */
@@ -928,15 +1150,22 @@ export const snapshotText = {
     switch (how) {
       case 'address':
         return host ? `fetched directly from ${host}` : 'fetched directly'
+      case 'onvif':
+        return host ? `fetched directly from ${host}, the address the camera gives through ONVIF` : 'fetched directly from the address the camera gives through ONVIF'
       case 'ffmpeg':
         return host ? `fetched by FFmpeg from ${host}` : 'fetched by FFmpeg'
       case 'stream':
         return 'a frame from the video stream'
     }
   },
+  signedIn: (scheme: 'basic' | 'digest') => `signed in with ${scheme === 'digest' ? 'Digest' : 'Basic'}`,
+  handedOver: 'Not the camera\'s own snapshot, so FFmpeg fetched it, as the plugin then does:',
+  fellBack: 'A frame of the video, as the plugin takes while the camera\'s picture address cannot be used:',
 }
 
 export const previewText = {
+  /** The button that shows them on a phone. */
+  options: 'Preview options and test snapshot',
   start: 'Start Preview',
   startHint: 'Opens one connection to the camera for up to 60 seconds.',
   loading: 'Loading the video decoder…',
@@ -973,6 +1202,12 @@ export const previewText = {
   modeHints: {
     homekit: 'Runs the same FFmpeg command as a live view in the Home app.',
     camera: 'Shows the camera\'s own stream, passed through, with nothing converted.',
+    passedThrough: 'This camera is Modern: HomeKit gets its H.265 as it is, so this shows the camera\'s own stream, with nothing converted.',
+  },
+  stream: 'Stream',
+  streams: {
+    source: 'Main stream',
+    subSource: 'Small stream',
   },
   simulations: {
     phone: 'iPhone or iPad · 1920 × 1080',
@@ -1018,6 +1253,8 @@ export const previewText = {
     h265: 'No decoder for the camera\'s H.265 video could be loaded, so you are seeing a compatibility view (10 pictures a second).',
     load: 'The browser decoder could not be loaded, so you are seeing a compatibility view (10 pictures a second).',
     slow: 'This device cannot decode the video fast enough, so you are seeing a compatibility view (10 pictures a second).',
+    /** After the first two, when the page may be past the time its files are served. */
+    openLong: 'This page has been open for more than 30 minutes: close the settings and open them again to load it.',
     realEncoder: 'The statistics are from the real encoder.',
     why: 'Why?',
     whyText: 'Compatibility view is only used when no decoder for the camera\'s video can be loaded in this browser, for H.264 or H.265, or when this device is too slow to decode.',
@@ -1026,6 +1263,7 @@ export const previewText = {
     limit: (seconds: number) => `Preview stopped after ${seconds < 120 ? `${seconds} seconds` : `${Math.round(seconds / 60)} minutes`}.`,
     stopped: 'Preview stopped.',
     hidden: 'Preview stopped while the page was in the background.',
+    lost: 'Preview stopped because the connection to Homebridge was interrupted.',
     heartbeat: 'Preview stopped because the page stopped answering.',
     replaced: 'Preview stopped because another one started.',
     finished: 'The stream ended.',
@@ -1063,8 +1301,11 @@ const failureTexts = {
   other: 'The preview failed.',
 }
 
-/** Why a preview failed, and what to do about it. */
-export function failureText(failure: { kind: FailureKind, host?: string, encoder?: string, codec?: string, path?: string }, mode: PreviewMode, player?: PlayerName): { title: string, hint?: string } {
+/**
+ * Why a preview failed, and what to do about it. Where the camera's video is passed through to
+ * HomeKit as well, there is no converted one to look at instead.
+ */
+export function failureText(failure: { kind: FailureKind, host?: string, encoder?: string, codec?: string, path?: string }, mode: PreviewMode, player?: PlayerName, passedThrough = false): { title: string, hint?: string } {
   const t = failureTexts
   switch (failure.kind) {
     case 'auth':
@@ -1081,7 +1322,7 @@ export function failureText(failure: { kind: FailureKind, host?: string, encoder
     case 'not-h264': {
       const codec = failure.kind === 'h265' ? 'H.265' : codecName(failure.codec ?? '')
       const texts = mode === 'camera' ? t.codecCamera : t.codecCopied
-      return { title: texts.title(codec), hint: texts.hint }
+      return { title: texts.title(codec), hint: passedThrough ? undefined : texts.hint }
     }
     case 'no-sound':
       return { ...t.noSound }
@@ -1096,7 +1337,7 @@ export function failureText(failure: { kind: FailureKind, host?: string, encoder
     case 'no-player':
       return { ...t.noPlayer }
     case 'undecodable':
-      return { ...(mode === 'camera' ? t.undecodableCamera : t.undecodable) }
+      return passedThrough ? { title: t.undecodableCamera.title } : { ...(mode === 'camera' ? t.undecodableCamera : t.undecodable) }
     default:
       return { title: t.other }
   }
@@ -1126,7 +1367,6 @@ export function codecName(codec: string): string {
 export const triggerText = {
   motion: 'Send Test Motion',
   doorbell: 'Ring Test Doorbell',
-  sendToHomeKit: 'Send to HomeKit',
   hint: 'Tests the running plugin. Save and restart first if this camera is new.',
   saveFirst: 'Save and restart Homebridge first. The running plugin does not know this camera yet.',
   noChannel: 'Turn on Events over HTTP in Plugin Settings, save and restart to test from here.',
@@ -1187,12 +1427,14 @@ const texts = {
   blockedTexts,
   offerText,
   cameraTabText,
+  statusText,
   onvifPanelText,
   videoTabText,
   soundTabText,
   motionTabText,
   onvifEventsText,
   recordingTabText,
+  modernFormText,
   snapshotsTabText,
   advancedTabText,
   addText,
@@ -1204,6 +1446,7 @@ const texts = {
   streamText,
   fieldText,
   editorText,
+  checkText,
   settingsText,
   snapshotText,
   previewText,
@@ -1263,6 +1506,13 @@ function pour(target: Tree, source: Tree): void {
   }
 }
 
+let shown: Language = 'en'
+
+/** The language the page shows now, for dates and times. */
+export function shownLanguage(): Language {
+  return shown
+}
+
 /** The English texts as written above, kept apart from the ones the page shows; translations are checked against them. */
 export const englishTexts: Translation = copyTree(texts)
 
@@ -1281,5 +1531,6 @@ export async function setLanguage(language: Language): Promise<Language> {
     }
   }
   pour(texts as unknown as Tree, translation as unknown as Tree)
+  shown = language
   return language
 }

@@ -62,6 +62,17 @@ describe('the ONVIF requests', () => {
     })
   })
 
+  it('give the snapshot address at the host the camera was reached at, and none its readers could take for another', async () => {
+    const moved = await device({ snapshot: true, reportedHost: '10.0.0.5' })
+    const { onvif } = service()
+    expect(await onvif.addresses({ address: moved.address, username: 'admin', password: PASSWORD, profiles: ['Profile_1'], snapshot: 'Profile_1' })).toMatchObject({ snapshot: 'http://127.0.0.1/onvif/snapshot?channel=Profile_1' })
+    await moved.close()
+    const tricky = await device({ snapshot: true, reportedHost: '127.0.0.1\\@evil.invalid' })
+    const answer = await onvif.addresses({ address: tricky.address, username: 'admin', password: PASSWORD, profiles: ['Profile_1'], snapshot: 'Profile_1' })
+    expect(answer).toMatchObject({ ok: true, unusableSnapshot: true })
+    expect(answer).not.toHaveProperty('snapshot')
+  })
+
   it('say why, in words of their own, with no password in them', async () => {
     const fake = await device({ auth: 'ws' })
     const { onvif, events } = service()

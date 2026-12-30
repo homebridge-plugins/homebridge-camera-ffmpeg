@@ -5,7 +5,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { loadCatalog } from '../../catalog/load.js'
 import { mountPage } from '../../editor/harness.test.helper.js'
-import { addText, catalogText, englishTexts, onvifAddText, modelText as t, text } from '../../strings.js'
+import { addText, catalogText, editorText, englishTexts, onvifAddText, modelText as t, text } from '../../strings.js'
 import { zhTW } from '../../strings.zh-TW.js'
 
 const CONFIG = [{ platform: 'Camera-ffmpeg', cameras: [{ name: 'Front Door', videoConfig: { source: '-i rtsp://192.168.1.21/stream1' } }] }]
@@ -21,7 +21,7 @@ describe('adding a camera by its model', () => {
   afterEach(async () => page.close())
 
   async function search(query: string): Promise<void> {
-    await page.click(page.button(text.addCamera)!)
+    await page.click((page.button(text.addCamera) ?? page.button(editorText.add))!)
     await page.type(page.field(t.searchLabel), query)
   }
 
@@ -56,6 +56,15 @@ describe('adding a camera by its model', () => {
     await page.type(page.field(t.host), '192.168.1.30')
     await page.type(page.field(t.username), 'admin')
     await page.type(page.field(t.password), 'pa$$word')
+    // What was typed stays while another camera shows, for this model alone.
+    await page.click(page.button('Front Door')!)
+    await search('reolink 410')
+    await page.click(row('Reolink RLC-410'))
+    expect(page.field(t.host).value).toBe('')
+    await page.click(page.button('Front Door')!)
+    await search('reolink 410')
+    await page.click(row('Reolink RLC-410W'))
+    expect(page.field(t.host).value).toBe('192.168.1.30')
     expect(result()).toBe('-rtsp_transport tcp -re -i rtsp://admin:\u2022\u2022\u2022\u2022\u2022\u2022@192.168.1.30:554/h264Preview_01_main')
     await page.type(page.field(addText.name), 'Backyard')
     await page.click(page.button(addText.add)!)

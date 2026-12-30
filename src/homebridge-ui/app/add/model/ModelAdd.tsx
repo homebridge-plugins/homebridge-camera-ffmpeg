@@ -2,7 +2,7 @@ import type { JSX } from 'preact'
 
 import type { Values } from '../../catalog/expand.js'
 import type { Placeholder, Template } from '../../catalog/types.js'
-import type { Held } from '../../editor/rows.js'
+import type { HeldPart } from '../../editor/StreamAddress.js'
 import type { Host } from '../../host.js'
 import type { PlayerOptions } from '../../player/client.js'
 import type { Store } from '../../store.js'
@@ -22,6 +22,7 @@ import { PreviewPanel } from '../../PreviewPanel.js'
 import { addText, catalogText, onvifAddText, streamText, modelText as t } from '../../strings.js'
 import { Check } from '../onvif/CheckStep.js'
 import { addProblems } from '../problems.js'
+import { useKept } from '../useKept.js'
 import { addressesFor, fieldsFor, modelCamera, patternsOf, valueProblems } from './model.js'
 import { TrustChip } from './ModelSearch.js'
 
@@ -81,18 +82,20 @@ export function ModelAdd({ store, host, playerOptions, template: chosen, onBack,
 }): JSX.Element {
   const id = useId()
   const catalog = useCatalog()
-  const [template, setTemplate] = useState(chosen)
+  // Each model has a form of its own.
+  const field = (name: string): string => `${chosen.id}.${name}`
+  const [template, setTemplate] = useKept(store, field('template'), chosen)
   const pattern = typeof catalog === 'object' && template.pattern ? catalog.templates.find(other => other.id === template.pattern) : undefined
-  const [values, setValues] = useState<Values>(() => ({ host: '', username: '', password: '', channel: chosen.channel?.default }))
-  const [variant, setVariant] = useState(0)
-  const [stream, setStream] = useState<StreamChoice>('main')
-  const [pasted, setPasted] = useState<string>()
-  const [held, setHeld] = useState<ReadonlyMap<string, Held>>(new Map())
-  const [name, setName] = useState('')
-  const [sound, setSound] = useState(chosen.audio === true)
-  const [motion, setMotion] = useState(false)
-  const [doorbell, setDoorbell] = useState(chosen.kind === 'doorbell')
-  const [recording, setRecording] = useState(false)
+  const [values, setValues] = useKept<Values>(store, field('values'), { host: '', username: '', password: '', channel: chosen.channel?.default })
+  const [variant, setVariant] = useKept(store, field('variant'), 0)
+  const [stream, setStream] = useKept<StreamChoice>(store, field('stream'), 'main')
+  const [pasted, setPasted] = useKept<string | undefined>(store, field('pasted'), undefined)
+  const [held, setHeld] = useKept<ReadonlyMap<string, HeldPart>>(store, field('held'), new Map())
+  const [name, setName] = useKept(store, field('name'), '')
+  const [sound, setSound] = useKept(store, field('sound'), chosen.audio === true)
+  const [motion, setMotion] = useKept(store, field('motion'), false)
+  const [doorbell, setDoorbell] = useKept(store, field('doorbell'), chosen.kind === 'doorbell')
+  const [recording, setRecording] = useKept(store, field('recording'), false)
   const [tried, setTried] = useState(false)
   const [restart, setRestart] = useState(0)
 

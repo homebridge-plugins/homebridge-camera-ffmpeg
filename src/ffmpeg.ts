@@ -7,6 +7,7 @@ import type { Logger } from './logger.js'
 import type { FfmpegProgress } from './settings.js'
 import type { StreamingDelegate } from './streamingDelegate.js'
 
+import { saysBroken } from './cameraStatus.js'
 import { FfmpegRun } from './ffmpegRunner.js'
 
 // Error lines from one live view FFmpeg that are logged without debug, when it fails.
@@ -19,12 +20,17 @@ export const MAX_ERROR_LINES = 5
  * only when FFmpeg stops on its own. A bad connection can cause one per frame, so the first few
  * are kept, and the exit message quotes the last one.
  */
-class StderrLog {
+export class StderrLog {
   private readonly held: Array<string> = []
   private count = 0
   private last?: string
 
   constructor(private readonly label: string, private readonly log: Logger, private readonly debug: boolean, private readonly debugName: string) {}
+
+  /** FFmpeg's last error message, without its level. */
+  get lastError(): string | undefined {
+    return this.last
+  }
 
   line(line: string): void {
     if (/\[(?:panic|fatal|error)\]/.test(line)) {
@@ -65,6 +71,7 @@ export class FfmpegProcess {
     const startTime = Date.now()
     const stderr = new StderrLog(cameraName, log, debug, 'debug for this camera')
     let spawnFailed = false
+    let broken = false
     this.run = new FfmpegRun({
       path: videoProcessor,
       args: ffmpegArgs,
@@ -72,6 +79,10 @@ export class FfmpegProcess {
         if (callback) {
           callback()
           callback = undefined
+        }
+        if (!broken && saysBroken(line)) {
+          broken = true
+          delegate.onBrokenVideo?.()
         }
         stderr.line(line)
       },
@@ -192,6 +203,11 @@ export interface ReturnAudioOptions {
  */
 export class ReturnAudioProcess {
   private readonly run: FfmpegRun
+
+  /** Settles once FFmpeg has exited. Never rejects. */
+  get exited(): Promise<unknown> {
+    return this.run.exited
+  }
 
   constructor(options: ReturnAudioOptions) {
     const { label, log, debug = false } = options

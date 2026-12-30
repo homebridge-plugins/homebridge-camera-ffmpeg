@@ -22,6 +22,16 @@ export const MAX_PENDING_RECORDING_BYTES = 32 * 1024 * 1024
 // The lines FFmpeg's -progress writes, such as "frame=25", as opposed to its error messages.
 const PROGRESS_LINE = /^[a-z0-9_]+=/
 
+/** The newest keyframe of a running prebuffer, for a snapshot. */
+export interface PrebufferKeyframe {
+  /** About when the camera sent the keyframe, in milliseconds since the epoch. */
+  time: number
+  /** The fragment that starts with the keyframe: the same object for as long as it is the newest. */
+  fragment: MP4Atom
+  /** The keyframe as an MP4 that FFmpeg can read: the stream header and the whole fragment. */
+  mp4: () => Buffer
+}
+
 /** The index of the newest fragment in the buffer, or -1. */
 function newestFragmentIndex(buffer: Array<PrebufferFmp4>): number {
   for (let index = buffer.length - 1; index >= 0; index--) {
@@ -269,6 +279,32 @@ export class PreBuffer {
       })
     }, delay)
     this.restartTimer.unref()
+  }
+
+  /**
+   * The newest keyframe, from the newest fragment that has arrived whole: each fragment starts with
+   * a keyframe. FFmpeg writes a fragment out when the next keyframe arrives, so its own keyframe is
+   * about one keyframe interval older than the fragment. Before the interval is known, from the
+   * second fragment on, the keyframe is taken to be as old as the run.
+   */
+  newestKeyframe(): PrebufferKeyframe | undefined {
+    const { ftyp, moov } = this
+    if (!this.ready || !ftyp || !moov) {
+      return undefined
+    }
+    const buffer = this.prebufferFmp4
+    for (let index = buffer.length - 2; index >= 0; index--) {
+      const moof = buffer[index]
+      const mdat = buffer[index + 1]
+      if (moof.atom.type === 'moof' && mdat.atom.type === 'mdat') {
+        return {
+          time: this.idrInterval > 0 ? moof.time - this.idrInterval : this.startTime,
+          fragment: moof.atom,
+          mp4: () => Buffer.concat([ftyp.header, ftyp.data, moov.header, moov.data, moof.atom.header, moof.atom.data, mdat.atom.header, mdat.atom.data]),
+        }
+      }
+    }
+    return undefined
   }
 
   /**

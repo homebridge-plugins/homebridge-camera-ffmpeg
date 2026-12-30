@@ -647,6 +647,20 @@ video.cf-preview-canvas {
   border: 0;
 }
 
+/* Only a phone folds them. */
+.cf-preview-fold {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 14.4px;
+  text-align: left;
+}
+
 .cf-radio {
   display: flex;
   align-items: center;
@@ -788,6 +802,96 @@ video.cf-preview-canvas {
   font-size: 11px;
   white-space: pre-wrap;
   word-break: break-all;
+}
+
+/* HomeKit camera type, at the end of the Recording tab. */
+.cf-modern {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cf-need-text {
+  min-width: 0;
+}
+
+.cf-stream-checks {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cf-stream-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 3px 0;
+  color: var(--cf-muted);
+}
+
+.cf-stream-check > .cf-icon {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+.cf-stream-check-tier {
+  color: inherit;
+}
+
+.cf-stream-check-tier > .cf-icon {
+  color: var(--cf-good);
+}
+
+.cf-stream-check-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cf-button-small {
+  padding: 0 10px;
+  font-size: 12px;
+  line-height: 22px;
+}
+
+.cf-modern-tiers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cf-modern-subtitle {
+  font-weight: 500;
+}
+
+.cf-tier-list {
+  margin: 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
+.cf-modern-use {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.cf-confirm-list {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+.cf-tag-modern {
+  color: var(--cf-accent-text);
+}
+
+@media (max-width: 575.98px) {
+  .cf-modern .cf-choice-body {
+    padding-left: 16px;
+  }
 }
 
 /* A question asked in place: the Homebridge UI does not let the page open a dialog. */
@@ -1258,6 +1362,11 @@ video.cf-preview-canvas {
   color: var(--cf-attention);
 }
 
+.cf-snapshot-from > .cf-info-line {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .cf-good-line {
   color: var(--cf-good);
 }
@@ -1297,7 +1406,7 @@ video.cf-preview-canvas {
   color: inherit;
 }
 
-.cf-info-line > span:first-child {
+.cf-info-line:has(> .cf-result) > span:first-child {
   flex-shrink: 0;
 }
 
@@ -1494,6 +1603,39 @@ video.cf-preview-canvas {
   display: block;
 }
 
+.cf-status {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+
+.cf-status > div {
+  display: grid;
+  grid-template-columns: minmax(110px, 160px) 1fr;
+  gap: 12px;
+}
+
+.cf-status dt {
+  font-weight: 500;
+}
+
+.cf-status dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.cf-status dd > .cf-small-button {
+  margin-top: 6px;
+}
+
+@media (max-width: 575.98px) {
+  .cf-status > div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
 .cf-note-line {
   gap: 8px;
   padding-top: 12px;
@@ -1678,7 +1820,8 @@ video.cf-preview-canvas {
   margin-right: 6px;
 }
 
-.cf-onvif-change-from {
+.cf-onvif-change-from,
+.cf-onvif-change-note {
   color: var(--cf-muted);
 }
 
@@ -2211,9 +2354,58 @@ video.cf-preview-canvas {
   flex: 1;
 }
 
+/* What another setting needs, and the button to it. */
+.cf-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.cf-goto {
+  align-self: flex-start;
+}
+
+.cf-need-text > .cf-goto {
+  display: block;
+  margin-top: 6px;
+}
+
 .cf-small-button {
   padding: 2px 10px;
   font-size: 13px;
+}
+
+/* What in a camera's settings needs a look, under its name. */
+.cf-check-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--cf-muted);
+}
+
+.cf-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 8px 0 0;
+  padding: 12px 16px;
+  list-style: none;
+  border: 1px solid var(--cf-card-line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.cf-check-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.cf-state-quiet + .cf-state-notes {
+  margin-left: 10px;
 }
 
 .cf-banner-problems {
@@ -2327,48 +2519,157 @@ video.cf-preview-canvas {
   margin-left: auto;
 }
 
-.cf-events-triggers {
-  padding: 12px 16px;
+.cf-event-choices {
   border: 1px solid var(--cf-card-line);
   border-radius: 8px;
+  background: var(--cf-card);
+  overflow: hidden;
 }
 
-.cf-event-trigger {
+.cf-event-choice {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 10px 16px;
+  border-left: 3px solid transparent;
+}
+
+.cf-event-choice + .cf-event-choice {
+  border-top: 1px solid var(--cf-line);
+}
+
+.cf-event-choice-seen {
+  border-left-color: var(--cf-accent);
+}
+
+/* Lights the row up when its event arrives. */
+.cf-event-light {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgba(var(--cf-accent-rgb), 0.28);
+  opacity: 0;
+  pointer-events: none;
+  animation: cf-event-light 2.4s ease-out;
+}
+
+@keyframes cf-event-light {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+.cf-event-choice-what {
+  display: flex;
+  flex-direction: column;
+}
+
+.cf-event-choice-name {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.cf-event-choice-when {
+  color: var(--cf-muted);
+  font-size: 0.875rem;
+}
+
+.cf-event-choice-uses {
+  display: flex;
+  gap: 8px;
+}
+
+.cf-event-use {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--cf-line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.cf-event-use:has(input:disabled) {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.cf-event-use .form-check-input {
+  float: none;
+  flex: none;
+  margin: 0;
+}
+
+.cf-event-use-on {
+  border-color: var(--cf-accent);
+  background: rgba(var(--cf-accent-rgb), 0.12);
+}
+
+.cf-event-more {
+  align-self: flex-start;
+}
+
+.cf-event-summary dl {
+  margin: 0;
+}
+
+.cf-event-summary dl > div {
   display: grid;
   grid-template-columns: 110px 1fr;
   gap: 4px 12px;
-  padding: 6px 0;
+  padding: 4px 0;
 }
 
-.cf-event-trigger-kind {
+.cf-event-summary dt {
   font-weight: 500;
 }
 
-.cf-event-rules {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.cf-event-rule {
+.cf-event-summary dd {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
-  padding: 2px 0 2px 8px;
-  border-left: 3px solid transparent;
+  margin: 0;
 }
 
-.cf-event-rule-seen {
-  border-left-color: var(--cf-accent);
+.cf-event-summary .cf-tag {
+  margin-left: 0;
+  background: var(--cf-card);
 }
 
-.cf-event-rule-seen-at {
-  margin-left: auto;
+.cf-event-summary-note {
+  flex-basis: 100%;
+  color: var(--cf-good);
 }
 
-.cf-short-select {
-  max-width: 340px;
+.cf-event-stops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+@media (max-width: 575.98px) {
+  .cf-event-choice {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cf-event-choice-uses > .cf-event-use {
+    flex: 1;
+  }
+
+  .cf-event-summary dl > div {
+    grid-template-columns: 1fr;
+  }
 }
 
 .cf-events-tools {
@@ -2428,10 +2729,6 @@ video.cf-preview-canvas {
   text-align: left;
   text-decoration: underline dotted;
   cursor: pointer;
-}
-
-.cf-use-as {
-  min-width: 120px;
 }
 
 /* Plugin Settings (S23). */
@@ -2606,6 +2903,16 @@ video.cf-preview-canvas {
 
   .cf-row-switch .cf-row-label > label {
     display: block;
+  }
+
+  /* The camera's settings have to show below the picture: what else the preview has is folded. */
+  .cf-preview-fold {
+    display: flex;
+  }
+
+  .cf-preview-folded > .cf-preview-options,
+  .cf-preview-folded > .cf-snapshot {
+    display: none;
   }
 
   .cf-preview-options {

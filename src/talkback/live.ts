@@ -24,6 +24,10 @@ export interface LiveTalkbackOptions {
   opus: boolean
   /** HomeKit's description of the microphone's stream, for FFmpeg's stdin. */
   sdp: string
+  /** FFmpeg's input, when the stream comes otherwise than HomeKit's SRTP: see returnTalkback(). */
+  input?: Array<string>
+  /** Hears when FFmpeg has started, once the camera's speaker is open, so the voice can be sent. */
+  onListening?: () => void
   /** `debugReturn`: FFmpeg's every line, and each step of talking to the camera. */
   debug?: boolean
   /** The talk-back before this one, which must have let the speaker go first. */
@@ -102,7 +106,7 @@ export class LiveTalkback {
       this.process = new ReturnAudioProcess({
         label: this.label,
         videoProcessor: this.options.videoProcessor,
-        args: returnTalkback(this.options.opus, sink.codec, this.options.debug),
+        args: returnTalkback(this.options.opus, sink.codec, this.options.debug, this.options.input),
         sdp: this.options.sdp,
         log,
         debug: this.options.debug,
@@ -111,6 +115,7 @@ export class LiveTalkback {
         // FFmpeg is gone, and with it the sound: let the speaker go for the next viewer.
         onExit: () => void sink.close(),
       })
+      this.options.onListening?.()
       await stopping
     }
     this.process?.stop()

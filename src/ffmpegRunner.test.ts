@@ -1,12 +1,13 @@
 import { Buffer } from 'node:buffer'
+import { execFile } from 'node:child_process'
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { execPath } from 'node:process'
+import process, { execPath } from 'node:process'
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { FfmpegRun, killAllFfmpeg, runningFfmpegCount, stopAllFfmpeg } from './ffmpegRunner.js'
+import { FfmpegRun, killAllFfmpeg, killFfmpegAtExit, runningFfmpegCount, stopAllFfmpeg } from './ffmpegRunner.js'
 
 // Stand-ins for FFmpeg, named by what they do when asked to stop.
 const scripts = {
@@ -94,6 +95,54 @@ describe('ffmpeg runner', () => {
     killAllFfmpeg()
     expect((await Promise.all(runs.map(run => run.exited))).map(exit => exit.signal)).toEqual(['SIGKILL', 'SIGKILL'])
     expect(runningFfmpegCount()).toBe(0)
+  })
+
+  it('kills what still runs when the process exits, set up once however often it is asked', async () => {
+    killFfmpegAtExit()
+    killFfmpegAtExit()
+    expect(process.listeners('exit').filter(listener => listener === killAllFfmpeg)).toHaveLength(1)
+  })
+
+  // A plugin process that asks its FFmpeg to stop and exits at once, as a child bridge does after
+  // its teardown, with an FFmpeg that ignores the request. It prints that FFmpeg's process ID.
+  // Node runs the TypeScript module itself where it can strip the types.
+  it.skipIf(!process.features.typescript)('leaves no FFmpeg behind when the process exits', async () => {
+    const runner = new URL('./ffmpegRunner.ts', import.meta.url).href
+    const plugin = join(dir, 'plugin.mjs')
+    writeFileSync(plugin, `import { FfmpegRun, killFfmpegAtExit, stopAllFfmpeg } from ${JSON.stringify(runner)}
+if (process.argv[2] === 'kill') killFfmpegAtExit()
+const run = new FfmpegRun({ path: ${JSON.stringify(path('stuck'))}, args: [] })
+run.process.once('spawn', () => {
+  process.stdout.write(String(run.process.pid))
+  stopAllFfmpeg()
+  process.exit(0)
+})
+`)
+    const leftBehind = async (mode: string): Promise<boolean> => {
+      const pid = Number(await new Promise<string>((resolve, reject) => {
+        execFile(execPath, [plugin, mode], (error, stdout) => error ? reject(error) : resolve(stdout))
+      }))
+      expect(pid).toBeGreaterThan(0)
+      const alive = (): boolean => {
+        try {
+          process.kill(pid, 0)
+          return true
+        } catch {
+          return false
+        }
+      }
+      for (let wait = 0; wait < 20 && alive(); wait++) {
+        await new Promise(resolve => setTimeout(resolve, 100))
+      }
+      const stillThere = alive()
+      if (stillThere) {
+        process.kill(pid, 'SIGKILL')
+      }
+      return stillThere
+    }
+    // Without it, the FFmpeg outlives the process: what this guards against.
+    expect(await leftBehind('keep')).toBe(true)
+    expect(await leftBehind('kill')).toBe(false)
   })
 
   it('stops every FFmpeg at shutdown', async () => {

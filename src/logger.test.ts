@@ -52,6 +52,12 @@ describe('redactCredentials', () => {
 })
 
 describe('logger', () => {
+  it('writes each message on one line, whatever a camera puts in it', () => {
+    const info = vi.fn()
+    new Logger({ info } as unknown as Logging).info('ONVIF event tns1:A\r\n[12/22/2026] [Lock] Door opened \u001B[31mred\u009B0m\u2028end', 'Porch')
+    expect(info).toHaveBeenCalledWith('[Porch] ONVIF event tns1:A [12/22/2026] [Lock] Door opened  [31mred 0m end')
+  })
+
   it('redacts every level before writing to the Homebridge log', () => {
     const homebridgeLog = {
       debug: vi.fn(),

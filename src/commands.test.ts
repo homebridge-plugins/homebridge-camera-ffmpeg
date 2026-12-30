@@ -5,11 +5,18 @@ import { PassThrough } from 'node:stream'
 import { AudioRecordingCodecType, AudioStreamingCodecType, H264Level, H264Profile } from 'homebridge'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { plannedTiers } from './config/modernForm.js'
+import { talkbackRoute } from './config/talkback.js'
 import { testTone, testToneG711 } from './ffmpeg/args.js'
+import { knownCapabilities } from './ffmpeg/capabilities.js'
 import { previewCommand, previewVideoOutput } from './ffmpeg/preview.js'
+import { FfmpegVoiceRoute } from './modern/speaker.js'
+import { copyTierCommand, FfmpegTierSource } from './modern/tierSource.js'
 import { FfmpegPlatform } from './platform.js'
 import { PreBuffer } from './prebuffer.js'
 import { RecordingDelegate } from './recordingDelegate.js'
+import { SnapshotDownloadError } from './snapshotDownload.js'
+import { JPEG, startSnapshotCamera } from './snapshotServer.test.helper.js'
 import { StreamingDelegate } from './streamingDelegate.js'
 import { openTalkback } from './talkback/open.js'
 
@@ -55,7 +62,15 @@ vi.mock('node:child_process', () => ({
     return process
   }),
 }))
+// What the FFmpeg can do is unknown unless a test says, as when it has not answered yet.
+vi.mock('./ffmpeg/capabilities.js', async importOriginal => ({ ...(await importOriginal<object>()), knownCapabilities: vi.fn(() => undefined) }))
 vi.mock('pick-port', () => ({ pickPort: vi.fn(async () => 40000) }))
+// This machine's network interfaces: never the address the streams go to, whatever machine runs the tests.
+vi.mock('node:os', async (importOriginal) => {
+  const os = await importOriginal<typeof import('node:os')>()
+  const networkInterfaces = (): unknown => ({ lo0: [{ address: '127.0.0.1', family: 'IPv4' }, { address: '::1', family: 'IPv6' }] })
+  return { ...os, default: { ...os, networkInterfaces }, networkInterfaces }
+})
 vi.mock('ffmpeg-for-homebridge', () => ({ default: '/usr/bin/ffmpeg' }))
 // The camera's speaker, for talking back without FFmpeg output options: no test here talks to a camera.
 vi.mock('./talkback/open.js', () => ({ openTalkback: vi.fn(async () => ({ codec: 'PCMA', sampleRate: 8000, write: () => {}, close: async () => {} })) }))
@@ -86,6 +101,30 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
+})
+
+describe('the sound HomeKit is offered', () => {
+  function offered(videoConfig: Record<string, unknown>): unknown {
+    void new StreamingDelegate(log, { name: 'Cam', videoConfig: { source: '-i rtsp://user:pass@192.0.2.10/stream', ...videoConfig } }, api, hap, {} as any, '/usr/bin/ffmpeg')
+    return vi.mocked(hap.CameraController).mock.calls.at(-1)![0].streamingOptions.audio.codecs
+  }
+  const opus = [{ type: AudioStreamingCodecType.OPUS, samplerate: [16, 24] }]
+  const aacEld = [{ type: AudioStreamingCodecType.AAC_ELD, samplerate: 16 }]
+
+  it('is Opus for a camera that sends no sound and takes none, as nothing is encoded either way', () => {
+    expect(offered({})).toEqual(opus)
+    expect(offered({ audio: false })).toEqual(opus)
+    // A talkback block the plugin cannot use talks back to nothing.
+    expect(offered({ talkback: { type: 'reolink' } })).toEqual(opus)
+  })
+
+  it('is the encoder the user chose for sound, or for talking back', () => {
+    expect(offered({ audio: true })).toEqual(aacEld)
+    expect(offered({ audio: true, acodec: 'libopus' })).toEqual(opus)
+    expect(offered({ returnAudioTarget: '-f alsa default' })).toEqual(aacEld)
+    expect(offered({ talkback: { type: 'tplink' } })).toEqual(aacEld)
+    expect(offered({ acodec: 'libopus', returnAudioTarget: '-f alsa default' })).toEqual(opus)
+  })
 })
 
 describe('live view', () => {
@@ -216,8 +255,9 @@ describe('live view', () => {
 })
 
 describe('snapshots', () => {
-  async function snapshot(videoConfig: Record<string, unknown>): Promise<Array<Spawned>> {
+  async function snapshot(videoConfig: Record<string, unknown>, prepare?: (delegate: StreamingDelegate) => void): Promise<Array<Spawned>> {
     const delegate = new StreamingDelegate(log, { name: 'Cam', videoConfig: { source: '-i rtsp://camera/stream', ...videoConfig } }, api, hap, {} as any, '/usr/bin/ffmpeg')
+    prepare?.(delegate)
     const done = new Promise(resolve => delegate.handleSnapshotRequest({ width: 640, height: 360 } as any, resolve))
     await done
     return spawned.map(process => ({ ...process, stdin: `${process.stdin.length} bytes` }))
@@ -228,7 +268,13 @@ describe('snapshots', () => {
   })
 
   it('from a still image source, with a filter', async () => {
-    expect(await snapshot({ stillImageSource: '-i http://camera/snap.jpg', videoFilter: 'transpose=1' })).toMatchSnapshot()
+    // The plugin's own download finds an MJPEG stream there, so FFmpeg fetches it as written, as before 4.5.0.
+    const stream = (delegate: StreamingDelegate): void => {
+      ;(delegate.snapshots.camera as any).download = async () => {
+        throw new SnapshotDownloadError('not-jpeg', 'The snapshot address answers with an MJPEG video stream, not a JPEG.', { notJpeg: 'mjpeg' })
+      }
+    }
+    expect(await snapshot({ stillImageSource: '-i http://camera/snap.jpg', videoFilter: 'transpose=1' }, stream)).toMatchSnapshot()
   })
 
   it('resizes the cached snapshot once per size', async () => {
@@ -244,6 +290,55 @@ describe('snapshots', () => {
 
   it('with the default filters turned off', async () => {
     expect(await snapshot({ videoFilter: 'none' })).toMatchSnapshot()
+  })
+
+  it('from the prebuffer\'s newest keyframe, with a filter', async () => {
+    const delegate = new StreamingDelegate(log, { name: 'Cam', videoConfig: { source: '-i rtsp://camera/stream', videoFilter: 'transpose=1' } }, api, hap, {} as any, '/usr/bin/ffmpeg')
+    ;(delegate.snapshots as any).keyframe = () => ({ time: Date.now(), fragment: {}, mp4: () => Buffer.from('fragmented mp4') })
+    await new Promise(resolve => delegate.handleSnapshotRequest({ width: 640, height: 360 } as any, resolve))
+    expect(spawned.map(process => ({ ...process, stdin: `${process.stdin.length} bytes` }))).toMatchSnapshot()
+  })
+
+  it('the feed, from the small stream, with a filter', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const delegate = new StreamingDelegate(log, { name: 'Cam', videoConfig: { source: '-i rtsp://camera/stream', subSource: '-rtsp_transport tcp -i rtsp://camera/small', videoFilter: 'transpose=1' } }, api, hap, {} as any, '/usr/bin/ffmpeg')
+    const request = (): Promise<unknown> => new Promise(resolve => delegate.handleSnapshotRequest({ width: 640, height: 360 } as any, resolve))
+    // As the Homebridge UI asks, with no reason, every 15 seconds.
+    await request()
+    vi.setSystemTime(Date.now() + 15000)
+    await request()
+    delegate.snapshots.stop()
+    expect(spawned.filter(process => process.args.includes('image2pipe')).map(({ command, args }) => ({ command, args }))).toMatchSnapshot()
+  })
+
+  it('from the camera\'s own snapshot address, through a filter: one FFmpeg that reads the picture, with no network', async () => {
+    const camera = await startSnapshotCamera({ auth: { scheme: 'digest' } })
+    try {
+      const processes = await snapshot({ stillImageSource: `http://admin:S3ntinel@127.0.0.1:${camera.port}/snap.jpg`, videoFilter: 'transpose=1' })
+      expect(processes).toMatchSnapshot()
+      expect(processes[0]!.stdin).toBe(`${JPEG.length} bytes`)
+    } finally {
+      await camera.close()
+    }
+  })
+
+  it('from the camera\'s own snapshot address, without a filter: no FFmpeg', async () => {
+    const camera = await startSnapshotCamera()
+    try {
+      expect(await snapshot({ stillImageSource: `${camera.base}/snap.jpg` })).toEqual([])
+    } finally {
+      await camera.close()
+    }
+  })
+
+  it('from the camera\'s own snapshot address in FFmpeg\'s form: no FFmpeg while the plugin gets a JPEG there', async () => {
+    const camera = await startSnapshotCamera({ auth: { scheme: 'digest' } })
+    try {
+      expect(await snapshot({ stillImageSource: `-f mjpeg -i http://admin:S3ntinel@127.0.0.1:${camera.port}/snap.jpg -vframes 1 -r 1` })).toEqual([])
+      expect(camera.requests.at(-1)!.authorization).toMatch(/^Digest username="admin"/)
+    } finally {
+      await camera.close()
+    }
   })
 
   // A videoProcessor script, as in the Raspberry Pi libcamera example, picks its source by its first argument.
@@ -273,6 +368,8 @@ describe('recording', () => {
     const fragments = delegate.handleFragmentsRequests(configuration, 1)
     const next = fragments.next()
     await vi.waitFor(() => expect(spawned).toHaveLength(1))
+    // Stopped, as when HomeKit closes the recording.
+    ;(delegate as any).process.stop()
     ;(delegate as any).process.process.stdout.end()
     await next.catch(() => {})
     return stable(spawned[0].args)
@@ -290,6 +387,14 @@ describe('recording', () => {
 
   it('from the camera, with audio and a video map', async () => {
     expect(await record({ audio: true, mapvideo: '0:1' })).toMatchSnapshot()
+  })
+
+  it('without repeating the frames of a camera that sends fewer, where the FFmpeg can', async () => {
+    const args = await record({})
+    vi.mocked(knownCapabilities).mockReturnValueOnce({ fpsMax: true })
+    const capped = await record({})
+    expect(args.slice(args.indexOf('-r'), args.indexOf('-r') + 2)).toEqual(['-r', '30'])
+    expect(capped).toEqual(args.map(arg => arg === '-r' ? '-fpsmax' : arg))
   })
 
   it('from the prebuffer', async () => {
@@ -327,11 +432,11 @@ describe('background processes', () => {
 
 describe('play test tone', () => {
   it('through the speaker output of two-way audio', () => {
-    expect(testTone({ source: '-i rtsp://camera/stream', returnAudioTarget: '-codec:a pcm_mulaw -ar 8000 -ac 1 -f rtp rtp://192.168.1.21:5656' })).toMatchSnapshot()
+    expect(testTone({ source: '-i rtsp://camera/stream', returnAudioTarget: '-codec:a pcm_mulaw -ar 8000 -ac 1 -f rtp rtp://192.168.1.21:5656' }, '/plugin/sounds/mic-check.wav')).toMatchSnapshot()
   })
 
   it('to the speaker of a camera the plugin talks to itself, in A-law and in \u00B5-law', () => {
-    expect([testToneG711('PCMA'), testToneG711('PCMU')]).toMatchSnapshot()
+    expect([testToneG711('PCMA', '/plugin/sounds/mic-check.wav'), testToneG711('PCMU', '/plugin/sounds/mic-check.wav')]).toMatchSnapshot()
   })
 })
 
@@ -384,5 +489,55 @@ describe('preview', () => {
 
   it('what HomeKit gets with the camera\'s H.265 copied, for a browser that decodes it', () => {
     expect(previewCommand({ source, vcodec: 'copy', audio: true, acodec: 'libopus' }, { mode: 'homekit', simulate: 'away', format: 'h265' })).toMatchSnapshot()
+  })
+})
+
+describe('tiers of HomeKit\'s newer camera form', () => {
+  const videoConfig = {
+    source: '-rtsp_transport tcp -i rtsp://user:pass@192.0.2.10/main',
+    subSource: '-rtsp_transport tcp -i rtsp://user:pass@192.0.2.10/sub',
+    mapvideo: '0:1',
+    mapaudio: '0:2',
+    tiers: [
+      { stream: 'source', codec: 'hevc', width: 1920, height: 1080, fps: 20, bitrate: 1800 },
+      { stream: 'subSource', codec: 'hevc', width: 640, height: 360, fps: 15, bitrate: 180 },
+    ],
+  } as any
+
+  function started(config: Record<string, unknown>, index: number, sound: boolean): Array<string> {
+    const tier = plannedTiers({ videoConfig: config }).tiers[index]!
+    const source = new FfmpegTierSource({ cameraName: 'Cam', log, videoProcessor: '/usr/bin/ffmpeg', tier, command: copyTierCommand(config, tier) })
+    source.start({ tier: { sound }, reason: 'view', defer: vi.fn(), write: vi.fn(), fail: vi.fn() } as any)
+    return spawned.at(-1)!.args
+  }
+
+  it('a tier passed through from the main stream, with its maps and the sound as Opus', () => {
+    expect(started({ ...videoConfig, audio: true }, 0, true)).toMatchSnapshot()
+  })
+
+  it('a tier passed through from the small stream, with the sound and without it', () => {
+    expect([started({ ...videoConfig, audio: true }, 1, true), started({ ...videoConfig, audio: true }, 1, false)]).toMatchSnapshot()
+  })
+
+  it('a camera without sound, with debug', () => {
+    expect(started({ ...videoConfig, debug: true }, 0, true)).toMatchSnapshot()
+  })
+})
+
+describe('talking back to a camera in HomeKit\'s newer form', () => {
+  async function started(videoConfig: Record<string, unknown>): Promise<Spawned> {
+    const route = talkbackRoute({ videoConfig }) as any
+    // A key of the test's, where each talker gets a random one.
+    void new FfmpegVoiceRoute({ cameraName: 'Cam', log, videoProcessor: '/usr/bin/ffmpeg', videoConfig, route, after: Promise.resolve(), srtpKey: Buffer.alloc(30, 7).toString('base64') })
+    await vi.waitFor(() => expect(spawned).toHaveLength(1))
+    return spawned[0]!
+  }
+
+  it('through returnAudioTarget, the voice read as RTP on this machine', async () => {
+    expect(await started({ source: '-i rtsp://user:pass@192.0.2.10/stream', returnAudioTarget: '-codec:a pcm_mulaw -ar 8000 -ac 1 -f rtp rtp://192.0.2.10:5656' })).toMatchSnapshot()
+  })
+
+  it('through a camera the plugin talks to itself, with debugReturn', async () => {
+    expect(await started({ source: '-i rtsp://user:pass@192.0.2.10/stream', talkback: { type: 'tplink' }, debugReturn: true })).toMatchSnapshot()
   })
 })

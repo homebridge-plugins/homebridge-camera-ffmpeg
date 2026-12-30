@@ -14,7 +14,7 @@ import { listCameras } from '../../config/summary.js'
 import { CameraList } from './CameraList.js'
 import { connectHost } from './host.js'
 import { createStore, PLUGIN_SETTINGS } from './store.js'
-import { text } from './strings.js'
+import { checkText, text } from './strings.js'
 
 const MOCK_UP = [{
   platform: 'Camera-ffmpeg',
@@ -115,6 +115,15 @@ describe('the camera list', () => {
     }
     await act(() => render(<CameraList store={store} />, root))
     expect(rows().map(row => row[2])).toEqual([text.edited, '', text.bridged, '', text.added])
+  })
+
+  it('marks a camera whose settings need a look, quietly, unless something else about it matters more', async () => {
+    const copied = (name: string): Record<string, unknown> => ({ name, videoConfig: { source: '-i rtsp://192.168.1.22/a', vcodec: 'copy', maxWidth: 1280, prebuffer: true } })
+    await open([{ platform: 'Camera-ffmpeg', cameras: [{ name: 'Fine', videoConfig: { source: '-i rtsp://192.168.1.21/a' } }, copied('Copied'), copied('Old'), copied('Copied')] }], [{ displayName: 'Old' }])
+    expect(rows().map(row => row[2])).toEqual(['', text.toReview(2), text.bridged + text.toReview(2), 'Name used twice'])
+    const mark = root.querySelector('.cf-state-notes')!
+    expect(mark.classList).toContain('cf-state-quiet')
+    expect(mark.getAttribute('title')).toBe(checkText.count(2))
   })
 
   it('opens and closes the classic form', async () => {

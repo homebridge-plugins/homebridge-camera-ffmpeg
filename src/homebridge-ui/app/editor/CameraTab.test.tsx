@@ -129,6 +129,13 @@ describe('the Camera tab', () => {
     expect(source(1)).toBe('-f v4l2 -i /dev/video1')
   })
 
+  it('does not say that options without an input work', async () => {
+    store.edit(draft => writeSourceText(draft, 1, 'source', 'rtsp://192.168.1.21/stream1'))
+    await open('Webcam')
+    expect(root.querySelector('.cf-kept')?.textContent).toBe(streamText.keptNoInput)
+    expect(root.textContent).toContain(streamText.noInput)
+  })
+
   it('keeps options it cannot show as fields, and starts over with guided setup only when asked', async () => {
     store.edit(draft => writeSourceText(draft, 1, 'source', '-re -i http://a/video.cgi -i http://a/audio.cgi'))
     await open('Webcam')
@@ -148,6 +155,34 @@ describe('the Camera tab', () => {
     expect(store.problems.value).toEqual([])
   })
 
+  it('keeps the new address, unfinished, while the user looks at another tab', async () => {
+    store.edit(draft => writeSourceText(draft, 1, 'source', '-re -i http://a/video.cgi -i http://a/audio.cgi'))
+    await open('Webcam')
+    await act(() => button(streamText.startOver)!.click())
+    await act(() => root.querySelectorAll<HTMLButtonElement>('.cf-address .cf-confirm button')[1].click())
+    await choose(root.querySelector<HTMLSelectElement>('select[id$="-scheme"]')!, 'http')
+    await type(field(`${cameraTabText.streamAddress}: ${streamText.path}`), '/video.mjpg')
+    await open(editorText.tabs.video)
+    await open(editorText.tabs.camera)
+    expect(field(`${cameraTabText.streamAddress}: ${streamText.path}`).value).toBe('/video.mjpg')
+    expect(store.problems.value).toHaveLength(1)
+    // Going back to the options as they are gives the new address up.
+    await act(() => button(streamText.modes.raw)!.click())
+    expect(store.problems.value).toEqual([])
+    expect(root.querySelector('textarea')!.value).toBe('-re -i http://a/video.cgi -i http://a/audio.cgi')
+  })
+
+  it('takes a small stream for a camera without a main one, whatever is filled in first', async () => {
+    store.edit(draft => writeSourceText(draft, 0, 'source', undefined))
+    await open('Front Door')
+    await act(() => root.querySelector<HTMLInputElement>('input[role="switch"]')!.click())
+    const part = (name: string): HTMLInputElement => field(`${cameraTabText.smallStreamAddress}: ${name}`)
+    await type(part(streamText.path), '/small')
+    expect(part(streamText.path).value).toBe('/small')
+    await type(part(streamText.host), '192.168.1.40')
+    expect(source(0, 'subSource')).toBe('-rtsp_transport tcp -i rtsp://192.168.1.40/small')
+  })
+
   it('adds a smaller stream at the main stream\'s address, and takes it away again', async () => {
     await open('Front Door')
     const smallSwitch = (): HTMLInputElement => root.querySelector<HTMLInputElement>('input[role="switch"]')!
@@ -159,6 +194,29 @@ describe('the Camera tab', () => {
     expect(source(0, 'subSource')).toBe('-rtsp_transport tcp -i rtsp://admin:hunter2@192.168.1.21:554/stream2')
     await act(() => smallSwitch().click())
     expect(JSON.stringify(store.draft.value.blocks)).toBe(JSON.stringify(CONFIG))
+    // Turned on again, it has the address that was typed.
+    await act(() => smallSwitch().click())
+    expect(source(0, 'subSource')).toBe('-rtsp_transport tcp -i rtsp://admin:hunter2@192.168.1.21:554/stream2')
+  })
+
+  it('says what a smaller stream still needs, and keeps the switch on while another tab shows', async () => {
+    await open('Front Door')
+    const tab = async (name: string): Promise<void> => act(() => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find(tab => tab.textContent === name)!.click())
+    const smallSwitch = (): HTMLInputElement => root.querySelector<HTMLInputElement>('input[role="switch"]')!
+    const results = (): number => root.querySelectorAll('.cf-result').length
+    expect(results()).toBe(1)
+    await act(() => smallSwitch().click())
+    expect(root.textContent).toContain(cameraTabText.smallStreamPath)
+    // No line of what FFmpeg will be given, for an address that is not in the config.
+    expect(results()).toBe(1)
+    expect(store.changed.value).toBe(false)
+
+    await tab('Motion & Doorbell')
+    await tab('Camera')
+    expect(smallSwitch().checked).toBe(true)
+    await type(field(`${cameraTabText.smallStreamAddress}: ${streamText.path}`), '/stream2')
+    expect(root.textContent).not.toContain(cameraTabText.smallStreamPath)
+    expect(results()).toBe(2)
   })
 })
 

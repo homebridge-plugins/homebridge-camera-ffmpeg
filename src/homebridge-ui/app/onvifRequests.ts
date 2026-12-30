@@ -58,6 +58,8 @@ export interface CameraRead {
   eventTopics: Array<string>
   streams: Record<string, string>
   snapshot?: string
+  /** The camera gave a snapshot address that is not on its host: none is used. */
+  unusableSnapshot?: boolean
 }
 
 /**
@@ -82,5 +84,5 @@ export async function readCamera(
   if (!read.ok) {
     return read
   }
-  return { ok: true, session: connected.session, eventTopics: connected.eventTopics, streams: read.streams, ...(read.snapshot && { snapshot: read.snapshot }) }
+  return { ok: true, session: connected.session, eventTopics: connected.eventTopics, streams: read.streams, ...(read.snapshot && { snapshot: read.snapshot }), ...(read.unusableSnapshot && { unusableSnapshot: true }) }
 }

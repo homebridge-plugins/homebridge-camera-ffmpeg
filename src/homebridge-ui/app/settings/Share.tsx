@@ -1,12 +1,14 @@
 import type { JSX } from 'preact'
 
+import type { Host } from '../host.js'
 import type { Store } from '../store.js'
 import type { LeftReason } from './sharePage.js'
 
-import { useId, useRef, useState } from 'preact/hooks'
+import { useEffect, useId, useRef, useState } from 'preact/hooks'
 
 import { cameraList } from '../../../config/patch.js'
 import { copyText } from '../clipboard.js'
+import { loadRuntime, reportedDetails } from '../facts.js'
 import { Icon } from '../icons.js'
 import { shareText as t } from '../strings.js'
 import { privateIn, privateValuesOf, shareCamera } from './sharePage.js'
@@ -15,10 +17,14 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-/** The brand and model a camera gives, as the title of its page. */
+/**
+ * The brand and model a camera gives, as the title of its page: in its settings, else as it
+ * reported them through ONVIF.
+ */
 function titleOf(camera: Record<string, unknown> | undefined): string {
-  const make = text(camera?.manufacturer)
-  const model = text(camera?.model)
+  const reported = reportedDetails(camera?.onvif)
+  const make = text(camera?.manufacturer) || text(reported?.manufacturer)
+  const model = text(camera?.model) || text(reported?.model)
   if (make === 'Homebridge' || model === '') {
     return ''
   }
@@ -45,8 +51,9 @@ function reason(left: LeftReason): string {
  * place of what is the person's own. The whole text shows before anything is copied; the person
  * copies it and posts it. The plugin sends nothing.
  */
-export function Share({ store }: { store: Store }): JSX.Element {
+export function Share({ store, host }: { store: Store, host: Host }): JSX.Element {
   const id = useId()
+  useEffect(() => loadRuntime(host), [])
   const cameras = cameraList(store.draft.value) as ReadonlyArray<Record<string, unknown>>
   const [chosen, setChosen] = useState(0)
   const [title, setTitle] = useState<string>()
@@ -58,7 +65,9 @@ export function Share({ store }: { store: Store }): JSX.Element {
   const camera = cameras[index]
   const named = title ?? titleOf(camera)
   const shared = shareCamera(camera, { title: named, comment, notes, date: today() })
-  const own = 'text' in shared ? privateIn(shared.text, privateValuesOf(camera)) : []
+  // The serial number the camera reported is its own as much as one in its settings.
+  const serialNumber = text(camera?.serialNumber) || reportedDetails(camera?.onvif)?.serialNumber
+  const own = 'text' in shared ? privateIn(shared.text, privateValuesOf({ ...camera, serialNumber })) : []
   const ready = 'text' in shared && named.trim() !== '' && own.length === 0
   const changed = (): void => setCopied(undefined)
 

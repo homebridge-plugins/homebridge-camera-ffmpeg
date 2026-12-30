@@ -9,21 +9,24 @@ import { cameraAt, CONTROLS, turnOf, unknownSettings, valueIn } from '../../../c
 import { hidePasswords } from '../../../config/secrets.js'
 import { parseSource } from '../../../config/sourceParser.js'
 import { advancedTabText as t } from '../strings.js'
-import { SettingRow, SwitchRow, TextField } from './rows.js'
+import { letGo, SettingRow, SwitchRow, TextField } from './rows.js'
 
 const MASK = '\u2022\u2022\u2022\u2022\u2022\u2022'
 
-/** The FFmpeg options as text, each with the control that writes its key. */
-const RAW_FIELDS: Array<{ key: string, control: Control<string>, multiline?: boolean }> = [
-  { key: 'source', control: CONTROLS['advanced.source'], multiline: true },
-  { key: 'subSource', control: CONTROLS['advanced.subSource'], multiline: true },
-  { key: 'stillImageSource', control: CONTROLS['snapshots.still'], multiline: true },
+/**
+ * The FFmpeg options as text, each with the control that writes its key, and the fields of another
+ * tab for the same key: text one of them holds back is given up for what is written here.
+ */
+const RAW_FIELDS: Array<{ key: string, control: Control<string>, multiline?: boolean, fields?: string }> = [
+  { key: 'source', control: CONTROLS['advanced.source'], multiline: true, fields: 'camera.source.' },
+  { key: 'subSource', control: CONTROLS['advanced.subSource'], multiline: true, fields: 'camera.small.' },
+  { key: 'stillImageSource', control: CONTROLS['snapshots.still'], multiline: true, fields: 'snapshots.' },
   { key: 'videoFilter', control: CONTROLS['advanced.videoFilter'] },
   { key: 'encoderOptions', control: CONTROLS['video.encoderOptions'] },
   { key: 'vcodec', control: CONTROLS['advanced.vcodec'] },
   { key: 'mapvideo', control: CONTROLS['video.mapvideo'] },
   { key: 'mapaudio', control: CONTROLS['sound.mapaudio'] },
-  { key: 'returnAudioTarget', control: CONTROLS['sound.speaker'], multiline: true },
+  { key: 'returnAudioTarget', control: CONTROLS['sound.speaker'], multiline: true, fields: 'sound.speaker' },
 ]
 
 /** A value as one line of JSON, with passwords in addresses hidden. */
@@ -56,7 +59,7 @@ export function AdvancedTab({ store, index }: { store: Store, index: number }): 
       <hr class="cf-divider" />
       <h6 class="cf-group-title">{t.options}</h6>
       <div class="cf-row-hint">{t.optionsHint}</div>
-      {RAW_FIELDS.map(({ key, control, multiline }) => (
+      {RAW_FIELDS.map(({ key, control, multiline, fields }) => (
         <SettingRow key={key} label={t.fields[key]} hint={notes[key]} htmlFor={`${id}-${key}`}>
           <TextField
             store={store}
@@ -66,7 +69,12 @@ export function AdvancedTab({ store, index }: { store: Store, index: number }): 
             value={control.read(camera)}
             format={text => text}
             parse={text => ({ value: text })}
-            write={text => edit(control, text)}
+            write={(text) => {
+              if (fields) {
+                letGo(store, index, fields)
+              }
+              edit(control, text)
+            }}
             options={{ id: `${id}-${key}`, mono: true, multiline, disabled: !control.usable(camera), mask: text => hidePasswords(text, MASK) }}
           />
         </SettingRow>

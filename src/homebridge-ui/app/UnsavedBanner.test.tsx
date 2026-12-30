@@ -100,6 +100,17 @@ describe('the unsaved-changes banner', () => {
     expect(JSON.stringify(homebridge.mockPluginConfig)).toBe(JSON.stringify(CONFIG))
   })
 
+  it('names the field that keeps SAVE off, and does not send the user to SAVE', async () => {
+    await act(() => store.setPending(0, 'video.fps', { text: 'abc', problem: 'Enter a whole number from 0 up.', label: 'Highest frame rate' }))
+    expect(banner()?.textContent).toContain('Front Door, Highest frame rate: Enter a whole number from 0 up.')
+    expect(banner()?.textContent).not.toContain(unsavedText.hint)
+    expect(banner()?.textContent).not.toContain(unsavedText.hintFix)
+    // A change is kept as a draft; the text of a field is not.
+    await act(() => store.edit(draft => setValue(draft, ['cameras', 0, 'motion'], true)))
+    expect(banner()?.textContent).toContain(unsavedText.hintFix)
+    expect(banner()?.textContent).not.toContain('SAVE to keep')
+  })
+
   it('marks a changed camera that has to be put right before saving', async () => {
     await act(() => store.edit(draft => setValue(draft, ['cameras', 1, 'videoConfig', 'source'], undefined)))
     expect(states()).toEqual(['', text.needsAttention, ''])

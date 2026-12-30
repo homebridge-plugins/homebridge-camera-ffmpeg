@@ -9,6 +9,7 @@ import type { Store } from '../store.js'
 import { useEffect, useId } from 'preact/hooks'
 
 import { cameraAt, CONTROLS, valueIn } from '../../../config/controls.js'
+import { checkCamera } from '../../../config/validate.js'
 import { inputStream, inputStreams, knownEncoders, loadRuntime, reportFor } from '../facts.js'
 import { soundTabText as t } from '../strings.js'
 import { CameraSpeaker, dropSpeakerFields } from './CameraSpeaker.js'
@@ -42,6 +43,7 @@ export function SoundTab({ store, host, index, onTestSound }: {
   const on = audio.read(camera)
   const format = CONTROLS['sound.format']
   const encoders = knownEncoders()
+  const unknownFormat = checkCamera(camera).find(issue => issue.code === 'acodecUnsupported')?.detail
   const mapaudio = CONTROLS['sound.mapaudio'].read(camera)
   const talkback = CONTROLS['sound.talkback'].read(camera)
 
@@ -62,17 +64,14 @@ export function SoundTab({ store, host, index, onTestSound }: {
       </div>
       {on && (
         <SettingRow label={t.format}>
-          {format.usable(camera)
-            ? (
-                <Segmented
-                  label={t.format}
-                  options={(['aac', 'opus'] as const).map(value => ({ value, label: t.formats[value] }))}
-                  value={format.read(camera)}
-                  onChange={value => edit(format, value)}
-                />
-              )
-            : <code class="cf-mono">{t.customFormat(String(valueIn(camera, ['videoConfig', 'acodec'])))}</code>}
-          {encoders && !encoders.includes('libfdk_aac') && format.usable(camera) && format.read(camera) === 'aac' && (
+          <Segmented
+            label={t.format}
+            options={(['aac', 'opus'] as const).map(value => ({ value, label: t.formats[value] }))}
+            value={format.read(camera)}
+            onChange={value => edit(format, value)}
+          />
+          {unknownFormat && <div class="cf-info-line">{t.unknownFormat(unknownFormat)}</div>}
+          {encoders && !encoders.includes('libfdk_aac') && format.read(camera) === 'aac' && (
             <div class="cf-info-line cf-warning-line" role="status">{t.noAacEld}</div>
           )}
         </SettingRow>

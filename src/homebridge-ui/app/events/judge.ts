@@ -9,8 +9,8 @@ import type { OnvifTopicRule, TopicKind } from '../../../onvif/topics.js'
 import type { ArrivedEvent } from '../../protocol.js'
 
 import { CONTROLS, valueIn } from '../../../config/controls.js'
-import { isPress, judgeEvent } from '../../../onvif/match.js'
-import { autoRules, configuredRules, KNOWN_TOPICS, knownTopic, normalizeTopic } from '../../../onvif/topics.js'
+import { eventOrigin, isPress, judgeEvent, stateFor, topicMatches } from '../../../onvif/match.js'
+import { autoRules, configuredRules, isStatusTopic, KNOWN_TOPICS, knownTopic, normalizeTopic } from '../../../onvif/topics.js'
 import { onvifEventsText as t } from '../strings.js'
 
 export interface CameraRules {
@@ -38,14 +38,24 @@ export function verdictOf(event: CameraEventMessage, rules: CameraRules): EventV
   return judgeEvent(event, { motion: rules.motion, doorbell: rules.doorbell })
 }
 
-/** What an event would do in the running plugin; `trusted` when its stop events end motion. */
-export function wouldText(verdict: EventVerdict, trusted: boolean): string {
+/** How motion ends for the camera as it is in the draft. */
+export interface MotionEnding {
+  /** Whether the camera's stop events end motion. */
+  trusted: boolean
+  /** Seconds after the last motion event, for what the stop events do not end. */
+  hold: number
+  /** Seconds after a stop event. */
+  join: number
+}
+
+/** What an event would do in the running plugin; `goesOn` when another event keeps motion on after it. */
+export function wouldText(verdict: EventVerdict, { trusted, hold, join }: MotionEnding, goesOn = false): string {
   const parts: Array<string> = []
   const motion = verdict.motion
   if (motion?.state === 'start') {
-    parts.push(motion.initialized ? t.would.repeatedState : t.would.motionOn)
+    parts.push(motion.initialized ? t.would.repeatedState : motion.stops ? t.would.motionOn : t.would.motionOnFor(hold))
   } else if (motion?.state === 'end') {
-    parts.push(trusted ? t.would.motionOff : motion.initialized ? t.would.repeatedState : t.would.timerEnds)
+    parts.push(trusted ? goesOn ? t.would.motionGoesOn : t.would.motionOff(join) : motion.initialized ? t.would.repeatedState : t.would.timerEnds)
   }
   if (isPress(verdict.doorbell)) {
     parts.push(t.would.doorbell)
@@ -53,6 +63,40 @@ export function wouldText(verdict: EventVerdict, trusted: boolean): string {
     parts.push(t.would.repeatedState)
   }
   return parts.length > 0 ? [...new Set(parts)].join(' \u00B7 ') : t.would.none
+}
+
+/**
+ * The stop events after which motion goes on, as the running plugin counts them: another event has
+ * started and not stopped, or came without a stop less than `hold` seconds ago.
+ */
+export function stopsWithMotion(events: ReadonlyArray<ArrivedEvent>, rules: CameraRules, hold: number): Set<ArrivedEvent> {
+  const open = new Map<string, string>()
+  const goingOn = new Set<ArrivedEvent>()
+  let pulse = Number.NEGATIVE_INFINITY
+  for (const event of events) {
+    const hit = rules.motion && judgeEvent(event, { motion: rules.motion }).motion
+    const origin = eventOrigin(event)
+    const topic = normalizeTopic(event.topic)
+    if (hit?.state === 'start' && !hit.initialized) {
+      if (hit.stops) {
+        open.set(origin, topic)
+      } else {
+        pulse = event.at
+      }
+    } else if (hit?.state === 'end') {
+      if (!open.delete(origin) && !hit.initialized) {
+        for (const [key, started] of open) {
+          if (started === topic) {
+            open.delete(key)
+          }
+        }
+      }
+      if (open.size > 0 || event.at - pulse < hold * 1000) {
+        goingOn.add(event)
+      }
+    }
+  }
+  return goingOn
 }
 
 /** The kind of an event for the filters: what it does for this camera, else what its topic is. */
@@ -91,7 +135,7 @@ export function stopTimes(events: ReadonlyArray<ArrivedEvent>, rules: CameraRule
     if (!hit || hit.initialized) {
       continue
     }
-    const key = `${normalizeTopic(event.topic)} ${event.source.map(item => item.value).join(' ')}`
+    const key = eventOrigin(event)
     if (hit.state === 'start' && !open.has(key)) {
       open.set(key, event.at)
     } else if (hit.state === 'end' && open.has(key)) {
@@ -105,24 +149,68 @@ export function stopTimes(events: ReadonlyArray<ArrivedEvent>, rules: CameraRule
   return times
 }
 
-/** The last time each rule matched, by kind and place. */
-export function lastSeen(events: ReadonlyArray<ArrivedEvent>, rules: CameraRules): Map<string, number> {
-  const seen = new Map<string, number>()
-  for (const event of events) {
-    const verdict = verdictOf(event, rules)
-    if (verdict.motion) {
-      seen.set(`motion ${verdict.motion.rule}`, event.at)
-    }
-    if (verdict.doorbell) {
-      seen.set(`doorbell ${verdict.doorbell.rule}`, event.at)
-    }
-  }
-  return seen
+export type SensorKind = 'motion' | 'doorbell'
+
+/** Whether an event counts for motion or the doorbell, as the camera is in the draft. */
+export function counts(rules: CameraRules, kind: SensorKind, topic: string): boolean {
+  return rules[kind]?.some(rule => topicMatches(rule, topic)) ?? false
 }
 
-/** A rule for the config from an event: its whole topic, and the item its state was read from. */
-export function ruleFrom(event: CameraEventMessage, item?: string): OnvifTopicRule {
-  return { topic: normalizeTopic(event.topic), ...(item && { item }) }
+/**
+ * The kinds of event the page can list, as topics without prefixes: what the camera offers, what
+ * came, and what the config names although the camera does neither, so that it can be taken out.
+ */
+export function listedTopics(rules: CameraRules, offered: ReadonlyArray<string>, seen: Iterable<string>): Array<string> {
+  const topics = new Set([...offered, ...seen].map(normalizeTopic).filter(topic => topic !== ''))
+  for (const [list, auto] of [[rules.motion, rules.autoMotion], [rules.doorbell, rules.autoDoorbell]] as const) {
+    for (const rule of auto ? [] : list ?? []) {
+      if (![...topics].some(topic => topicMatches(rule, topic))) {
+        topics.add(rule.topic)
+      }
+    }
+  }
+  return [...topics]
+}
+
+/** Whether a topic is something the camera detects, rather than a fault of the picture or the camera. */
+export function isDetection(topic: string): boolean {
+  const known = knownTopic(topic)
+  return known !== undefined && !isStatusTopic(topic) && (known.kind !== 'other' || (/^(?:RuleEngine|Device\/Trigger)\//.test(known.topic) && !known.topic.includes('Tamper')))
+}
+
+/** A rule for the config that takes one topic: its whole path, and the item that says on or off. */
+function ruleFor(topic: string, event: CameraEventMessage | undefined): OnvifTopicRule {
+  const item = event ? stateFor({ topic }, event).item : knownTopic(topic)?.item
+  return { topic, ...(item && { item }) }
+}
+
+/** What the list knows when an event is picked or taken out. */
+export interface ListedEvents {
+  rules: CameraRules
+  /** The rules as the config has them; undefined for the built-in ones. */
+  picked: ReadonlyArray<OnvifTopicRule> | undefined
+  listed: ReadonlyArray<string>
+  /** The last event of each topic. */
+  latest: ReadonlyMap<string, CameraEventMessage>
+}
+
+/**
+ * The rules after an event is picked or taken out for motion or the doorbell, which say what the
+ * list shows: in place of the built-in rules, each event that counted gets a rule of its own, and
+ * so does each event that a rule for a part of a topic took, when one of them is taken out.
+ */
+export function rulesWith(kind: SensorKind, topic: string, on: boolean, { rules, picked, listed, latest }: ListedEvents): Array<OnvifTopicRule> {
+  const start = picked ?? listed.filter(other => counts(rules, kind, other)).map(other => ruleFor(other, latest.get(other)))
+  if (on) {
+    return start.some(rule => topicMatches(rule, topic)) ? [...start] : [...start, ruleFor(topic, latest.get(topic))]
+  }
+  return start.flatMap((rule) => {
+    if (!topicMatches(rule, topic)) {
+      return [rule]
+    }
+    const others = rule.match === 'contains' ? listed.filter(other => other !== topic && topicMatches(rule, other)) : []
+    return others.map(other => ({ ...ruleFor(other, latest.get(other)), ...(rule.item && { item: rule.item }), ...(rule.source && { source: rule.source }) }))
+  })
 }
 
 /** Whether two events say the same: one topic, source and data. */

@@ -595,6 +595,46 @@ describe('the preview player', () => {
     expect(player.endReason.value).toBe('hidden')
   })
 
+  it.each<[string, () => Promise<unknown>, number]>([
+    ['the server no longer runs it', async () => ({ running: false, remainingSeconds: 0 }), 1],
+    ['three answers in a row fail', async () => Promise.reject(new Error('gone')), 3],
+    ['no answer comes at all', async () => new Promise(() => {}), 16],
+  ])('ends the preview when %s', async (_, answer, seconds) => {
+    create()
+    const ask = host.request
+    await player.start(request)
+    host.request = async <T>(path: string, body?: unknown) => path === PREVIEW_PATHS.ack ? await answer() as T : ask<T>(path, body)
+    const wait = async (ms: number): Promise<void> => {
+      clock += ms
+      await vi.advanceTimersByTimeAsync(ms)
+    }
+    for (let second = 1; second < seconds; second++) {
+      await wait(1000)
+      expect(player.phase.value).toBe('connecting')
+    }
+    await wait(1000)
+    expect(player.phase.value).toBe('ended')
+    expect(player.endReason.value).toBe('lost')
+    expect(workers[0]!.terminated).toBe(true)
+    // Nothing goes on asking, and the next preview starts with a clean count.
+    host.request = ask
+    await player.start(request)
+    await wait(1000)
+    expect(player.phase.value).toBe('connecting')
+    expect(player.remainingSeconds.value).toBe(42)
+  })
+
+  it('goes on after a failed answer or two', async () => {
+    create()
+    const ask = host.request
+    await player.start(request)
+    let beats = 0
+    host.request = async <T>(path: string, body?: unknown) => path === PREVIEW_PATHS.ack && ++beats % 3 !== 0 ? Promise.reject(new Error('busy')) : ask<T>(path, body)
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(beats).toBe(9)
+    expect(player.phase.value).toBe('connecting')
+  })
+
   it('hands the sound to the decoder and plays what comes back', async () => {
     create()
     await player.start(request)
